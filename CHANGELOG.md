@@ -4,6 +4,9 @@ Notable changes to KerfKite Studio and KerfKite Pocket. Versions before this fil
 
 ## Unreleased
 
+### Fixed
+- The desktop launcher's buttons work in a browser again. Its page told the browser to send no referrer, so Edge, Chrome and other browsers sent `Origin: null` with its form, and the launcher refused **Start workshop**, **Open desktop window**, **Quit KerfKite** and its other buttons. KerfKite then appeared to start only a background process. This affected every desktop installer from Studio 0.6.0 to 0.8.0. `validation/launcher_browser_check.py` presses the buttons in a real browser, and the installer check now posts with the `Origin` a browser would send.
+
 ### Development
 - Pocket builds with ZXing core 3.5.4 and the Gradle 8.14.8 wrapper. Debug and release builds, release lint and `validation/pairing_qr_check.py` pass with both. The published Pocket 0.5.0 APK contains ZXing core 3.5.3.
 

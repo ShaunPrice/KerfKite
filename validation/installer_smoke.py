@@ -49,11 +49,23 @@ def page_when(proc, needle):
     raise RuntimeError("Timed out waiting for " + needle)
 
 
+def browser_origin():
+    """The Origin a browser sends with the launcher's own form posts: its page's Referrer-Policy decides.
+
+    Under no-referrer, Fetch serialises the Origin of a non-GET request as "null" even on the same origin
+    (https://fetch.spec.whatwg.org/#append-a-request-origin-header), so the launcher's buttons would be
+    refused. validation/launcher_browser_check.py presses them in a real browser.
+    """
+    with urlopen(LAUNCH, timeout=8) as response:
+        policy = (response.headers.get("Referrer-Policy") or "strict-origin-when-cross-origin").strip().lower()
+    return "null" if policy == "no-referrer" else LAUNCH.rstrip("/")
+
+
 def submit(page, action, **fields):
     token = re.search(r'name="token" value="([^"]+)"', page).group(1)
     return read(
         LAUNCH,
-        headers={"Origin": LAUNCH.rstrip("/")},
+        headers={"Origin": browser_origin()},
         data=urlencode(dict(action=action, token=token, **fields)).encode(),
     )
 
