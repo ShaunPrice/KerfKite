@@ -34,6 +34,8 @@ Claude and ChatGPT can create parts, run macros, adjust the workspace and return
 
 The desktop window has system file dialogs, undo and redo, an object list, and numeric position and size controls for drawing. Add a rectangle, ellipse or line, select it, then move it in millimetres. Preview the toolpath before exporting G-code. The full 3D CAD workspace, CAM settings and stock simulation open inside the same window. [Desktop walkthrough](docs/DESKTOP.md)
 
+A fully native editor, `kerfkite-editor` in Qt 6, is being built in stages. Stage 1 opens, arranges and machines Studio projects; it is in the source and not yet in the installers. [Native editor](docs/NATIVE-EDITOR.md)
+
 [![GTK desktop with a pair of involute gears on the canvas and the selected gear in the native object inspector](studio/static/screen-native-linux.png)](studio/static/screen-native-linux.png)
 
 The Linux native window running on ARM64, with the 18-tooth gear selected.

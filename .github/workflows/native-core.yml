@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - native/**
+      # The native editor has a workflow of its own (native-editor.yml); this one does not build it.
+      - "!native/editor/**"
       - tests/**
       - validation/native_servers.py
       - validation/check_pinned_results.py

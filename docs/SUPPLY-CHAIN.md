@@ -74,7 +74,7 @@ The Python service was ported to the native programs under rule 5 and removed in
 
 ## The editor in the C++ application
 
-**Qt 6 is kept** for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided.
+**Qt 6 is kept** for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided. The editor uses Qt Base alone (Core, Gui and Widgets). Build machines take Qt from the Linux distribution, or on macOS and Windows from Qt's own servers through aqtinstall, a download tool that is not shipped.
 
 ## Licences by part
 
@@ -103,7 +103,7 @@ Every part of the product reaches a user through an installer, so each part, and
 | --- | --- | --- |
 | Studio | The launcher, `kerfkite-studio` with the editor's files, `kerfkite-web`, `kerfkite-mcp` with the template collection, `kerfkite-cam` and the pendant's relay; nothing is downloaded on the first start. Probe levelling and circuit-board import live in the core, so they arrive with the programs. | In release 0.7.0. The **Build the desktop programs and installers** workflow builds the programs and packages every installer with `build.py`. The installer check starts the installed launcher and exercises the server. |
 | The in-house kernels (2D polygons, 3D solids, JSON) | Nothing separate: they are compiled into the programs. | In use. The self-tests, which run on every platform the programs are built for, include a digest of generated solids that must be the same everywhere. |
-| The editor of the C++ application | The program, and the Qt libraries it uses as separate files beside it, with Qt's notice, licence text and source offer. | To be built; the installer work is part of that stage, not after it. |
+| The editor of the C++ application | The program, and the Qt libraries it uses as separate files beside it, with Qt's notice, licence text and source offer. | Stage 1 is in the source (`native/editor`, [native editor guide](NATIVE-EDITOR.md)), built and checked on every desktop platform by the **Build and check the native editor** workflow. It is not yet in a release package; the installer work is part of the stage that ships it. |
 | STEP add-on | `kerfkite-step` and the Open Cascade 7.9.3 libraries with their notices, as separate files: a Setup component on Windows, carried by the macOS and Linux packages. | In release 0.7.0; the installer check writes and reads a part through it. |
 | Encrypted links | Nothing separate: the system's cryptography and the Go relay. | In use. |
 | KerfKite Pocket | The signed APK, downloaded from the release. | Published separately. |

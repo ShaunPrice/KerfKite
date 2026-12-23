@@ -93,6 +93,10 @@ The Go launcher in `packaging/desktop/` starts the workstation server beside it 
 
 New commands that edit documents should reuse the editor model and its existing validation, history and preview invalidation. Extend `validation/desktop_workflow.py` for shared behavior and the smoke exercise under the affected platform's source directory for host behavior. The installer validation runs both the server and native window in simulation. [Installer build guide](INSTALLER-BUILDS.md)
 
+## Native editor (Qt 6)
+
+`native/editor/` is the native editor, `kerfkite-editor` ([native editor guide](NATIVE-EDITOR.md)). Its document model (`document.cpp`) has no Qt in it and derives a project's machining settings as the web editor does; a change to that derivation in `studio/static/app.js`, `design-layers.js`, `layers.js` or `laser-order.js`, or to the form's fields and defaults in `index.html`, needs the same change there. Run `python scripts/editor_defaults.py` after changing the form, then `validation/native_editor_parity.py`, which compares both editors in a browser.
+
 ## CAD command line and script geometry
 
 `studio/static/cad-commands.js` handles typed commands, source preview and applying changes to the drawing or solid feature tree. `cad-views.js` routes viewport shortcuts. The local and hosted editors share the `/api/cad-script` design route, which `native/core/src/scad.cpp` answers: it expands the bounded language into nodes and builds the kernels' drawings or solids from them, and scripted features in a part are built the same way. Keep source and numeric parameter ownership intact through project exchange. Test representative scripts against the parser and geometry kernel, then exercise view and command entry through the editor. [CAD scripting tutorial and supported syntax](CAD-SCRIPTING.md)

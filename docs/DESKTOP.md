@@ -1,5 +1,7 @@
 # Draw and save a project on the desktop
 
+This guide describes the desktop window that the installers provide, which embeds the web editor. A fully native editor, `kerfkite-editor`, is being built in stages and is not yet in the installers; see the [native editor guide](NATIVE-EDITOR.md).
+
 KerfKite Studio opens a native window on macOS, Windows and Linux. The native object list and numeric geometry controls work on the same document as the canvas, layers and CAD tools. Dimensions are in millimetres. X and Y locate the lower-left corner of an object's bounding box.
 
 ## Make a test plate in simulation

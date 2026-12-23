@@ -4,6 +4,13 @@ Notable changes to KerfKite Studio and KerfKite Pocket. Versions before this fil
 
 ## Unreleased
 
+### Added
+- The native editor, stage 1: `kerfkite-editor`, KerfKite Studio's editor in Qt 6 over the core, with no web page. It opens and saves Studio projects (an unchanged project keeps its bytes; a changed one is saved as the web editor saves the same design), shows the design, switches layers' visibility and output, renames, moves and deletes objects with undo, generates the toolpath in its own process and exports G-code. It is built when Qt 6.2 or later is found and is not yet in the installers. See the [native editor guide](docs/NATIVE-EDITOR.md).
+
+### Development
+- The **Build and check the native editor** workflow builds and tests the editor on Linux (Ubuntu 22.04 and 24.04, x64 and Arm), macOS (Apple silicon and Intel) and Windows, and compares it with the web editor in a browser. The native-core workflow no longer runs for changes to the editor alone.
+- Project files (`*.cncstudio.json`) keep LF line ends in every checkout.
+
 ## 0.8.1 — 2026-11-29
 
 Carries Pocket 0.5.0 (previously published on its own as `pocket-v0.5.0`).

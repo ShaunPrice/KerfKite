@@ -145,7 +145,7 @@ void MainWindow::build_menus() {
 }
 
 void MainWindow::build_panels() {
-    auto *layers_dock = new QDockWidget(tr("Layers & cutting order"), this);
+    auto *layers_dock = new QDockWidget(tr("Layers and cutting order"), this);
     layers_dock->setObjectName(QStringLiteral("layers"));
     layers_ = new QTreeWidget(layers_dock);
     layers_->setHeaderLabels({tr("Layer"), tr("Visible"), tr("Output")});
