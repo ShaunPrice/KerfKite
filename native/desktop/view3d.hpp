@@ -66,13 +66,16 @@ protected:
     void keyPressEvent(QKeyEvent *) override;
 
 private:
+    struct Camera;
+    Camera camera(double ratio = 1) const;            // ratio: the picture's pixels for one of the window's
     QVector3D project(const QVector3D &point) const;  // screen x and y, and depth: larger is nearer
+    void zoom_at(double factor, const QPointF &at);   // what is under this point stays there
     void bounds();
     void render();
 
     std::vector<Mesh3D> meshes_;
     std::vector<Lines3D> lines_;
-    std::vector<std::vector<QVector3D>> feature_edges_;
+    std::vector<std::vector<QVector3D>> feature_edges_, normals_;  // of each mesh
     QVector3D low_, high_, centre_;
     double yaw_ = -45, pitch_ = 35, scale_ = 1;
     QPointF shift_;
