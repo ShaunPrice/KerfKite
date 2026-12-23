@@ -35,12 +35,16 @@ public:
         paths_->setChecked(true);
         connect(paths_, &QCheckBox::toggled, this, [this] { draw(); });
         row->addStretch(1);
-        const std::pair<const char *, View3D::View> views[] = {{"Iso", View3D::View::Iso}, {"Top", View3D::View::Top}, {"Front", View3D::View::Front}, {"Right", View3D::View::Right}};
-        for (const auto &[name, view] : views) row->addWidget(push((std::string("preview3d_") + name).c_str(), name, &editor, [this, view = view] { view_->look(view); }));
+        const std::pair<const char *, View3D::View> views[] = {
+            {"Iso", View3D::View::Iso}, {"Top", View3D::View::Top}, {"Front", View3D::View::Front}, {"Right", View3D::View::Right}};
+        for (const auto &[name, view] : views)
+            row->addWidget(push((std::string("preview3d_") + name).c_str(), name, &editor, [this, view = view] { view_->look(view); }));
         column->addWidget(view_ = new View3D, 1);
         view_->setObjectName("preview3d");
         view_->setAccessibleName("3D toolpath preview. Drag to turn, right-drag to move, scroll to zoom.");
-        view_->setToolTip("Drag to turn, right-drag to move, scroll to zoom. Shows paths and optional sampled stock removal. Fine features may be missed; this is not a holder or clamp collision check.");
+        view_->setToolTip(
+            "Drag to turn, right-drag to move, scroll to zoom. Shows paths and optional sampled stock removal. Fine features may be missed; this is not a "
+            "holder or clamp collision check.");
         setWidget(content);
         connect(thickness_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
             if (!loading_) editor_.act([&] { editor_.document().set("stock_thickness", value); });
@@ -73,7 +77,7 @@ private:
             return editor_.say(e.what(), true);
         }
         simulate_->setEnabled(false);
-        editor_.workstation().ask("POST", "/api/simulate", request, [this, asked = asked_](const Json &answer) {
+        ask_design(editor_, "/api/simulate", request, [this, asked = asked_](const Json &answer) {
             simulate_->setEnabled(true);
             if (asked != asked_) return;
             if (answer.contains("error")) return editor_.say(text(string_of(answer, "error")), true);
@@ -89,9 +93,12 @@ private:
         std::map<int, Mesh3D> bands;
         const Json &heights = stock_.at("heights");
         const int n = static_cast<int>(heights.size());
-        const double x = number(stock_, "x"), y = number(stock_, "y"), dx = number(stock_, "width") / (n - 1), dy = number(stock_, "height") / (n - 1), floor = -number(stock_, "stock_thickness");
+        const double x = number(stock_, "x"), y = number(stock_, "y"), dx = number(stock_, "width") / (n - 1), dy = number(stock_, "height") / (n - 1),
+                     floor = -number(stock_, "stock_thickness");
         const auto z = [&heights](int i, int j) { return heights.at(static_cast<size_t>(j)).at(static_cast<size_t>(i)).get<double>(); };
-        const auto at = [&](int i, int j, double height) { return QVector3D(static_cast<float>(x + i * dx), static_cast<float>(y + j * dy), static_cast<float>(height)); };
+        const auto at = [&](int i, int j, double height) {
+            return QVector3D(static_cast<float>(x + i * dx), static_cast<float>(y + j * dy), static_cast<float>(height));
+        };
         const auto quad = [](Mesh3D &mesh, const std::array<QVector3D, 4> &corners) {
             const int first = static_cast<int>(mesh.points.size());
             mesh.points.insert(mesh.points.end(), corners.begin(), corners.end());
@@ -101,7 +108,8 @@ private:
         for (int j = 0; j + 1 < n; ++j)
             for (int i = 0; i + 1 < n; ++i) {
                 const double depth = std::fabs(z(i, j) + z(i + 1, j) + z(i + 1, j + 1) + z(i, j + 1)) / 4;
-                quad(bands[static_cast<int>(std::lround(std::min(35.0, depth * 5) / 5))], {at(i, j, z(i, j)), at(i + 1, j, z(i + 1, j)), at(i + 1, j + 1, z(i + 1, j + 1)), at(i, j + 1, z(i, j + 1))});
+                quad(bands[static_cast<int>(std::lround(std::min(35.0, depth * 5) / 5))],
+                     {at(i, j, z(i, j)), at(i + 1, j, z(i + 1, j)), at(i + 1, j + 1, z(i + 1, j + 1)), at(i, j + 1, z(i, j + 1))});
             }
         std::vector<Mesh3D> out;
         for (auto &[band, mesh] : bands) {
@@ -129,8 +137,8 @@ private:
         }
         view_->set_caption(job.contains("rotary") ? "Shown flat. The Rotary tab shows this job on its cylinder." : "");
         const Json &box = job.at("bounds");
-        const float left = static_cast<float>(box.at(0).get<double>() - 5), bottom = static_cast<float>(box.at(1).get<double>() - 5), right = static_cast<float>(box.at(2).get<double>() + 5),
-                    top = static_cast<float>(box.at(3).get<double>() + 5);
+        const float left = static_cast<float>(box.at(0).get<double>() - 5), bottom = static_cast<float>(box.at(1).get<double>() - 5),
+                    right = static_cast<float>(box.at(2).get<double>() + 5), top = static_cast<float>(box.at(3).get<double>() + 5);
         std::vector<Lines3D> lines(1);
         lines[0].color = QColor("#7f9aa8");  // the stock top round the work
         const QVector3D corners[] = {{left, bottom, 0}, {right, bottom, 0}, {right, top, 0}, {left, top, 0}};

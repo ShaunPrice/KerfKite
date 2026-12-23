@@ -8,13 +8,16 @@ namespace desktop {
 namespace surfaces {
 
 Json rotary_setup(const Json &saved) {
-    const Json first{{"diameter", 50}, {"wrap_axis", "Y"}, {"angle_offset", 0}, {"direction", 1}, {"postprocessor", "linuxcnc"}, {"output_axis", "A"}, {"feed_reference", "surface"}};
+    const Json first{{"diameter", 50},     {"wrap_axis", "Y"},           {"angle_offset", 0}, {"direction", 1}, {"postprocessor", "linuxcnc"},
+                     {"output_axis", "A"}, {"feed_reference", "surface"}};
     Json out = first;
     for (const auto &item : first.items())
         if (const Json *value = member(saved, item.key().c_str()); value && value->type() != Json::Type::null && value->is_number() == item.value().is_number())
             out[item.key()] = *value;
     if (const Json *fixture = member(saved, "fixture"); fixture && fixture->is_object())
-        out["fixture"] = Json{{"axial_min", number(*fixture, "axial_min", 0)}, {"axial_max", number(*fixture, "axial_max", 300)}, {"min_radius", number(*fixture, "min_radius", 0)}};
+        out["fixture"] = Json{{"axial_min", number(*fixture, "axial_min", 0)},
+                              {"axial_max", number(*fixture, "axial_max", 300)},
+                              {"min_radius", number(*fixture, "min_radius", 0)}};
     return out;
 }
 
@@ -59,7 +62,8 @@ std::string check_seam(const Json &project, const Json &setup) {
         };
         const auto at_vertex = [&](const char *per_point, const char *whole, double sign, size_t j, size_t i) {
             const Json *rows = value(per_point), *flat = value(whole);
-            if (rows && rows->is_array() && j < rows->size() && rows->at(j).is_array() && i < rows->at(j).size() && rows->at(j).at(i).is_number()) return rows->at(j).at(i).get<double>();
+            if (rows && rows->is_array() && j < rows->size() && rows->at(j).is_array() && i < rows->at(j).size() && rows->at(j).at(i).is_number())
+                return rows->at(j).at(i).get<double>();
             return flat && flat->is_number() ? sign * flat->get<double>() : 0;
         };
         const Json *mode = value("mode"), *paths = value("paths");
@@ -84,8 +88,9 @@ std::string check_seam(const Json &project, const Json &setup) {
 
 std::string describe_rotary(const Json &job, const Json &setup) {
     const Json &angles = job.at("rotary").at("angle_bounds");
-    return words(setup, "postprocessor") + " · " + words(job, "mode") + " · " + words(setup, "output_axis") + " " + fixed(angles.at(0).get<double>(), 3) + " to " +
-           fixed(angles.at(1).get<double>(), 3) + "° · " + std::to_string(job.at("lines").size()) + " posted lines · " + std::to_string(job.at("segments").size()) + " cutting segments";
+    return words(setup, "postprocessor") + " · " + words(job, "mode") + " · " + words(setup, "output_axis") + " " + fixed(angles.at(0).get<double>(), 3) +
+           " to " + fixed(angles.at(1).get<double>(), 3) + "° · " + std::to_string(job.at("lines").size()) + " posted lines · " +
+           std::to_string(job.at("segments").size()) + " cutting segments";
 }
 
 namespace {

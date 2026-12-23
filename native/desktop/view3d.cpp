@@ -69,7 +69,8 @@ void View3D::show(std::vector<Mesh3D> meshes, std::vector<Lines3D> lines) {
                 const int a = mesh.triangles[t][i], b = mesh.triangles[t][(i + 1) % 3];
                 sides.push_back({std::min(a, b), std::max(a, b), t});
             }
-        std::sort(sides.begin(), sides.end(), [](const Side &a, const Side &b) { return std::tie(a.low, a.high, a.triangle) < std::tie(b.low, b.high, b.triangle); });
+        std::sort(sides.begin(), sides.end(),
+                  [](const Side &a, const Side &b) { return std::tie(a.low, a.high, a.triangle) < std::tie(b.low, b.high, b.triangle); });
         for (size_t i = 0, next = 0; i < sides.size(); i = next) {
             while (next < sides.size() && sides[next].low == sides[i].low && sides[next].high == sides[i].high) ++next;
             if (next - i == 2 && QVector3D::dotProduct(normals[sides[i].triangle], normals[sides[i + 1].triangle]) >= 0.866f) continue;
@@ -106,8 +107,9 @@ void View3D::highlight(int mesh, int group) {
 }
 
 void View3D::look(View view) {
-    static const std::map<View, std::pair<double, double>> angles = {{View::Iso, {-45, 35}},  {View::Top, {0, 90}},   {View::Bottom, {0, -90}}, {View::Front, {0, 0}},
-                                                                     {View::Back, {180, 0}}, {View::Left, {90, 0}}, {View::Right, {-90, 0}}};
+    static const std::map<View, std::pair<double, double>> angles = {{View::Iso, {-45, 35}}, {View::Top, {0, 90}},   {View::Bottom, {0, -90}},
+                                                                     {View::Front, {0, 0}},  {View::Back, {180, 0}}, {View::Left, {90, 0}},
+                                                                     {View::Right, {-90, 0}}};
     std::tie(yaw_, pitch_) = angles.at(view);
     fit();
 }
@@ -234,7 +236,8 @@ void View3D::render() {
                 if (most < 0 || left > static_cast<float>(w)) continue;
                 // The pixels whose centres can be inside.
                 const int x0 = std::max(0, static_cast<int>(std::ceil(left - 0.5f))), x1 = std::min(w - 1, static_cast<int>(std::floor(most - 0.5f)));
-                const int y0 = std::max(static_cast<int>(first_row), static_cast<int>(std::ceil(low - 0.5f))), y1 = std::min(static_cast<int>(last_row) - 1, static_cast<int>(std::floor(high - 0.5f)));
+                const int y0 = std::max(static_cast<int>(first_row), static_cast<int>(std::ceil(low - 0.5f))),
+                          y1 = std::min(static_cast<int>(last_row) - 1, static_cast<int>(std::floor(high - 0.5f)));
                 if (x0 > x1 || y0 > y1) continue;
                 const double area = (double(b.x()) - a.x()) * (double(c.y()) - a.y()) - (double(b.y()) - a.y()) * (double(c.x()) - a.x());
                 if (std::fabs(area) < 1e-9) continue;
@@ -245,7 +248,8 @@ void View3D::render() {
                 const QRgb color = qRgb(static_cast<int>(base.red() * shade), static_cast<int>(base.green() * shade), static_cast<int>(base.blue() * shade));
                 for (int y = y0; y <= y1; ++y) {
                     const double px = x0 + 0.5, py = y + 0.5;
-                    double u = ((b.x() - px) * (c.y() - py) - (b.y() - py) * (c.x() - px)) * inverse, v = ((c.x() - px) * (a.y() - py) - (c.y() - py) * (a.x() - px)) * inverse;
+                    double u = ((b.x() - px) * (c.y() - py) - (b.y() - py) * (c.x() - px)) * inverse,
+                           v = ((c.x() - px) * (a.y() - py) - (c.y() - py) * (a.x() - px)) * inverse;
                     float *held = &depth_[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x0)];
                     QRgb *pixel = pixels + y * stride + x0;
                     for (int x = x0; x <= x1; ++x, u += du, v += dv, ++held, ++pixel) {
@@ -284,7 +288,8 @@ void View3D::render() {
             const float z = static_cast<float>(a.z() + (b.z() - a.z()) * t) + slack;
             for (int down = y; down < std::min(h, y + thick); ++down)
                 for (int across = x; across < std::min(w, x + thick); ++across)
-                    if (in_front || z >= depth_[static_cast<size_t>(down) * static_cast<size_t>(w) + static_cast<size_t>(across)]) pixels[down * stride + across] = color;
+                    if (in_front || z >= depth_[static_cast<size_t>(down) * static_cast<size_t>(w) + static_cast<size_t>(across)])
+                        pixels[down * stride + across] = color;
         }
     };
     for (const auto &edges : feature_edges_)

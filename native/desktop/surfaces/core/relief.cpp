@@ -96,9 +96,9 @@ Change add_relief(const Drawing &drawing, const std::string &file, const Json &a
     out.selected = static_cast<int>(out.objects.size()) - 1;
     const std::string device = words(answer, "device");
     out.message = std::string(surface && words(*surface, "backend") != "cpp" ? "Python relief. "
-                              : device == "gpu"                               ? "C++ accelerated relief on the GPU. "
-                              : device == "gpu+cpu"                           ? "C++ accelerated relief on the GPU and processor together. "
-                                                                              : "C++ accelerated relief. ") +
+                              : device == "gpu"                              ? "C++ accelerated relief on the GPU. "
+                              : device == "gpu+cpu"                          ? "C++ accelerated relief on the GPU and processor together. "
+                                                                             : "C++ accelerated relief. ") +
                   warnings_of(answer);
     return out;
 }
@@ -172,12 +172,13 @@ Change add_roughing(const Drawing &drawing, const std::string &file, const Json 
         const double entries = number(answer, "helix_entries"), plunges = number(answer, "plunge_entries"), forced = number(answer, "forced_length");
         how = "adaptive clearing keeping about " + plain(ask.stepover) + " mm of cut, " + plain(entries) + " helix " + (entries == 1 ? "entry" : "entries") +
               (plunges != 0 ? " and " + plain(plunges) + " straight down (use a centre-cutting cutter)" : "") +
-              (forced > 0 ? ", " + fixed(forced, 0) + " mm at full width in narrow channels" : "") + "; walls keep up to " + fixed(number(answer, "wall_extra"), 2) +
-              " mm more than the allowance and slopes are left in steps";
+              (forced > 0 ? ", " + fixed(forced, 0) + " mm at full width in narrow channels" : "") + "; walls keep up to " +
+              fixed(number(answer, "wall_extra"), 2) + " mm more than the allowance and slopes are left in steps";
     }
-    out.message = "Roughing added: " + plain(number(answer, "levels")) + " levels of " + plain(number(answer, "step")) + " mm down to " + fixed(-lowest, 2) + " mm, " + how +
-                  ", leaving " + plain(ask.allowance) +
-                  " mm. It uses a different cutter from the finishing pass: preview one with the other's output off, or use Manual tool changes for a stage file for each "
+    out.message = "Roughing added: " + plain(number(answer, "levels")) + " levels of " + plain(number(answer, "step")) + " mm down to " + fixed(-lowest, 2) +
+                  " mm, " + how + ", leaving " + plain(ask.allowance) +
+                  " mm. It uses a different cutter from the finishing pass: preview one with the other's output off, or use Manual tool changes for a stage "
+                  "file for each "
                   "cutter.";
     return out;
 }

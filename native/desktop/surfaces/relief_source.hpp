@@ -13,8 +13,8 @@ namespace kerfkite {
 namespace desktop {
 
 struct ReliefSource {
-    QString name;     // "solid-part.stl"
-    std::string stl;  // the file's bytes
+    QString name;                 // "solid-part.stl"
+    std::string stl;              // the file's bytes
     std::array<double, 5> place;  // x, y, width, height and depth: the part's own size
     // Both may be empty. check throws when the part has changed since; it is called before the relief is asked for and
     // again when it is there. link gives the object's solidLink for the request to /api/relief and its answer, or null.

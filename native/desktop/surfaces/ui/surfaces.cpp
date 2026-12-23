@@ -47,32 +47,23 @@ QLabel *Fields::add(const QString &label, QWidget *field, bool whole_row) {
     return name;
 }
 
-void Worker::run(std::function<Json()> work, std::function<void(const Json &, const std::string &)> done) {
-    pool_.start([this, work = std::move(work), done = std::move(done)] {
-        auto answer = std::make_shared<Json>();
-        std::string error;
-        try {
-            *answer = work();
-        } catch (const std::exception &e) {
-            error = e.what();
-        }
-        QMetaObject::invokeMethod(this, [done, answer, error] { done(*answer, error); }, Qt::QueuedConnection);
-    });
+void ask_design(Editor &editor, const char *path, Json data, Workstation::Answer answer) {
+    editor.workstation().work([path, data = std::move(data)](const Workstation::Route &route) { return route(path, data); }, std::move(answer));
 }
 
-void Worker::change(Editor &editor, QPushButton *button, QLabel *status, std::function<Change()> work) {
+void work_out(Editor &editor, QPushButton *button, QLabel *status, std::function<Change()> work) {
     const unsigned long long revision = editor.document().revision();
     auto made = std::make_shared<Change>();
     button->setEnabled(false);
     editor.say("Working it out…");
-    run(
-        [work = std::move(work), made] {
+    editor.workstation().work(
+        [work = std::move(work), made](const Workstation::Route &) {
             *made = work();
-            return Json();
+            return Json::object();
         },
-        [&editor, button, status, made, revision](const Json &, const std::string &error) {
+        [&editor, button, status, made, revision](const Json &answer) {
             button->setEnabled(true);
-            if (!error.empty()) editor.say(text(error), true);
+            if (answer.contains("error")) editor.say(text(string_of(answer, "error")), true);
             else if (revision != editor.document().revision()) editor.say("The drawing changed meanwhile. Try it again.", true);
             else apply(editor, *made, status);
         });

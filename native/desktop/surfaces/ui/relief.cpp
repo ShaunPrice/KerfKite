@@ -45,7 +45,7 @@ std::string pixels_of(const std::string &file, int side) {
 
 class Relief : public QWidget {
 public:
-    explicit Relief(Editor &editor) : editor_(editor), worker_(this) {
+    explicit Relief(Editor &editor) : editor_(editor) {
         setObjectName("reliefPanel");
         auto *column = new QVBoxLayout(this);
         column->setContentsMargins(4, 0, 0, 0);
@@ -76,8 +76,10 @@ public:
         make_ = push("makeRelief", "Generate relief contours", &editor, [this] { make(); });
         column->addWidget(make_);
         column->addWidget(status_ = status_line("reliefStatus"));
-        column->addWidget(hint("White is stock top; black is maximum depth. Image maps go up to 1024 points a side, STL maps up to 128. Large maps need a wider stepover to stay within 100,000 path "
-                               "points. Nonzero allowance creates a roughing surface. Clear cutter overhang at map edges. STL is viewed from +Z; undercuts cannot be machined."));
+        column->addWidget(hint(
+            "White is stock top; black is maximum depth. Image maps go up to 1024 points a side, STL maps up to 128. Large maps need a wider stepover to stay "
+            "within 100,000 path "
+            "points. Nonzero allowance creates a roughing surface. Clear cutter overhang at map edges. STL is viewed from +Z; undercuts cannot be machined."));
         connect(&editor, &Editor::changed, this, [this] { show(); });
         connect(&editor, &Editor::document_replaced, this, [this] { ++document_; });
         show();
@@ -108,7 +110,8 @@ public:
 
     // Asks the core for passes over the chosen surface. `more` makes its own request of the relief's; done hears the
     // answer and the request, unless the source or the project is another by then.
-    void ask(const char *path, QPushButton *button, const QString &saying, const std::function<Json(Json)> &more, const std::function<void(const Json &, const Json &)> &done) {
+    void ask(const char *path, QPushButton *button, const QString &saying, const std::function<Json(Json)> &more,
+             const std::function<void(const Json &, const Json &)> &done) {
         const unsigned chosen = chosen_, document = document_;
         if (source_.name.isEmpty()) return editor_.say("Choose a grayscale image or STL", true);
         ReliefRequest request;
@@ -125,23 +128,20 @@ public:
         } catch (const std::exception &e) {
             return editor_.say(e.what(), true);
         }
-        const auto end = [this, button, chosen, document](const std::string &error) {
-            button->setEnabled(true);
-            if (!error.empty()) editor_.say(text(error), true);
-            else if (chosen != chosen_ || document != document_) editor_.say("The relief source changed. Generate the new selection.", true);
-            else return true;
-            return false;
-        };
         button->setEnabled(false);
         editor_.say(saying);
-        worker_.run([request, stl, more, settings = editor_.document().settings(),
-                     bytes = std::move(bytes)] { return more(relief_request(request, settings, stl, stl ? bytes : pixels_of(bytes, request.resolution))); },
-                    [this, path, end, done](const Json &made, const std::string &error) {
-                        if (!error.empty() || chosen_ == 0) return static_cast<void>(end(error));
-                        editor_.workstation().ask("POST", path, made, [end, done, made](const Json &answer) {
-                            if (end(string_of(answer, "error"))) done(answer, made);
-                        });
-                    });
+        auto made = std::make_shared<Json>();
+        editor_.workstation().work(
+            [request, stl, more, path, made, settings = editor_.document().settings(), bytes = std::move(bytes)](const Workstation::Route &route) {
+                *made = more(relief_request(request, settings, stl, stl ? bytes : pixels_of(bytes, request.resolution)));
+                return route(path, *made);
+            },
+            [this, button, chosen, document, done, made](const Json &answer) {
+                button->setEnabled(true);
+                if (answer.contains("error")) editor_.say(text(string_of(answer, "error")), true);
+                else if (chosen != chosen_ || document != document_) editor_.say("The relief source changed. Generate the new selection.", true);
+                else done(answer, *made);
+            });
     }
 
 private:
@@ -150,7 +150,8 @@ private:
         name_->setText(source_.name);
     }
     void make() {
-        ask("/api/relief", make_, "Calculating cutter contact…", [](Json request) { return request; },
+        ask(
+            "/api/relief", make_, "Calculating cutter contact…", [](Json request) { return request; },
             [this](const Json &answer, const Json &request) {
                 try {
                     if (source_.check) source_.check();
@@ -163,11 +164,11 @@ private:
     void show() {
         const Document &d = editor_.document();
         cutter_->setText(QString("Uses the CAM cutter, %1 mm, and stepover, %2 mm. Work area %3 × %4 mm.")
-                             .arg(text(plain(d.number("tool_diameter"))), text(plain(d.number("stepover"))), text(plain(d.number("width"))), text(plain(d.number("height")))));
+                             .arg(text(plain(d.number("tool_diameter"))), text(plain(d.number("stepover"))), text(plain(d.number("width"))),
+                                  text(plain(d.number("height")))));
     }
 
     Editor &editor_;
-    Worker worker_;
     ReliefSource source_;
     QString file_;
     unsigned chosen_ = 0, document_ = 0;
@@ -183,12 +184,16 @@ public:
         auto *column = new QVBoxLayout(this);
         column->setContentsMargins(4, 0, 0, 0);
         column->addWidget(
-            hint("A deep relief is roughed out before it is finished: a flat cutter takes the stock down one level at a time and leaves an allowance, and the finishing cutter then takes a "
-                 "light, even cut. Choose the same file and placement as the relief, then add the roughing passes. They are placed ahead of the finishing relief in the cutting order."));
+            hint("A deep relief is roughed out before it is finished: a flat cutter takes the stock down one level at a time and leaves an allowance, and the "
+                 "finishing cutter then takes a "
+                 "light, even cut. Choose the same file and placement as the relief, then add the roughing passes. They are placed ahead of the finishing "
+                 "relief in the cutting order."));
         auto *fields = new Fields;
         column->addLayout(fields);
         fields->add("Roughing strategy",
-                    strategy_ = choice_field("roughStrategy", {{"raster", "Level passes along the rasters · follows the surface closely"}, {"adaptive", "Adaptive clearing · keeps the width of cut even"}}), true);
+                    strategy_ = choice_field("roughStrategy", {{"raster", "Level passes along the rasters · follows the surface closely"},
+                                                               {"adaptive", "Adaptive clearing · keeps the width of cut even"}}),
+                    true);
         fields->add("Roughing cutter diameter", tool_ = number_field("roughTool", .1, 50, 6.35, 3, .5, "mm"));
         fields->add("Step down for each level", step_ = number_field("roughStep", .05, 100, 2, 2, .25, "mm"));
         fields->add("Allowance left for finishing", allowance_ = number_field("roughAllowance", 0, 10, .5, 2, .05, "mm"));
@@ -206,14 +211,15 @@ public:
 private:
     void make() {
         const RoughingRequest ask{strategy_->currentData() == "adaptive", tool_->value(), step_->value(), allowance_->value(), stepover_->value()};
-        relief_.ask("/api/relief-roughing", make_, "Calculating roughing passes…", [ask](Json request) { return roughing_request(std::move(request), ask); },
-                    [this, ask](const Json &answer, const Json &) {
-                        try {
-                            apply(editor_, add_roughing(drawing_of(editor_), relief_.file_name(), answer, ask), status_);
-                        } catch (const std::exception &e) {
-                            editor_.say(e.what(), true);
-                        }
-                    });
+        relief_.ask(
+            "/api/relief-roughing", make_, "Calculating roughing passes…", [ask](Json request) { return roughing_request(std::move(request), ask); },
+            [this, ask](const Json &answer, const Json &) {
+                try {
+                    apply(editor_, add_roughing(drawing_of(editor_), relief_.file_name(), answer, ask), status_);
+                } catch (const std::exception &e) {
+                    editor_.say(e.what(), true);
+                }
+            });
     }
 
     Editor &editor_;

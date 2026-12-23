@@ -3,7 +3,6 @@
 #define KERFKITE_DESKTOP_SURFACES_PANEL_HPP
 
 #include <QGridLayout>
-#include <QThreadPool>
 #include <functional>
 
 #include "../../editor.hpp"
@@ -36,19 +35,11 @@ private:
     int cell_ = 0;
 };
 
-// Calculations of this part's own that can take a while, off the window's thread.
-class Worker : public QObject {
-public:
-    explicit Worker(QObject *parent) : QObject(parent) { pool_.setMaxThreadCount(1); }
-    ~Worker() override { pool_.waitForDone(); }
-    // done hears the answer, or what was wrong with it, on the window's thread.
-    void run(std::function<Json()> work, std::function<void(const Json &answer, const std::string &error)> done);
-    // Works out a change of the drawing and makes it, unless the drawing has changed meanwhile. The button waits.
-    void change(Editor &editor, QPushButton *button, QLabel *status, std::function<Change()> work);
-
-private:
-    QThreadPool pool_;
-};
+// A design route, on a thread that holds back no command to the machine. A refusal is the answer's "error".
+void ask_design(Editor &editor, const char *path, Json data, Workstation::Answer answer);
+// Works out a change of the drawing on another thread and makes it, unless the drawing has changed meanwhile. The
+// button waits.
+void work_out(Editor &editor, QPushButton *button, QLabel *status, std::function<Change()> work);
 
 // What is not loading a value into it is an edit of the operator's.
 class Quiet {

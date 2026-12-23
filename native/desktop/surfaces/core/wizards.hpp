@@ -26,7 +26,7 @@ struct BoxRequest {
 };
 struct Box3 {
     std::vector<WizardPart> parts;
-    std::array<int, 3> fingers;    // across, deep and high
+    std::array<int, 3> fingers;  // across, deep and high
     std::array<double, 3> inside;
 };
 Box3 box(const BoxRequest &request);

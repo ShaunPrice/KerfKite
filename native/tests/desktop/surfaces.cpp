@@ -54,10 +54,12 @@ void picture(Bench &b, const char *name, const char *widget) {  // with that wid
 }
 bool previewed(Bench &b) {
     b.press("preview");
-    return b.until([&] { return b.said() == "Preview ready." || (!b.said().startsWith("Working") && !b.editor().preview_current()); }, 60000) && b.editor().preview_current();
+    return b.until([&] { return b.said() == "Preview ready." || (!b.said().startsWith("Working") && !b.editor().preview_current()); }, 60000) &&
+           b.editor().preview_current();
 }
 bool has_line(const Json &job, const std::string &part) {
-    return std::any_of(job.at("lines").begin(), job.at("lines").end(), [&part](const Json &line) { return line.get<std::string>().find(part) != std::string::npos; });
+    return std::any_of(job.at("lines").begin(), job.at("lines").end(),
+                       [&part](const Json &line) { return line.get<std::string>().find(part) != std::string::npos; });
 }
 bool idle(Bench &b) {
     return b.until([&] { return b.state().contains("Idle") && !bool_of(b.editor().status(), "active") && !bool_of(b.editor().status(), "commanding"); }, 60000);
@@ -105,7 +107,8 @@ void joinery() {
     CHECK(b.said().contains("at least the cutter's radius"));
     set(b, "dogboneRadius", 1.64);
     b.press("dogboneApply");
-    CHECK(b.said().contains("4 dog-bone corners added") && name(b, 0) == "Rectangle · dog-bones" && !b.document().objects().at(0).contains("shape") && b.document().bounds(0)[0] < 20);
+    CHECK(b.said().contains("4 dog-bone corners added") && name(b, 0) == "Rectangle · dog-bones" && !b.document().objects().at(0).contains("shape") &&
+          b.document().bounds(0)[0] < 20);
     b.act("undo");
     CHECK(b.document().objects().at(0).at("paths").at(0).size() == 5);
     b.editor().select({0});
@@ -145,7 +148,9 @@ std::string pyramid() {
     std::string out = "solid pyramid\n";
     const auto facet = [&out](std::initializer_list<const double *> points) {
         out += "facet normal 0 0 1\nouter loop\n";
-        for (const double *p : points) out += "vertex " + std::to_string(static_cast<int>(p[0])) + " " + std::to_string(static_cast<int>(p[1])) + " " + std::to_string(static_cast<int>(p[2])) + "\n";
+        for (const double *p : points)
+            out += "vertex " + std::to_string(static_cast<int>(p[0])) + " " + std::to_string(static_cast<int>(p[1])) + " " +
+                   std::to_string(static_cast<int>(p[2])) + "\n";
         out += "endloop\nendfacet\n";
     };
     for (int i = 0; i < 4; ++i) facet({corners[i], corners[(i + 1) % 4], apex});
@@ -164,13 +169,16 @@ void relief() {
     write_file(model, pyramid());
     use_relief_file(b.editor(), model);
     CHECK(shown(b, "reliefName") == "pyramid.stl");
-    for (const auto &[field, value] : {std::pair{"reliefX", 20.0}, {"reliefY", 20.0}, {"reliefWidth", 80.0}, {"reliefHeight", 80.0}, {"reliefDepth", 8.0}, {"reliefResolution", 200.0}}) set(b, field, value);
+    for (const auto &[field, value] :
+         {std::pair{"reliefX", 20.0}, {"reliefY", 20.0}, {"reliefWidth", 80.0}, {"reliefHeight", 80.0}, {"reliefDepth", 8.0}, {"reliefResolution", 200.0}})
+        set(b, field, value);
     b.press("makeRelief");
     CHECK(b.said() == "STL relief resolution must be 16–128");
     set(b, "reliefResolution", 48);
     b.press("makeRelief");
     CHECK(b.says("C++ accelerated relief") && b.document().objects().size() == 1 && name(b, 0) == "Relief · pyramid.stl");
-    CHECK(b.document().setting("mode") == Json("router") && b.document().setting("operation") == Json("line") && b.document().objects().at(0).at("surface").at("tool_shape") == Json("ball"));
+    CHECK(b.document().setting("mode") == Json("router") && b.document().setting("operation") == Json("line") &&
+          b.document().objects().at(0).at("surface").at("tool_shape") == Json("ball"));
 
     set(b, "roughStepover", 9);
     b.press("makeRoughing");
@@ -219,20 +227,39 @@ void relief() {
     settings(b, {{"tool_diameter", 6}, {"stepover", 1.2}});
     b.editor().act([&] { b.document().edit([](Document::Parts &parts) { parts.objects = Json::array(); }); });
     use_relief_file(b.editor(), image);
-    for (const auto &[field, value] : {std::pair{"reliefWidth", 100.0}, {"reliefHeight", 100.0}, {"reliefDepth", 3.0}, {"reliefResolution", 512.0}}) set(b, field, value);
+    for (const auto &[field, value] : {std::pair{"reliefWidth", 100.0}, {"reliefHeight", 100.0}, {"reliefDepth", 3.0}, {"reliefResolution", 512.0}})
+        set(b, field, value);
     b.press("makeRelief");
     CHECK(b.until([&] { return b.document().objects().size() == 1; }, 30000) && name(b, 0) == "Relief · rings.png");
     CHECK(b.document().objects().at(0).at("surface").at("rows") == Json(512) && b.document().objects().at(0).at("paths").size() == 85);
     set(b, "reliefX", 700);
     b.press("makeRelief");
     CHECK(b.until([&] { return b.said() == "Relief exceeds the work area."; }, 30000));
+    // What is clear in a picture is white, the stock's top; the map takes the picture's whole width and height.
+    QImage half(64, 32, QImage::Format_ARGB32);
+    half.fill(Qt::transparent);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x) half.setPixel(x, y, qRgb(0, 0, 0));
+    CHECK(half.save(image));
+    set(b, "reliefX", 20);
+    set(b, "reliefResolution", 16);
+    b.press("makeRelief");
+    CHECK(b.until([&] { return b.document().objects().size() == 2; }));
+    const Json &row = b.document().objects().at(1).at("depths").at(40);
+    CHECK(row.at(0) == Json(-3) && std::fabs(row.at(row.size() - 1).get<double>()) < 1e-9);
+    b.act("undo");
     write_file(image, "not a picture");
     b.press("makeRelief");
     CHECK(b.says("The image could not be read"));
 
     // From the solid part: placed at the part's size, tied to it, and refused once the part has changed.
     bool current = true;
-    ReliefSource part{"solid-part.stl", pyramid(), {5, 6, 40, 40, 10}, [&current] { if (!current) throw kerfkite::ValueError("The staged relief belongs to an earlier CAD revision."); },
+    ReliefSource part{"solid-part.stl",
+                      pyramid(),
+                      {5, 6, 40, 40, 10},
+                      [&current] {
+                          if (!current) throw kerfkite::ValueError("The staged relief belongs to an earlier CAD revision.");
+                      },
                       [](const Json &request, const Json &) { return Json{{"kind", "relief"}, {"width", request.at("width")}}; }};
     use_relief_source(b.editor(), part);
     CHECK(b.find<QDoubleSpinBox>("reliefDepth")->value() == 10 && b.find<QDoubleSpinBox>("reliefX")->value() == 5);
@@ -247,7 +274,8 @@ void relief() {
 
 void rotary() {
     Bench b(false);
-    settings(b, {{"mode", "router"}, {"protocol", "grblhal"}, {"width", 40}, {"height", 40}, {"feed", 600}, {"power", 750}, {"safe", 3}, {"depth", 1}, {"step", 1}});
+    settings(
+        b, {{"mode", "router"}, {"protocol", "grblhal"}, {"width", 40}, {"height", 40}, {"feed", 600}, {"power", 750}, {"safe", 3}, {"depth", 1}, {"step", 1}});
     draw(b, R"([{"name":"Wrapped","depths":[[-0.25,-0.8,-0.25]],"paths":[[[3,0],[6,15.707963267948966],[3,31.41592653589793]]]}])");
     b.editor().show_section("Rotary · cylindrical machining");
     CHECK(b.document().extra("rotary").is_null() && shown(b, "rotarySize").contains("157.0796"));
@@ -337,7 +365,8 @@ void rotary() {
     CHECK(std::fabs(b.document().number("height") - 31.41592653589793) < 1e-9);
     set(b, "rotaryCycles", 3);
     b.press("rotaryBorder");
-    CHECK(b.document().objects().size() == 2 && name(b, 1) == "Periodic rotary border · 3 cycles" && b.document().objects().at(1).at("paths").at(0).size() == 193);
+    CHECK(b.document().objects().size() == 2 && name(b, 1) == "Periodic rotary border · 3 cycles" &&
+          b.document().objects().at(1).at("paths").at(0).size() == 193);
     const QString project = b.folder.filePath("r.cncstudio.json");
     CHECK(b.window.save_to(project));
     b.act("new");
@@ -346,8 +375,8 @@ void rotary() {
     // What the fields cannot show in full is not cut short when another is changed.
     b.editor().act([&] { b.document().set_extra("rotary", Json::parse(R"({"diameter":33.3333333333,"wrap_axis":"X","fixture":{"axial_min":-1.23456789}})")); });
     choose(b, "rotaryDirection", "-1");
-    CHECK(b.document().extra("rotary").at("diameter") == Json(33.3333333333) && b.document().extra("rotary").at("fixture").at("axial_min") == Json(-1.23456789) &&
-          b.document().extra("rotary").at("direction") == Json(-1));
+    CHECK(b.document().extra("rotary").at("diameter") == Json(33.3333333333) &&
+          b.document().extra("rotary").at("fixture").at("axial_min") == Json(-1.23456789) && b.document().extra("rotary").at("direction") == Json(-1));
 }
 
 void tiles() {
@@ -416,16 +445,25 @@ void fixtures() {
     draw(b, R"([{"name":"R","paths":[[[10,10],[50,10],[50,40],[10,40],[10,10]]]}])");
     CHECK(previewed(b));
     b.press("fixtureCheck");
-    CHECK(b.until([&] { return !shown(b, "fixtureResults").isEmpty(); }) && !shown(b, "fixtureResults").contains("Clear"));  // nothing measured yet: refused, not passed
-    for (const auto &[field, value] : {std::pair{"fixture_diameter", "2"}, {"fixture_stickout", "4"}, {"fixture_holder_diameter", "12"}, {"fixture_holder_length", "15"}, {"fixture_start_X", "0"},
-                                       {"fixture_start_Y", "0"}, {"fixture_start_Z", "4"}})
+    CHECK(b.until([&] { return !shown(b, "fixtureResults").isEmpty(); }) &&
+          !shown(b, "fixtureResults").contains("Clear"));  // nothing measured yet: refused, not passed
+    for (const auto &[field, value] : {std::pair{"fixture_diameter", "2"},
+                                       {"fixture_stickout", "4"},
+                                       {"fixture_holder_diameter", "12"},
+                                       {"fixture_holder_length", "15"},
+                                       {"fixture_start_X", "0"},
+                                       {"fixture_start_Y", "0"},
+                                       {"fixture_start_Z", "4"}})
         type(field, value);
     b.press("fixtureAdd");
     CHECK(b.find<QLineEdit>("clamp0_name")->text() == "Clamp 1");
     type("clamp0_name", "Workshop clamp");
-    for (const auto &[field, value] : {std::pair{"clamp0_min_X", "10"}, {"clamp0_max_X", "11"}, {"clamp0_min_Y", "10"}, {"clamp0_max_Y", "12"}, {"clamp0_min_Z", "-1"}}) type(field, value);
+    for (const auto &[field, value] :
+         {std::pair{"clamp0_min_X", "10"}, {"clamp0_max_X", "11"}, {"clamp0_min_Y", "10"}, {"clamp0_max_Y", "12"}, {"clamp0_min_Z", "-1"}})
+        type(field, value);
     const Json saved = b.document().extra("fixtureSetup");
-    CHECK(saved.at("fixtures").at(0).at("max").at(2).is_null() && saved.at("start") == Json::parse("[0,0,4]") && saved.at("tool").at("holder_length") == Json(15));
+    CHECK(saved.at("fixtures").at(0).at("max").at(2).is_null() && saved.at("start") == Json::parse("[0,0,4]") &&
+          saved.at("tool").at("holder_length") == Json(15));
     type("clamp0_max_Z", "10");
     CHECK(b.editor().preview_current());  // measuring a clamp changes no job
     b.press("fixtureCheck");
@@ -439,7 +477,8 @@ void fixtures() {
     CHECK(b.window.isWindowModified() && b.window.save_to(project));
     b.act("new");
     CHECK(b.find<QLineEdit>("fixture_diameter")->text().isEmpty() && !b.window.findChild<QLineEdit *>("clamp0_name")->isVisible());
-    CHECK(b.window.open(project) && b.find<QLineEdit>("fixture_holder_diameter")->text() == "12" && b.document().extra("fixtureSetup").at("fixtures").size() == 1);
+    CHECK(b.window.open(project) && b.find<QLineEdit>("fixture_holder_diameter")->text() == "12" &&
+          b.document().extra("fixtureSetup").at("fixtures").size() == 1);
 }
 
 void view() {
@@ -458,7 +497,8 @@ void view() {
     v.show(std::vector<Mesh3D>{plate, roof}, {});
     v.look(View3D::View::Top);
     const auto at = [&](double x, double y, double z) { return v.to_screen({static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)}); };
-    CHECK(v.hit(at(20, 20, 9)).mesh == 1 && v.hit(at(5, 3, 0)).mesh == 0 && v.hit(at(5, 3, 0)).group == 4 && v.hit(at(3, 5, 0)).group == 5 && v.hit({1, 1}).mesh == -1);
+    CHECK(v.hit(at(20, 20, 9)).mesh == 1 && v.hit(at(5, 3, 0)).mesh == 0 && v.hit(at(5, 3, 0)).group == 4 && v.hit(at(3, 5, 0)).group == 5 &&
+          v.hit({1, 1}).mesh == -1);
     QImage seen = v.picture({400, 300});
     CHECK(qGreen(seen.pixel(at(20, 22, 9).toPoint())) > 100 && qRed(seen.pixel(at(5, 3, 0).toPoint())) > 100);
     v.look(View3D::View::Bottom);

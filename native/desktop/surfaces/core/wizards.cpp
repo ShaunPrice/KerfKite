@@ -75,11 +75,14 @@ Box3 box(const BoxRequest &ask) {
     const auto male = [](int count) { return Edge{count, true}; };
     const auto female = [](int count) { return Edge{count, false}; };
     const auto top = [&](int count) { return ask.lid ? female(count) : Edge(); };
-    const auto make = [&](const char *name, double w, double h, const std::array<Edge, 4> &edges) { return WizardPart{name, {w, h}, panel(w, h, thickness, edges, fit)}; };
-    const std::array<Edge, 4> flat{male(nw), male(nd), male(nw), male(nd)}, front{female(nw), male(nh), top(nw), male(nh)}, side{female(nd), female(nh), top(nd), female(nh)};
+    const auto make = [&](const char *name, double w, double h, const std::array<Edge, 4> &edges) {
+        return WizardPart{name, {w, h}, panel(w, h, thickness, edges, fit)};
+    };
+    const std::array<Edge, 4> flat{male(nw), male(nd), male(nw), male(nd)}, front{female(nw), male(nh), top(nw), male(nh)},
+        side{female(nd), female(nh), top(nd), female(nh)};
     Box3 out;
-    out.parts = {make("Bottom", width, depth, flat), make("Front", width, height, front), make("Back", width, height, front), make("Left side", depth, height, side),
-                 make("Right side", depth, height, side)};
+    out.parts = {make("Bottom", width, depth, flat), make("Front", width, height, front), make("Back", width, height, front),
+                 make("Left side", depth, height, side), make("Right side", depth, height, side)};
     if (ask.lid) out.parts.push_back(make("Lid", width, depth, flat));
     out.fingers = {nw, nd, nh};
     out.inside = {width - 2 * thickness, depth - 2 * thickness, height - (ask.lid ? 2 : 1) * thickness};
@@ -91,7 +94,8 @@ Box3 box(const BoxRequest &ask) {
 Dividers dividers(const DividerRequest &ask) {
     const double thickness = check(ask.thickness, "Material thickness", .5, 50), height = check(ask.height, "Divider height", 2, 1000);
     const double width = check(ask.width, "Inside width", 10, 2000), depth = check(ask.depth, "Inside depth", 10, 2000);
-    const int columns = static_cast<int>(check(ask.columns, "Compartments across", 1, 40, true)), rows = static_cast<int>(check(ask.rows, "Compartments deep", 1, 40, true));
+    const int columns = static_cast<int>(check(ask.columns, "Compartments across", 1, 40, true)),
+              rows = static_cast<int>(check(ask.rows, "Compartments deep", 1, 40, true));
     const double fit = check(ask.fit, "Fit allowance", -1, 1);
     if (columns < 2 && rows < 2) refuse("One compartment needs no dividers");
     const double slot = thickness + fit;
@@ -184,13 +188,14 @@ Change add_project(const Drawing &drawing, const WizardRequest &ask) {
             pieces.push_back({"Box · " + part.name, {path}, "outside"});
         }
         note = "Box added: " + std::to_string(pieces.size()) + " panels, " + std::to_string(made.fingers[0]) + " × " + std::to_string(made.fingers[1]) + " × " +
-               std::to_string(made.fingers[2]) + " fingers, inside " + fixed(made.inside[0], 1) + " × " + fixed(made.inside[1], 1) + " × " + fixed(made.inside[2], 1) + " mm" +
-               (relieved ? ", " + std::to_string(relieved) + " dog-bones" : "") + "." +
+               std::to_string(made.fingers[2]) + " fingers, inside " + fixed(made.inside[0], 1) + " × " + fixed(made.inside[1], 1) + " × " +
+               fixed(made.inside[2], 1) + " mm" + (relieved ? ", " + std::to_string(relieved) + " dog-bones" : "") + "." +
                (tight ? " " + std::to_string(tight) + " corners are too tight for a dog-bone with this cutter: use a smaller cutter or wider fingers." : "");
     } else if (ask.kind == "dividers") {
         const Dividers made = dividers(ask.dividers);
         for (const WizardPart &part : made.parts) pieces.push_back({part.name, {part.path}, "outside"});
-        note = std::to_string(pieces.size()) + " dividers added; each compartment is " + fixed(made.compartment[0], 1) + " × " + fixed(made.compartment[1], 1) + " mm.";
+        note = std::to_string(pieces.size()) + " dividers added; each compartment is " + fixed(made.compartment[0], 1) + " × " + fixed(made.compartment[1], 1) +
+               " mm.";
     } else {
         Sign made = sign(ask.sign);
         pieces.push_back({"Sign blank", {std::move(made.outline)}, "outside"});
@@ -247,8 +252,8 @@ BoxRequest box_of(const Json &raw) {
 }
 
 DividerRequest dividers_of(const Json &raw) {
-    return {number(raw, "width", NAN), number(raw, "depth", NAN), number(raw, "height", NAN), number(raw, "thickness", NAN), number(raw, "columns", NAN), number(raw, "rows", NAN),
-            number(raw, "fit", 0)};
+    return {number(raw, "width", NAN),   number(raw, "depth", NAN), number(raw, "height", NAN), number(raw, "thickness", NAN),
+            number(raw, "columns", NAN), number(raw, "rows", NAN),  number(raw, "fit", 0)};
 }
 
 SignRequest sign_of(const Json &raw) {
@@ -275,11 +280,14 @@ void add_wizard_functions(Functions &made) {
         std::array<Edge, 4> edges;
         for (size_t i = 0; i < 4; ++i)
             if (const Json &edge = with.at(3).at(i); edge.is_object()) edges[i] = {static_cast<int>(number(edge, "count")), yes(edge, "male")};
-        return surfaces::json_of(panel(with.at(0).get<double>(), with.at(1).get<double>(), with.at(2).get<double>(), edges, with.size() > 4 ? with.at(4).get<double>() : 0));
+        return surfaces::json_of(
+            panel(with.at(0).get<double>(), with.at(1).get<double>(), with.at(2).get<double>(), edges, with.size() > 4 ? with.at(4).get<double>() : 0));
     };
     made["wizards.box"] = [](const Json &with) {
         const Box3 out = box(box_of(with.at(0)));
-        return Json{{"parts", json_of(out.parts)}, {"fingers", Json{{"width", out.fingers[0]}, {"depth", out.fingers[1]}, {"height", out.fingers[2]}}}, {"inside", Json(out.inside)}};
+        return Json{{"parts", json_of(out.parts)},
+                    {"fingers", Json{{"width", out.fingers[0]}, {"depth", out.fingers[1]}, {"height", out.fingers[2]}}},
+                    {"inside", Json(out.inside)}};
     };
     made["wizards.dividers"] = [](const Json &with) {
         const Dividers out = dividers(dividers_of(with.at(0)));
@@ -297,7 +305,8 @@ void add_wizard_functions(Functions &made) {
         ask.gap = at("wizardGap");
         ask.box = {at("boxWidth"), at("boxDepth"), at("boxHeight"), at("boxThickness"), at("boxFinger"), at("boxFit"), yes(f, "boxLid")};
         ask.dogbones = yes(f, "boxDogbones");
-        ask.dividers = {at("dividerWidth"), at("dividerDepth"), at("dividerHeight"), at("dividerThickness"), at("dividerColumns"), at("dividerRows"), at("dividerFit")};
+        ask.dividers = {at("dividerWidth"),   at("dividerDepth"), at("dividerHeight"), at("dividerThickness"),
+                        at("dividerColumns"), at("dividerRows"),  at("dividerFit")};
         ask.sign = {at("signWidth"), at("signHeight"), at("signRadius"), at("signHole"), at("signInset")};
         return surfaces::json_of(add_project(drawing_of(with.at(0)), ask));
     };

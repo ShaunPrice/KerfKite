@@ -33,7 +33,7 @@ struct Change {
     Json objects;
     int selected = -1;
     std::string message;
-    std::string note;                 // for the tool's own panel
+    std::string note;                // for the tool's own panel
     Json settings = Json::object();  // the settings that change with it
 };
 

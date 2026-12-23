@@ -40,7 +40,8 @@ std::string plain(double value) {
 std::string fixed(double value, int places) {
     // JavaScript rounds an exact half away from zero, the core's writer to even.
     const double scale = std::pow(10, places), scaled = std::fabs(value) * scale, whole = std::floor(scaled);
-    if (scaled - whole == 0.5 && std::fmod(whole, 2) == 0 && std::fma(std::fabs(value), scale, -scaled) == 0) value = std::nextafter(value, value < 0 ? -1e300 : 1e300);
+    if (scaled - whole == 0.5 && std::fmod(whole, 2) == 0 && std::fma(std::fabs(value), scale, -scaled) == 0)
+        value = std::nextafter(value, value < 0 ? -1e300 : 1e300);
     return text::fixed_exact(value == 0 ? 0 : value, places);
 }
 
@@ -90,11 +91,52 @@ Extent bounds(const Paths &paths) {
 
 Json own_settings(const Json &settings) {
     // The fields of app.js, in the web editor's words `fields`.
-    static const char *const names[] = {"stock_thickness", "operation", "tool_diameter", "stepover", "kerf", "interval", "hatch_angle", "crosshatch", "v_angle",
-                                        "v_resolution", "knife_offset", "knife_lead", "dwell_units", "protocol", "width", "height", "mode", "feed", "power", "depth",
-                                        "step", "safe", "plunge", "passes", "lead_in", "lead_out", "start_power", "end_power", "ramp_in", "ramp_out", "lead_shape",
-                                        "laser_pattern", "laser_dash", "laser_gap", "laser_bridge_count", "drill_peck", "drill_point_angle", "router_entry",
-                                        "entry_angle", "entry_radius", "pen_lift", "pen_dwell", "pen_up_power", "pen_nib", "pen_nib_angle", "pen_tip"};
+    static const char *const names[] = {"stock_thickness",
+                                        "operation",
+                                        "tool_diameter",
+                                        "stepover",
+                                        "kerf",
+                                        "interval",
+                                        "hatch_angle",
+                                        "crosshatch",
+                                        "v_angle",
+                                        "v_resolution",
+                                        "knife_offset",
+                                        "knife_lead",
+                                        "dwell_units",
+                                        "protocol",
+                                        "width",
+                                        "height",
+                                        "mode",
+                                        "feed",
+                                        "power",
+                                        "depth",
+                                        "step",
+                                        "safe",
+                                        "plunge",
+                                        "passes",
+                                        "lead_in",
+                                        "lead_out",
+                                        "start_power",
+                                        "end_power",
+                                        "ramp_in",
+                                        "ramp_out",
+                                        "lead_shape",
+                                        "laser_pattern",
+                                        "laser_dash",
+                                        "laser_gap",
+                                        "laser_bridge_count",
+                                        "drill_peck",
+                                        "drill_point_angle",
+                                        "router_entry",
+                                        "entry_angle",
+                                        "entry_radius",
+                                        "pen_lift",
+                                        "pen_dwell",
+                                        "pen_up_power",
+                                        "pen_nib",
+                                        "pen_nib_angle",
+                                        "pen_tip"};
     Json out = Json::object();
     for (const char *name : names)
         if (const Json *value = member(settings, name)) out[name] = *value;

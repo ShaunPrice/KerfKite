@@ -30,12 +30,18 @@ public:
         column->addLayout(fields);
         fields->add("Cylinder diameter", diameter_ = number_field("rotaryDiameter", 1, 2000, 50, 3, 1, "mm"));
         fields->add("Start angle", angle_ = number_field("rotaryAngle", -360000, 360000, 0, 3, 5, "°"));
-        fields->add("Design axis to wrap", axis_ = choice_field("rotaryAxis", {{"Y", "Y → angle (X stays axial)"}, {"X", "X → angle (Y design becomes axial)"}}), true);
+        fields->add("Design axis to wrap",
+                    axis_ = choice_field("rotaryAxis", {{"Y", "Y → angle (X stays axial)"}, {"X", "X → angle (Y design becomes axial)"}}), true);
         fields->add("Direction", direction_ = choice_field("rotaryDirection", {{"1", "Positive"}, {"-1", "Reverse"}}));
         fields->add("Feed reference", feed_ = choice_field("rotaryFeed", {{"surface", "Nominal stock surface"}, {"cut", "At cutting radius"}}));
         fields->add("Postprocessor",
-                    post_ = choice_field("rotaryPost", {{"linuxcnc", "LinuxCNC · router or pen export"}, {"grblhal", "grblHAL · rotary router, laser or pen"}, {"xpro-v5", "xPRO V5 · independent A (XYAZ firmware)"}}), true);
-        fields->add("Physical rotary axis", output_ = choice_field("rotaryOutput", {{"A", "A around X · radial Z"}, {"B", "B around Y · radial Z"}, {"C", "C around Z · radial X"}}), true);
+                    post_ = choice_field("rotaryPost", {{"linuxcnc", "LinuxCNC · router or pen export"},
+                                                        {"grblhal", "grblHAL · rotary router, laser or pen"},
+                                                        {"xpro-v5", "xPRO V5 · independent A (XYAZ firmware)"}}),
+                    true);
+        fields->add("Physical rotary axis",
+                    output_ = choice_field("rotaryOutput", {{"A", "A around X · radial Z"}, {"B", "B around Y · radial Z"}, {"C", "C around Z · radial X"}}),
+                    true);
         column->addWidget(fixture_ = new QCheckBox("Check fixture clearance envelope"));
         fixture_->setObjectName("rotaryFixture");
         limits_ = new QWidget;
@@ -50,7 +56,10 @@ public:
         size_->setObjectName("rotarySize");
         column->addWidget(push("rotaryWorkspace", "Set design span to one revolution", &editor, [this] {
             const Json setup = this->setup();
-            if (editor_.act([&] { editor_.document().edit([&](Document::Parts &parts) { parts.settings[words(setup, "wrap_axis") == "X" ? "width" : "height"] = circumference(setup); }); }))
+            if (editor_.act([&] {
+                    editor_.document().edit(
+                        [&](Document::Parts &parts) { parts.settings[words(setup, "wrap_axis") == "X" ? "width" : "height"] = circumference(setup); });
+                }))
                 report("The design span is one full revolution.");
         }));
         auto *border = new Fields;
@@ -62,7 +71,8 @@ public:
                 if (apply(editor_, change)) report(text(change.message));
             });
         }));
-        column->addWidget(push("rotarySeam", "Check seam endpoints", &editor, [this] { attempt([this] { report(text(check_seam(editor_.request(), setup()))); }); }));
+        column->addWidget(
+            push("rotarySeam", "Check seam endpoints", &editor, [this] { attempt([this] { report(text(check_seam(editor_.request(), setup()))); }); }));
         column->addWidget(push("rotaryPreview", "Preview wrapped job", &editor, [this] { preview(); }));
         column->addWidget(report_ = hint(QString()));
         report_->setObjectName("rotaryStatus");
@@ -108,10 +118,11 @@ public:
         });
 
         column->addWidget(export_ = push("rotaryExport", "Export rotary G-code…", &editor, [this] {
-            const QString chosen = QFileDialog::getSaveFileName(this, "Export rotary G-code", file_name(), "G-code (*.ngc *.nc)");
-            if (!chosen.isEmpty()) export_to(chosen);
-        }));
-        column->addWidget(confirmed_ = new QCheckBox("I verified the independent rotary drive,\ndegrees calibration, tool, work zero\nand fixture for this program"));
+                              const QString chosen = QFileDialog::getSaveFileName(this, "Export rotary G-code", file_name(), "G-code (*.ngc *.nc)");
+                              if (!chosen.isEmpty()) export_to(chosen);
+                          }));
+        column->addWidget(confirmed_ =
+                              new QCheckBox("I verified the independent rotary drive,\ndegrees calibration, tool, work zero\nand fixture for this program"));
         confirmed_->setObjectName("rotaryConfirmed");
         connect(confirmed_, &QCheckBox::toggled, this, [this] { allow(); });
         column->addWidget(run_ = push("rotaryRun", "Stream reviewed rotary job", &editor, [this] { run(); }));
@@ -191,7 +202,10 @@ private:
         next["postprocessor"] = text(post_->currentData().toString());
         next["output_axis"] = text(output_->currentData().toString());
         next["feed_reference"] = text(feed_->currentData().toString());
-        if (fixture_->isChecked()) next["fixture"] = Json{{"axial_min", value(min_, limits, "axial_min")}, {"axial_max", value(max_, limits, "axial_max")}, {"min_radius", value(radius_, limits, "min_radius")}};
+        if (fixture_->isChecked())
+            next["fixture"] = Json{{"axial_min", value(min_, limits, "axial_min")},
+                                   {"axial_max", value(max_, limits, "axial_max")},
+                                   {"min_radius", value(radius_, limits, "min_radius")}};
         std::string refused;
         editor_.act([&] {
             try {
@@ -215,10 +229,11 @@ private:
         request["options"] = options;
         const unsigned long long revision = editor_.document().revision();
         report("Building wrapped toolpath…");
-        editor_.workstation().ask("POST", "/api/rotary", request, [this, revision, options, project = request.at("project")](const Json &job) {
+        ask_design(editor_, "/api/rotary", request, [this, revision, options, project = request.at("project")](const Json &job) {
             if (job.contains("error")) return report(text(string_of(job, "error")), true);
             if (revision != editor_.document().revision()) return report("The setup changed while posting. Preview again.", true);
-            if (!job.contains("rotary") || !job.contains("segments") || job.at("segments").empty()) return report("The server did not return a wrapped toolpath.", true);
+            if (!job.contains("rotary") || !job.contains("segments") || job.at("segments").empty())
+                return report("The server did not return a wrapped toolpath.", true);
             next_ = options;
             editor_.show_preview(job, project, true);
             QString warnings;
@@ -256,7 +271,9 @@ private:
         confirmed_->setEnabled(ready);
         run_->setEnabled(ready && confirmed_->isChecked());
         export_->setEnabled(!reviewed_.is_null());
-        target_->setText(!reason.isEmpty() ? reason : bool_of(status, "simulated") ? "Target: rotary simulator." : "Target: connected physical grblHAL controller.");
+        target_->setText(!reason.isEmpty()              ? reason
+                         : bool_of(status, "simulated") ? "Target: rotary simulator."
+                                                        : "Target: connected physical grblHAL controller.");
     }
     void run() {
         attempt([this] {
@@ -313,7 +330,8 @@ private:
         const Json &cuts = job.at("segments"), &box = job.at("bounds");
         const size_t around = words(reviewed_, "wrap_axis") == "X" ? 0 : 1, along = 1 - around;
         const double radius = number(reviewed_, "diameter") / 2, turn = kPi / 180, start = (number(reviewed_, "angle_offset") + orbit_->value()) * turn;
-        const double per_mm = number(reviewed_, "direction") / radius, low = box.at(along).get<double>(), high = box.at(along + 2).get<double>(), middle = (low + high) / 2;
+        const double per_mm = number(reviewed_, "direction") / radius, low = box.at(along).get<double>(), high = box.at(along + 2).get<double>(),
+                     middle = (low + high) / 2;
         const auto at = [middle](double axial, double angle, double r) {
             return QVector3D(static_cast<float>(axial - middle), static_cast<float>(-r * std::cos(angle)), static_cast<float>(r * std::sin(angle)));
         };
@@ -332,7 +350,8 @@ private:
         }
         for (int i = 0; i < sides; ++i) {
             const int next = (i + 1) % sides, far = sides + 1;
-            stock.triangles.insert(stock.triangles.end(), {{i, far + i, far + next}, {i, far + next, next}, {sides, i, next}, {far + sides, far + next, far + i}});
+            stock.triangles.insert(stock.triangles.end(),
+                                   {{i, far + i, far + next}, {i, far + next, next}, {sides, i, next}, {far + sides, far + next, far + i}});
         }
         std::vector<Lines3D> lines(2);
         lines[0].color = QColor("#8fa9b3");  // the stock's surface, at its ends
@@ -341,10 +360,12 @@ private:
                 for (const int k : {i, i + 1}) lines[0].points.push_back(at(end, k * 2 * kPi / sides, radius));
         lines[1].color = QColor("#ffffff");  // the seam
         for (int i = 0; i < 24; ++i)
-            for (const double share : {i / 24.0, (i + .5) / 24}) lines[1].points.push_back(at(low - margin + (high - low + 2 * margin) * share, start, radius * 1.002));
+            for (const double share : {i / 24.0, (i + .5) / 24})
+                lines[1].points.push_back(at(low - margin + (high - low + 2 * margin) * share, start, radius * 1.002));
         const bool laser = words(job, "mode") == "laser";
         std::map<int, Lines3D> cut;
-        const size_t shown = static_cast<size_t>(std::ceil(static_cast<double>(cuts.size()) * progress_->value() / 1000)), stride = std::max<size_t>(1, (cuts.size() + kDrawn - 1) / kDrawn);
+        const size_t shown = static_cast<size_t>(std::ceil(static_cast<double>(cuts.size()) * progress_->value() / 1000)),
+                     stride = std::max<size_t>(1, (cuts.size() + kDrawn - 1) / kDrawn);
         for (size_t j = 0; j < shown; j += stride) {
             const Json &s = cuts.at(j);
             const double a = s.at(around).get<double>() * per_mm + start, b = s.at(around + 2).get<double>() * per_mm + start;
@@ -355,12 +376,14 @@ private:
             Lines3D &batch = cut[level];
             const int parts = std::max(1, std::min(200, static_cast<int>(std::ceil(std::fabs(b - a) / (kPi / 22)))));
             for (int k = 0; k < parts; ++k)
-                for (const double t : {double(k) / parts, double(k + 1) / parts}) batch.points.push_back(at(from + (to - from) * t, a + (b - a) * t, radius + z0 + (z1 - z0) * t));
+                for (const double t : {double(k) / parts, double(k + 1) / parts})
+                    batch.points.push_back(at(from + (to - from) * t, a + (b - a) * t, radius + z0 + (z1 - z0) * t));
         }
         for (auto &[level, batch] : cut) {
             const double share = .18 + .082 * level;  // from the stock's colour to the cut's
             const QColor from = stock.color, to = laser ? QColor("#5a1c04") : QColor("#0d4f5a");
-            batch.color = QColor::fromRgbF(static_cast<float>(from.redF() + (to.redF() - from.redF()) * share), static_cast<float>(from.greenF() + (to.greenF() - from.greenF()) * share),
+            batch.color = QColor::fromRgbF(static_cast<float>(from.redF() + (to.redF() - from.redF()) * share),
+                                           static_cast<float>(from.greenF() + (to.greenF() - from.greenF()) * share),
                                            static_cast<float>(from.blueF() + (to.blueF() - from.blueF()) * share));
             lines.push_back(std::move(batch));
         }

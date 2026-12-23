@@ -17,16 +17,16 @@ std::string number_at(const Json &list, size_t i) { return plain(list.at(i).get<
 std::string tile_file(const Json &tile) { return "tile-column" + std::to_string(place(tile, "column")) + "-row" + std::to_string(place(tile, "row")) + ".nc"; }
 
 std::string tile_label(const Json &tile) {
-    return "Column " + std::to_string(place(tile, "column")) + ", row " + std::to_string(place(tile, "row")) + " · from X" + number_at(tile.at("origin"), 0) + " Y" +
-           number_at(tile.at("origin"), 1) + " · " + fixed(number(tile, "cut_length"), 0) + " mm of cutting";
+    return "Column " + std::to_string(place(tile, "column")) + ", row " + std::to_string(place(tile, "row")) + " · from X" + number_at(tile.at("origin"), 0) +
+           " Y" + number_at(tile.at("origin"), 1) + " · " + fixed(number(tile, "cut_length"), 0) + " mm of cutting";
 }
 
 std::string tiles_state(const Json &plan) {
     if (plan.is_null()) return "No tiles yet";
     const auto edge = [&plan](size_t i) { return fixed(plan.at("bounds").at(i).get<double>(), 1); };
-    return std::to_string(plan.at("tiles").size()) + " tiles with cutting in a grid of " + plain(number(plan, "columns")) + " × " + plain(number(plan, "rows")) + ", each " +
-           plain(number(plan, "tile_width")) + " × " + plain(number(plan, "tile_height")) + " mm. The job spans X" + edge(0) + " to X" + edge(2) + " and Y" + edge(1) + " to Y" + edge(3) +
-           ".";
+    return std::to_string(plan.at("tiles").size()) + " tiles with cutting in a grid of " + plain(number(plan, "columns")) + " × " +
+           plain(number(plan, "rows")) + ", each " + plain(number(plan, "tile_width")) + " × " + plain(number(plan, "tile_height")) + " mm. The job spans X" +
+           edge(0) + " to X" + edge(2) + " and Y" + edge(1) + " to Y" + edge(3) + ".";
 }
 
 std::string clearance(const Json &report) {
@@ -39,8 +39,8 @@ std::vector<std::string> contacts(const Json &report) {
     std::vector<std::string> out;
     for (const Json &event : report.at("events")) {
         const Json &at = event.at("position");
-        out.push_back("Line " + plain(number(event, "line")) + " · " + words(event, "motion") + " · " + words(event, "component") + " touches " + words(event, "fixture") + " · tip XYZ (" +
-                      number_at(at, 0) + ", " + number_at(at, 1) + ", " + number_at(at, 2) + ") mm");
+        out.push_back("Line " + plain(number(event, "line")) + " · " + words(event, "motion") + " · " + words(event, "component") + " touches " +
+                      words(event, "fixture") + " · tip XYZ (" + number_at(at, 0) + ", " + number_at(at, 1) + ", " + number_at(at, 2) + ") mm");
     }
     if (!out.empty() && number(report, "contact_count") > static_cast<double>(out.size())) out.push_back("First 100 contacts shown.");
     return out;

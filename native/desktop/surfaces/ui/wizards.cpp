@@ -16,10 +16,15 @@ public:
     explicit Wizards(Editor &editor) : editor_(editor) {
         auto *column = new QVBoxLayout(this);
         column->setContentsMargins(4, 0, 0, 0);
-        column->addWidget(hint("Draws a standard project from its dimensions as ordinary outlines, laid out on the sheet. Check the fit on scrap of the same material before cutting the whole project."));
+        column->addWidget(
+            hint("Draws a standard project from its dimensions as ordinary outlines, laid out on the sheet. Check the fit on scrap of the same material before "
+                 "cutting the whole project."));
         auto *head = new Fields;
         column->addLayout(head);
-        head->add("Project", kind_ = choice_field("wizardKind", {{"box", "Finger-jointed box"}, {"dividers", "Slot-together dividers"}, {"sign", "Sign blank with hanging holes"}}), true);
+        head->add("Project",
+                  kind_ = choice_field("wizardKind",
+                                       {{"box", "Finger-jointed box"}, {"dividers", "Slot-together dividers"}, {"sign", "Sign blank with hanging holes"}}),
+                  true);
         const auto page = [this, column](Fields *&fields) {
             auto *made = new QWidget;
             fields = new Fields;
@@ -32,7 +37,9 @@ public:
         page(box);
         page(dividers);
         page(sign);
-        const auto size = [](const char *name, double low, double high, double value, int decimals = 2, double step = 1) { return number_field(name, low, high, value, decimals, step, "mm"); };
+        const auto size = [](const char *name, double low, double high, double value, int decimals = 2, double step = 1) {
+            return number_field(name, low, high, value, decimals, step, "mm");
+        };
         // The boxes' own limits hang together, so what does not fit is said when the project is drawn.
         box->add("Outside width", box_[0] = size("boxWidth", 1, 2000, 120));
         box->add("Outside depth", box_[1] = size("boxDepth", 1, 2000, 80));
@@ -78,7 +85,8 @@ private:
         ask.kind = text(kind_->currentData().toString());
         ask.box = {box_[0]->value(), box_[1]->value(), box_[2]->value(), box_[3]->value(), box_[4]->value(), box_[5]->value(), lid_->isChecked()};
         ask.dogbones = dogbones_->isChecked();
-        ask.dividers = {dividers_[0]->value(), dividers_[1]->value(), dividers_[2]->value(), dividers_[3]->value(), dividers_[4]->value(), dividers_[5]->value(), dividers_[6]->value()};
+        ask.dividers = {dividers_[0]->value(), dividers_[1]->value(), dividers_[2]->value(), dividers_[3]->value(),
+                        dividers_[4]->value(), dividers_[5]->value(), dividers_[6]->value()};
         ask.sign = {sign_[0]->value(), sign_[1]->value(), sign_[2]->value(), sign_[3]->value(), sign_[4]->value()};
         ask.gap = gap_->value();
         try {

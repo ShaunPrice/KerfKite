@@ -34,7 +34,8 @@ Json value_of(const QLineEdit *field) {
 void set(QLineEdit *field, const Json *value) { field->setText(value && value->is_number() ? text(plain(value->get<double>())) : QString()); }
 
 const char *const kAxes[] = {"X", "Y", "Z"};
-const std::pair<const char *, const char *> kTool[] = {{"diameter", "Tool envelope diameter"}, {"stickout", "Tip to holder base"}, {"holder_diameter", "Holder diameter"}, {"holder_length", "Holder length"}};
+const std::pair<const char *, const char *> kTool[] = {
+    {"diameter", "Tool envelope diameter"}, {"stickout", "Tip to holder base"}, {"holder_diameter", "Holder diameter"}, {"holder_length", "Holder length"}};
 
 class Fixtures : public QWidget {
 public:
@@ -71,8 +72,10 @@ public:
         auto *lesson = new QGroupBox("Clamp clearance lesson");
         auto *steps = new QVBoxLayout(lesson);
         column->addWidget(lesson);
-        steps->addWidget(hint("Two contours require a rapid from X 10 to X 50 at Y 20. A 2 mm-wide clamp at X 30 reaches the side of the holder. Start at Y 21, then move the clamp to Y 40 and "
-                              "compare the results."));
+        steps->addWidget(
+            hint("Two contours require a rapid from X 10 to X 50 at Y 20. A 2 mm-wide clamp at X 30 reaches the side of the holder. Start at Y 21, then move "
+                 "the clamp to Y 40 and "
+                 "compare the results."));
         auto *fields = new Fields;
         steps->addLayout(fields);
         fields->add("Lesson clamp minimum Y", lesson_y_ = number_field("fixtureLessonY", -1000, 1000, 21, 2, 1, "mm"), true);
@@ -171,13 +174,15 @@ private:
             fields->add(QString(kAxes[i]) + " maximum", clamp.high[i] = measure(id + "_max_" + kAxes[i]));
         }
         for (QLineEdit *field : clamp.box->findChildren<QLineEdit *>()) connect(field, &QLineEdit::editingFinished, this, [this] { keep(); });
-        fields->addWidget(push((id + "_remove").c_str(), "Remove clamp", this, [this, place] {
-            Json next = setup(), clamps = Json::array();
-            for (size_t k = 0; k < next.at("fixtures").size(); ++k)
-                if (k != place) clamps.push_back(next.at("fixtures").at(k));
-            next["fixtures"] = std::move(clamps);
-            save(std::move(next));
-        }), fields->rowCount(), 0, 1, 2);
+        fields->addWidget(push((id + "_remove").c_str(), "Remove clamp", this,
+                               [this, place] {
+                                   Json next = setup(), clamps = Json::array();
+                                   for (size_t k = 0; k < next.at("fixtures").size(); ++k)
+                                       if (k != place) clamps.push_back(next.at("fixtures").at(k));
+                                   next["fixtures"] = std::move(clamps);
+                                   save(std::move(next));
+                               }),
+                          fields->rowCount(), 0, 1, 2);
         clamp_boxes_->addWidget(clamp.box);
         clamps_.push_back(clamp);
     }
@@ -192,7 +197,7 @@ private:
         if (!editor_.preview_current()) return results_->setText("Generate a current toolpath preview first.");
         Json data = setup();
         data["lines"] = editor_.preview().at("lines");
-        editor_.workstation().ask("POST", "/api/fixture-collision", data, [this, asked = asked_](const Json &report) {
+        ask_design(editor_, "/api/fixture-collision", data, [this, asked = asked_](const Json &report) {
             if (asked != asked_) return;
             if (report.contains("error")) results_->setText(text(string_of(report, "error")));
             else show(results_, report);
@@ -205,9 +210,9 @@ private:
             if (answer.contains("error")) lesson_results_->setText(text(string_of(answer, "error")));
             return answer.contains("error");
         };
-        editor_.workstation().ask("POST", "/api/generate", lesson_job(), [this, refused, y = lesson_y_->value()](const Json &job) {
+        ask_design(editor_, "/api/generate", lesson_job(), [this, refused, y = lesson_y_->value()](const Json &job) {
             if (refused(job)) return;
-            editor_.workstation().ask("POST", "/api/fixture-collision", lesson_check(job.at("lines"), y), [this, refused](const Json &report) {
+            ask_design(editor_, "/api/fixture-collision", lesson_check(job.at("lines"), y), [this, refused](const Json &report) {
                 if (!refused(report)) show(lesson_results_, report);
             });
         });

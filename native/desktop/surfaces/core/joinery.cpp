@@ -231,7 +231,8 @@ Dogbones dogbone(const Path &path, double radius, const DogboneOptions &options)
             while (delta > kPi) delta -= 2 * kPi;
             while (delta < -kPi) delta += 2 * kPi;
             const int count = std::max(2, static_cast<int>(std::ceil(std::fabs(delta) / (kPi / 2) * options.steps)));
-            for (int k = 1; k < count; ++k) out.path.push_back({c[0] + radius * std::cos(first + delta * k / count), c[1] + radius * std::sin(first + delta * k / count)});
+            for (int k = 1; k < count; ++k)
+                out.path.push_back({c[0] + radius * std::cos(first + delta * k / count), c[1] + radius * std::sin(first + delta * k / count)});
         };
         out.path.push_back(start);
         arc(start, p);
@@ -333,7 +334,8 @@ Nested nest_shapes(const std::vector<Part> &parts, double width, double height, 
             if (!m) continue;
             fits = true;
             // The part's own outline has to lie on the sheet; its halo may hang over the edge.
-            const int last_x = static_cast<int>(std::floor((width - m->bw) / cell + 1e-9)), last_y = static_cast<int>(std::floor((height - m->bh) / cell + 1e-9));
+            const int last_x = static_cast<int>(std::floor((width - m->bw) / cell + 1e-9)),
+                      last_y = static_cast<int>(std::floor((height - m->bh) / cell + 1e-9));
             bool found = false;
             for (int iy = 0; iy <= last_y && !found; ++iy) {
                 const double here = iy * cell + m->bh;
@@ -434,7 +436,8 @@ double relief_radius(const Json &settings) { return std::ceil((tool_radius(setti
 
 Change add_dogbones(const Drawing &drawing, const std::string &side, double radius) {
     const Json &object = chosen(drawing);
-    if (radius < tool_radius(drawing.settings) - 1e-9) refuse("The relief radius must be at least the cutter's radius, " + fixed(tool_radius(drawing.settings), 3) + " mm");
+    if (radius < tool_radius(drawing.settings) - 1e-9)
+        refuse("The relief radius must be at least the cutter's radius, " + fixed(tool_radius(drawing.settings), 3) + " mm");
     int corners = 0, skipped = 0;
     DogboneOptions options;
     options.side = side;
@@ -447,7 +450,8 @@ Change add_dogbones(const Drawing &drawing, const std::string &side, double radi
         path = std::move(made.path);
     }
     if (!corners)
-        refuse(skipped ? "The edges at the corners are too short for a relief of this radius" : "No corner of this outline needs a dog-bone for a cutter on that side");
+        refuse(skipped ? "The edges at the corners are too short for a relief of this radius"
+                       : "No corner of this outline needs a dog-bone for a cutter on that side");
     Change out{drawing.objects, drawing.selected, "", "", Json::object()};
     Json &next = out.objects.at(static_cast<size_t>(drawing.selected));
     // The outline is now drawn geometry: parameters that would regenerate the plain shape are dropped.
@@ -458,8 +462,8 @@ Change add_dogbones(const Drawing &drawing, const std::string &side, double radi
     if (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) name.resize(name.size() - suffix.size());
     next["name"] = name + suffix;
     next["paths"] = json_of(paths);
-    out.message = std::to_string(corners) + " dog-bone corners added" + (skipped ? "; " + std::to_string(skipped) + " corners have edges too short for one" : "") +
-                  ". Generate a new preview.";
+    out.message = std::to_string(corners) + " dog-bone corners added" +
+                  (skipped ? "; " + std::to_string(skipped) + " corners have edges too short for one" : "") + ". Generate a new preview.";
     return out;
 }
 
@@ -498,7 +502,10 @@ Change add_v_inlay(const Drawing &drawing, const InlayRequest &ask, const std::s
         for (Point &p : path) p[0] = b[0] + b[2] - p[0] + shift;
         std::reverse(path.begin(), path.end());
     }
-    const Path border{{b[0] + shift - margin, b[1] - margin}, {b[2] + shift + margin, b[1] - margin}, {b[2] + shift + margin, b[3] + margin}, {b[0] + shift - margin, b[3] + margin},
+    const Path border{{b[0] + shift - margin, b[1] - margin},
+                      {b[2] + shift + margin, b[1] - margin},
+                      {b[2] + shift + margin, b[3] + margin},
+                      {b[0] + shift - margin, b[3] + margin},
                       {b[0] + shift - margin, b[1] - margin}};
     if (border[1][0] > number(drawing.settings, "width") || border[2][1] > number(drawing.settings, "height") || border[0][1] < 0)
         refuse("There is no room beside the shape for the plug and its border; move the shape or enlarge the work area");
@@ -544,11 +551,12 @@ Change add_v_inlay(const Drawing &drawing, const InlayRequest &ask, const std::s
     plug["operationSettings"]["v_start_depth"] = size.plug_start;
     out.objects.push_back(std::move(plug));
     out.selected = static_cast<int>(out.objects.size()) - 1;
-    out.message = "V inlay added: a pocket " + plain(ask.depth) + " mm deep and a mirrored plug that goes in " + plain(ask.start) + " mm, leaving " + fixed(size.glue, 2) +
-                  " mm for glue under it and " + plain(ask.above) + " mm standing out to cut away." +
-                  (floor_fits ? "" : " The pocket is too narrow for the clearing cutter, so the V-bit cuts all of it.") +
-                  " The clearing and carving use different cutters: use Manual tool changes for a file for each. The original shape is unchanged: turn its output off if "
-                  "it should not be cut.";
+    out.message =
+        "V inlay added: a pocket " + plain(ask.depth) + " mm deep and a mirrored plug that goes in " + plain(ask.start) + " mm, leaving " +
+        fixed(size.glue, 2) + " mm for glue under it and " + plain(ask.above) + " mm standing out to cut away." +
+        (floor_fits ? "" : " The pocket is too narrow for the clearing cutter, so the V-bit cuts all of it.") +
+        " The clearing and carving use different cutters: use Manual tool changes for a file for each. The original shape is unchanged: turn its output off if "
+        "it should not be cut.";
     return out;
 }
 
@@ -571,7 +579,8 @@ Change add_inlay(const Drawing &drawing, const InlayRequest &ask) {
     const double shift = b[2] - b[0] + tool * 2 + 4;
     for (Path &path : plug)
         for (Point &p : path) p[0] += shift;
-    if (bounds(plug)[2] > number(drawing.settings, "width")) refuse("There is no room beside the shape for the plug; move the shape left or widen the work area");
+    if (bounds(plug)[2] > number(drawing.settings, "width"))
+        refuse("There is no room beside the shape for the plug; move the shape left or widen the work area");
     Change out{drawing.objects, -1, "", "", Json::object()};
     Json pocket = own_object(drawing, "Inlay pocket · " + name, paths, "pocket"), other = own_object(drawing, "Inlay plug · " + name, plug, "outside");
     pocket["operationSettings"]["tool_diameter"] = tool;
@@ -580,7 +589,8 @@ Change add_inlay(const Drawing &drawing, const InlayRequest &ask) {
     out.objects.push_back(std::move(other));
     out.selected = static_cast<int>(out.objects.size()) - 1;
     out.message =
-        "Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is unchanged: turn its "
+        "Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is "
+        "unchanged: turn its "
         "output off if it should not be cut.";
     return out;
 }
@@ -620,8 +630,8 @@ Change nest_objects(const Drawing &drawing, double gap, double margin, double st
         object["paths"] = json_of(paths);
         ++turned;
     }
-    out.message = std::to_string(indexes.size()) + " parts nested in " + fixed(nested.used[0] + 2 * margin, 1) + " × " + fixed(nested.used[1] + 2 * margin, 1) + " mm of the sheet" +
-                  (turned ? ", " + std::to_string(turned) + " of them turned" : "") + ". Generate a new preview.";
+    out.message = std::to_string(indexes.size()) + " parts nested in " + fixed(nested.used[0] + 2 * margin, 1) + " × " + fixed(nested.used[1] + 2 * margin, 1) +
+                  " mm of the sheet" + (turned ? ", " + std::to_string(turned) + " of them turned" : "") + ". Generate a new preview.";
     return out;
 }
 
@@ -661,7 +671,8 @@ void add_joinery_functions(Functions &made) {
     made["joinery.nest"] = [](const Json &with) {
         std::vector<Point> sizes;
         for (const Json &size : with.at(0)) sizes.push_back({number(size, "w", -1), number(size, "h", -1)});
-        const Nested out = nest(sizes, with.at(1).get<double>(), with.at(2).get<double>(), with.size() > 3 ? with.at(3).get<double>() : 2, with.size() > 4 && yes(with.at(4), "rotate"));
+        const Nested out = nest(sizes, with.at(1).get<double>(), with.at(2).get<double>(), with.size() > 3 ? with.at(3).get<double>() : 2,
+                                with.size() > 4 && yes(with.at(4), "rotate"));
         Json answer = Json::object(), places = Json::array();
         for (const Place &p : out.places) places.push_back(Json{{"index", p.index}, {"x", p.x}, {"y", p.y}, {"w", p.w}, {"h", p.h}, {"turned", p.turned}});
         answer["placements"] = std::move(places);
@@ -672,7 +683,8 @@ void add_joinery_functions(Functions &made) {
         std::vector<Part> parts;
         for (const Json &part : with.at(0)) parts.push_back({member(part, "paths") ? paths_of(part.at("paths")) : Paths(), yes(part, "fixed")});
         const Json given = with.size() > 4 ? with.at(4) : none();
-        const Nested out = nest_shapes(parts, with.at(1).get<double>(), with.at(2).get<double>(), with.size() > 3 ? with.at(3).get<double>() : 2, step_of(given), number(given, "cell"));
+        const Nested out = nest_shapes(parts, with.at(1).get<double>(), with.at(2).get<double>(), with.size() > 3 ? with.at(3).get<double>() : 2,
+                                       step_of(given), number(given, "cell"));
         Json answer = Json::object(), places = Json::array();
         for (const Place &p : out.places)
             places.push_back(Json{{"index", p.index}, {"angle", p.angle}, {"x", p.x}, {"y", p.y}, {"w", p.w}, {"h", p.h}, {"transform", Json(p.transform)}});
@@ -684,8 +696,8 @@ void add_joinery_functions(Functions &made) {
     made["joinery.vInlay"] = [](const Json &with) {
         const auto at = [&with](size_t i) { return with.at(i).get<double>(); };
         const VInlay v = v_inlay(at(0), at(1), at(2), at(3), at(4), with.size() > 5 ? at(5) : .2);
-        return Json{{"slope", v.slope},     {"resolution", v.resolution},      {"plugStart", v.plug_start},  {"plugDepth", v.plug_depth},
-                    {"glue", v.glue}, {"pocketInset", v.pocket_inset}, {"plugOutset", v.plug_outset}};
+        return Json{{"slope", v.slope}, {"resolution", v.resolution},    {"plugStart", v.plug_start},  {"plugDepth", v.plug_depth},
+                    {"glue", v.glue},   {"pocketInset", v.pocket_inset}, {"plugOutset", v.plug_outset}};
     };
     made["joinery.area"] = [](const Json &with) { return Json(signed_area(path_of(with.at(0)))); };
     // The panel's buttons: [drawing, the panel's fields by their names].

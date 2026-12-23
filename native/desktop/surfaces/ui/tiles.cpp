@@ -16,10 +16,12 @@ public:
         setObjectName("tilingPanel");
         auto *column = new QVBoxLayout(this);
         column->setContentsMargins(4, 0, 0, 0);
-        column->addWidget(
-            hint("For a design larger than the machine can reach. Set the work area to the size of the whole sheet, design and preview the job, then divide it into tiles the size of the machine's "
-                 "travel. Cut a tile, slide the sheet along by exactly one tile against a fence or pins, set work zero at the next tile's front-left corner, and cut the next. Cuts that cross from one "
-                 "tile to the next meet at the tile's edge. Router, knife and laser jobs can be tiled; a laser's beam is put out wherever a cut leaves a tile."));
+        column->addWidget(hint(
+            "For a design larger than the machine can reach. Set the work area to the size of the whole sheet, design and preview the job, then divide it into "
+            "tiles the size of the machine's "
+            "travel. Cut a tile, slide the sheet along by exactly one tile against a fence or pins, set work zero at the next tile's front-left corner, and "
+            "cut the next. Cuts that cross from one "
+            "tile to the next meet at the tile's edge. Router, knife and laser jobs can be tiled; a laser's beam is put out wherever a cut leaves a tile."));
         auto *fields = new Fields;
         column->addLayout(fields);
         fields->add("Tile width", width_ = number_field("tileWidth", 10, 10000, 300, 1, 10, "mm"));
@@ -67,7 +69,7 @@ private:
         plan_ = Json();
         show();
         divide_->setEnabled(false);
-        editor_.workstation().ask("POST", "/api/tile", data, [this, project = data.at("project")](const Json &answer) {
+        ask_design(editor_, "/api/tile", data, [this, project = data.at("project")](const Json &answer) {
             divide_->setEnabled(true);
             if (answer.contains("error")) return editor_.say(text(string_of(answer, "error")), true);
             plan_ = answer;
@@ -95,10 +97,13 @@ private:
             label->setWordWrap(true);
             line->addWidget(label, 0, 0, 1, 2);
             const std::string name = std::to_string(static_cast<int>(number(tile, "column"))) + "_" + std::to_string(static_cast<int>(number(tile, "row")));
-            line->addWidget(push(("tile_export_" + name).c_str(), "Export…", this, [this, i] {
-                const QString chosen = QFileDialog::getSaveFileName(this, "Export tile", text(tile_file(plan_.at("tiles").at(i))), "G-code (*.nc)");
-                if (!chosen.isEmpty()) export_to(i, chosen);
-            }), 1, 0);
+            line->addWidget(push(("tile_export_" + name).c_str(), "Export…", this,
+                                 [this, i] {
+                                     const QString chosen =
+                                         QFileDialog::getSaveFileName(this, "Export tile", text(tile_file(plan_.at("tiles").at(i))), "G-code (*.nc)");
+                                     if (!chosen.isEmpty()) export_to(i, chosen);
+                                 }),
+                            1, 0);
             line->addWidget(push(("tile_run_" + name).c_str(), "Run this tile", this, [this, i] { run(i); }), 1, 1);
             rows_->addWidget(row);
         }
@@ -118,9 +123,11 @@ private:
         data["confirmed"] = true;
         data["tile"] = Json{{"width", plan_.at("tile_width")}, {"height", plan_.at("tile_height")}, {"column", tile.at("column")}, {"row", tile.at("row")}};
         confirmed->setChecked(false);
-        const QString name = QString("Tile column %1, row %2 submitted: ").arg(static_cast<int>(number(tile, "column")) + 1).arg(static_cast<int>(number(tile, "row")) + 1);
+        const QString name =
+            QString("Tile column %1, row %2 submitted: ").arg(static_cast<int>(number(tile, "column")) + 1).arg(static_cast<int>(number(tile, "row")) + 1);
         editor_.command("/api/run", std::move(data), [this, name](const Json &answer) {
-            editor_.say(name + QString::number(static_cast<long long>(number(answer, "lines"))) + " lines. Work zero must be at this tile's front-left corner.");
+            editor_.say(name + QString::number(static_cast<long long>(number(answer, "lines"))) +
+                        " lines. Work zero must be at this tile's front-left corner.");
         });
     }
 
