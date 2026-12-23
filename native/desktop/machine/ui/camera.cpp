@@ -1,6 +1,5 @@
 // Camera bed registration (studio/static/camera-register.js).
 #include <QBoxLayout>
-#include <QDoubleValidator>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -137,9 +136,7 @@ CameraRegistration::CameraRegistration(Editor &editor, const Profiles &profiles)
         auto *box = new QLineEdit;
         box->setObjectName(name);
         box->setAccessibleName(label);
-        auto *validator = new QDoubleValidator(box);
-        validator->setLocale(QLocale::c());
-        box->setValidator(validator);
+        box->setValidator(new NumberValidator(-1e6, 1e6, 1000, box));
         grid->addWidget(new QLabel(label), row, at);
         grid->addWidget(box, row + 1, at);
         connect(box, &QLineEdit::textEdited, this, [this, work] { typed(work); });
@@ -311,7 +308,7 @@ void CameraRegistration::show_fields() {
 void CameraRegistration::typed(bool work) {
     const auto value = [](const QLineEdit *box) {
         bool sound = false;
-        const double number = QLocale::c().toDouble(box->text(), &sound);
+        const double number = typed_number(box->text(), &sound);
         return sound ? number : std::nan("");
     };
     Mark &mark = marks_[static_cast<size_t>(marker())];

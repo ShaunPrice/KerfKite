@@ -2,7 +2,10 @@
 // Against the simulator and emulated controllers only.
 #include <QDialog>
 #include <QKeyEvent>
+#include <QLineEdit>
+#include <clocale>
 
+#include "../../desktop/form.hpp"
 #include "bench.hpp"
 
 #ifndef _WIN32
@@ -414,9 +417,120 @@ void two_copies() {
 }
 #endif
 
+// Typed key by key, as at the keyboard, or pasted.
+double typed(QDoubleSpinBox *box, const QString &text, bool pasted) {
+    box->setValue(box->maximum() < 7 ? box->minimum() : 7);
+    auto *line = box->findChild<QLineEdit *>();
+    line->selectAll();
+    if (pasted) line->insert(text);
+    else
+        for (const QChar c : text) {
+            QKeyEvent key(QEvent::KeyPress, c.unicode(), Qt::NoModifier, c);
+            QApplication::sendEvent(line, &key);
+        }
+    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r");
+    QApplication::sendEvent(box, &enter);
+    return box->value();
+}
+
+// A point and a comma mean the same before the decimals, whatever the computer's language is.
+void numbers_as_typed() {
+    const QLocale own;
+    for (const QLocale::Language language : {QLocale::English, QLocale::German, QLocale::French, QLocale::Arabic}) {
+        QLocale::setDefault(QLocale(language));
+        Bench b(false);
+        const auto fields = b.window.findChildren<QDoubleSpinBox *>();
+        CHECK(fields.size() > 100);
+        for (QDoubleSpinBox *field : fields) {
+            CHECK(dynamic_cast<NumberBox *>(field));
+            if (!dynamic_cast<NumberBox *>(field)) std::printf("no NumberBox: %s\n", field->objectName().toUtf8().constData());
+        }
+        const std::unique_ptr<QDoubleSpinBox> two(number_field("two", 0, 100000, 0, 2, 1, "mm/min")), none(number_field("none", 0, 100000, 0, 0));
+        for (const bool pasted : {false, true}) {
+            for (QDoubleSpinBox *box : {b.find<QDoubleSpinBox>("depth"), two.get()}) {
+                CHECK(typed(box, "0.5", pasted) == .5 && typed(box, "0,5", pasted) == .5 && typed(box, "12.25", pasted) == 12.25 && typed(box, "12,25", pasted) == 12.25);
+                CHECK(typed(box, "15", pasted) == 15 && typed(box, ".5", pasted) == .5);
+            }
+            CHECK(std::fabs(typed(two.get(), "3.176", pasted) - 3.18) < 1e-9 && typed(none.get(), "1.6", pasted) == 2 && typed(none.get(), "300,4", pasted) == 300);
+            CHECK(typed(two.get(), "1.234,5", pasted) < 7.01);  // not a number: a part of it, or what was there before
+        }
+        bool sound = false;
+        CHECK(typed_number(" 80,125 ", &sound) == 80.125 && sound && typed_number("80.125", &sound) == 80.125 && sound);
+        for (const char *bad : {"1,234.5", "1.2.3", "", "nan", "inf", "1 000", "fast"}) typed_number(bad, &sound), CHECK(!sound);
+    }
+    QLocale::setDefault(own);
+}
+
+// What goes to a file or to a controller is the same in every language.
+struct Written {
+    std::string project, program;
+    std::vector<std::string> executed;
+    std::map<int, double> settings;
+    double tool_zero = 0;
+    bool operator==(const Written &o) const { return project == o.project && program == o.program && executed == o.executed && settings == o.settings && tool_zero == o.tool_zero; }
+};
+Written everything() {
+    Written out;
+    Machine m;
+    Bench b(true, m.options);
+    ready(b);
+    draw(b, 1234.5);
+    b.find<QDoubleSpinBox>("depth")->setValue(.75);
+    b.find<QDoubleSpinBox>("tool_diameter")->setValue(3.175);
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
+    const QString project = b.folder.filePath("a.cncstudio.json"), program = b.folder.filePath("a.nc");
+    CHECK(b.window.save_to(project) && b.window.export_to(program));
+    out.project = read_file(project);
+    out.program = read_file(program);
+    CHECK(out.program.find(',') == std::string::npos && out.program.find("Z-0.750") != std::string::npos);
+    b.find<QComboBox>("jog_step")->setCurrentIndex(0);
+    b.find<QDoubleSpinBox>("jog_feed")->setValue(250);
+    b.press("jog_X+");
+    CHECK(idle(b));
+    m.firmware.surface = -5.5;
+    b.find<QDoubleSpinBox>("setupProbeThickness")->setValue(12.25);
+    b.find<QCheckBox>("setupProbeConfirmed")->setChecked(true);
+    b.press("setupProbeRun");
+    CHECK(b.says("Work Z zero is the stock surface"));
+    CHECK(idle(b));
+    b.press("setupSettingsRefresh");
+    CHECK(b.until([&] { return b.window.findChild<QLineEdit *>("setting_100") != nullptr; }));
+    b.find<QLineEdit>("setting_100")->setText("80,125");
+    CHECK(b.until([&] { return b.button("write_100")->isEnabled(); }));
+    b.press("write_100");
+    CHECK(b.says("$100 is now 80.125"));
+    CHECK(idle(b));
+    b.press("zero");
+    CHECK(idle(b));
+    confirmed(b)->setChecked(true);
+    CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+    b.press("run");
+    CHECK(b.says("Job sent"));
+    m.nap = 5;
+    CHECK(b.until([&] { return b.state() == "Idle" && number_of(b.editor().status(), "progress") == 100; }, 60000));
+    b.workstation.close();
+    out.executed = m.firmware.executed;
+    out.settings = m.firmware.written;
+    out.tool_zero = std::round(m.firmware.offset[2] * 1000);
+    return out;
+}
+void every_language() {
+    const QLocale own;
+    const Written here = everything();
+    CHECK(here.settings.size() == 1 && here.settings.at(100) == 80.125 && here.executed.size() > 25);
+    QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+    if (!std::setlocale(LC_ALL, "de_DE.UTF-8") && !std::setlocale(LC_ALL, "German_Germany.1252")) std::puts("no German locale here: only Qt speaks German");
+    CHECK(everything() == here);
+    std::setlocale(LC_ALL, "C");
+    QLocale::setDefault(own);
+}
+
 }  // namespace
 
 void test_safety() {
+    numbers_as_typed();
+    every_language();
     hold_and_stop_wait_for_nothing();
     nothing_after_a_stop();
     stop_above_every_dialog();

@@ -17,7 +17,7 @@ namespace desktop {
 namespace machining {
 
 // A number shown with as many decimals as it has. A value a project brings is shown as it is, inside the range or not.
-class Number : public QDoubleSpinBox {
+class Number : public NumberBox {
 public:
     Number(const char *name, const QString &label, double low, double high, double value, double step = 1, bool whole = false) {
         setObjectName(name);
