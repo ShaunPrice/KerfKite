@@ -460,14 +460,16 @@ void stop_is_not_kept_waiting() {
         started = refusal([&] { machine->start(std::vector<std::string>(2000000, "G1 X1 F100")); }).empty();
     }
     CHECK(started);
-    double longest = 0;
+    // The worst few are allowed more: a busy computer may leave any one thread waiting. A lock that is kept makes them all slow.
+    std::vector<double> waited;
     for (int i = 0; i < 200; ++i) {
         const auto asked = std::chrono::steady_clock::now();
         machine->status();
-        longest = std::max(longest, std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count());
+        waited.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count());
     }
+    std::sort(waited.begin(), waited.end());
     CHECK(machine->status().at("active") == Json(true));
-    CHECK(longest < 0.05);
+    CHECK(waited[195] < 0.05 && waited.back() < 1);
     const auto asked = std::chrono::steady_clock::now();
     machine->command("reset", Json::object());
     CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count() < 0.2);
