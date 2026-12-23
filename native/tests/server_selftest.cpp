@@ -308,16 +308,21 @@ void stop_comes_first() {
     run["project"] = std::move(project);
     const auto lines = [&] { return parsed(client.get("/api/status")).at("log").size(); };
     for (const char *path : {"/api/run", "/api/arm"}) {
+        // The stop comes at a different part of the calculation in each turn, by how long this computer takes for it.
+        const auto begun = std::chrono::steady_clock::now();
+        CHECK(client.post(path, run).status == 200);
+        const std::chrono::duration<double> whole = std::chrono::steady_clock::now() - begun;
+        CHECK(client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200 && idle(client));
         int refused = 0;
-        for (int turn = 0; turn < 4; ++turn) {
+        for (int turn = 0; turn < 24 && refused < 3; ++turn) {
             const size_t log = lines();
             http::Response started;
             std::thread asked([&] { started = client.post(path, run); });
-            std::this_thread::sleep_for(std::chrono::milliseconds(5 + 10 * turn));
+            std::this_thread::sleep_for(whole * (turn % 6 + 1) / 8.0);
             CHECK(client.get("/api/status").status == 200 && client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200);
             asked.join();
             CHECK(parsed(client.get("/api/status")).at("active") == Json(false));
-            if (started.status == 200) continue;  // too quick a computer for this turn: it was started, and then stopped
+            if (started.status == 200) continue;  // before the calculation or after it: it was started, and then stopped
             ++refused;
             CHECK_TEXT(error_of(started), "stopped first");
             CHECK(lines() == log);
