@@ -46,7 +46,7 @@ On Marlin the zeroing program is the same, except that work zero is set by renam
 Two things differ in what happens when it goes wrong:
 
 - **A firmware without the probing move.** Marlin answers an unknown command and carries on. A zeroing program that carried on would set work zero wherever the cutter happened to be, so the program is stopped at the first line the firmware says it does not know, and nothing is zeroed.
-- **A probe that finds nothing.** Marlin reports `Failed to reach target`. The driver treats any error as a fault: the program stops before zero is set and the controller has to be reconnected.
+- **A probe that finds nothing.** Marlin reports `Failed to reach target`. The driver treats any error as a fault: the program stops before zero is set and the controller has to be reset and reconnected.
 
 Marlin does not report where a probe touched, so [probe levelling](PROBE-LEVELING.md) remains for the Grbl family.
 

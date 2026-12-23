@@ -1,0 +1,9 @@
+<!-- KerfKite's icon (studio/static/app-icon.png) as flat shapes: the cut C, the spindle and the kerf it leaves. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+ <path android:pathData="M68.8,36.3 A23.1,23.1 0 1 0 76.7,58" android:strokeColor="#E5732A" android:strokeWidth="9"/>
+ <path android:pathData="M78.5,22.5 L87,29.5 L80,38 L71.5,31 Z" android:fillColor="#8FA3AD"/>
+ <path android:pathData="M72.2,32.4 L78.9,37.9 L75.6,40.2 L71,36.4 Z" android:fillColor="#E5732A"/>
+ <path android:pathData="M71.6,37.5 L74.6,40 L68.6,46.4 L65.6,47.4 L66.6,43.8 Z" android:fillColor="#F2D3BC"/>
+ <path android:pathData="M65.6,47.4 L60.5,52.5" android:strokeColor="#35E6F5" android:strokeWidth="1.4"/>
+ <path android:pathData="M58.6,49.6 L63.1,54.1 L58.6,58.6 L54.1,54.1 Z" android:fillColor="#35E6F5"/>
+</vector>

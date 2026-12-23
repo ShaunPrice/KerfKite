@@ -199,7 +199,7 @@ Json describe_machine(const Json &status) {
         return out;
     }
     if (truthy(member(status, "error"))) {
-        out["reason"] = "The controller reported a fault; resolve it and reconnect";
+        out["reason"] = "The controller has stopped with a fault; unlock or home it first";
         return out;
     }
     if (!truthy(member(status, "ready"))) {

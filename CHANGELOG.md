@@ -4,6 +4,34 @@ Notable changes to KerfKite Studio and KerfKite Pocket. Versions before this fil
 
 ## Unreleased
 
+None of this has been run on a physical machine. The machine driver was checked against simulated GRBL and Marlin controllers that keep the real ones' buffers, timing and alarms. Before the first cut, check homing, work zero, jogging, hold, resume and stop with the tool clear of the work.
+
+### Machine control: fixed
+- A cut that takes longer than 15 seconds is no longer aborted. The driver took the wait for a line's answer as a lost controller; it now waits for as long as the controller reports that it is moving.
+- A machine with homing switches can be used. Such a controller starts locked; the driver took that as a fault, reset it again and again and refused **Home**. **Home** and **Unlock alarm** now work from an alarm and after a stop, without reconnecting.
+- Homing may take up to five minutes, during which a GRBL controller answers nothing.
+- A refused line resets the controller once, not once for each line that follows it.
+- A refused single command, such as a jog beyond the soft limits, is reported and no longer resets the machine.
+- A stop that the controller does not confirm is sent again, up to three times.
+- Marlin: homing and other long commands are not aborted while the firmware reports that it is busy.
+
+### Machine control: changed
+- Jobs are sent ahead into a GRBL controller's buffer, so short moves run into each other instead of stopping after each. See [How a job is sent](docs/PROTOCOLS.md#how-a-job-is-sent).
+- A job is refused when the controller has lost its work zero: after it restarts, or is stopped while moving. Set work zero or home first.
+- An open safety door holds the job, and **Resume** continues it once the door is closed.
+- Alarms and errors are given in words as well as by number, the position is shown in work coordinates, and the machine panel says what is needed next and offers only what can be done.
+
+### Studio
+- A project whose machining settings no longer produce a toolpath opens, with the reason, instead of being refused.
+- The message line is not overwritten by the last controller error at every status update.
+- The footer shows the installed version.
+
+### Pocket 0.6.0
+- **Stop** acts at the first tap, without a question, and is never disabled while the phone is paired. It was unavailable while the status was out of date or another action was waiting. The browser monitor's Stop is the same.
+- **Home** is offered for a controller that starts locked or was stopped.
+- Alarms, a lost work zero and an open door are explained in place, and the position is shown in work coordinates.
+- A launcher icon.
+
 ## 0.8.1 — 2026-11-29
 
 Carries Pocket 0.5.0 (previously published on its own as `pocket-v0.5.0`).

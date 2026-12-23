@@ -268,7 +268,6 @@ def handset(phone, server, link, replace_pairing, encrypted, accepted):
 
             def stop():
                 phone.tap('Stop', button=True)
-                phone.confirm()
                 wait_until(lambda: not status()['active'], 'Abort failed.')
                 assert not server.post('api/arm/check', {'arm_id': arm_id})['armed']
 

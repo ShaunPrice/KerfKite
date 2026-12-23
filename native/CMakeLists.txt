@@ -63,7 +63,12 @@ set(KERFKITE_SERVER_SOURCES server/child_process.cpp server/design_extra.cpp ser
   server/phone_jobs.cpp server/setup_routes.cpp server/phone_monitor.cpp server/protocols.cpp server/serial_port.cpp server/sqlite_reader.cpp
   server/static_files.cpp server/step_exchange.cpp server/studio.cpp server/web_app.cpp server/web_store.cpp server/web_transfer.cpp
   server/browser.cpp server/mcp.cpp server/mcp_tools.cpp server/remote_tools.cpp server/ip_address.cpp server/oauth.cpp server/mcp_http.cpp server/workshop.cpp)
+# The version the programs report, from the VERSION file at the top of the source.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../VERSION KERFKITE_VERSION LIMIT_COUNT 1)
+string(STRIP "${KERFKITE_VERSION}" KERFKITE_VERSION)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../VERSION)
 add_library(kerfkite_server STATIC ${KERFKITE_SERVER_SOURCES})
+target_compile_definitions(kerfkite_server PRIVATE KERFKITE_VERSION="${KERFKITE_VERSION}")
 target_include_directories(kerfkite_server PUBLIC server PRIVATE core/src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(kerfkite_server PUBLIC kerfkite_core)
 # The hosted editor's hashes and the assistant server's token signatures come from the system: CNG (bcrypt.dll) on
@@ -85,10 +90,7 @@ add_executable(kerfkite-web server/web_main.cpp)
 target_include_directories(kerfkite-web PRIVATE core/src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(kerfkite-web PRIVATE kerfkite_server)
 # The assistant server: the Model Context Protocol over standard input and output or HTTP. It reports Studio's
-# version, from the VERSION file at the top of the source.
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../VERSION KERFKITE_VERSION LIMIT_COUNT 1)
-string(STRIP "${KERFKITE_VERSION}" KERFKITE_VERSION)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../VERSION)
+# version.
 add_executable(kerfkite-mcp server/mcp_main.cpp)
 target_include_directories(kerfkite-mcp PRIVATE core/src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_definitions(kerfkite-mcp PRIVATE KERFKITE_VERSION="${KERFKITE_VERSION}")

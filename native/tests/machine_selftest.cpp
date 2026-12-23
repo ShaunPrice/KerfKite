@@ -835,7 +835,7 @@ void describe() {
         } cases[] = {
             {Json::parse(R"({"connected": false})"), "Connect a controller", false},
             {Json::parse(R"({"connected": true, "simulated": true, "ready": true})"), "simulator has no machine settings", false},
-            {grbl_status(Json::parse(R"({"error": "ALARM:1"})")), "reported a fault", false},
+            {grbl_status(Json::parse(R"({"error": "ALARM:1"})")), "stopped with a fault", false},
             {grbl_status(Json::parse(R"({"ready": false})")), "Waiting for the controller", true},
         };
         for (const auto &c : cases) {

@@ -19,6 +19,7 @@
 #include "kerfkite/errors.hpp"
 #include "kerfkite/json.hpp"
 #include "machine.hpp"
+#include "phone_monitor.hpp"
 #include "studio.hpp"
 
 using kerfkite::Json;
@@ -664,6 +665,59 @@ void lost_position() {
     s.studio.device().disconnect();
 }
 
+void home_from_the_phone() {
+    // A controller that starts locked is brought back from the phone by homing, and by nothing else.
+    emulated::Clock clock;
+    emulated::GrblSetup setup;
+    setup.homing = true;
+    emulated::Grbl firmware(clock, setup);
+    Gate gate(firmware, clock);
+    Server s(gate);
+    s.token = text(s.call("GET", "/api/session").at("token"));
+    Json port = Json::object();
+    port["port"] = "FAKE";
+    CHECK(s.call("POST", "/api/connect", port).contains("ok"));
+    Json enable = Json::object();
+    enable["action"] = "enable";
+    const Json pairing = s.call("POST", "/api/phone-monitor", enable);
+    const auto phone = [&](const char *method, const std::string &path, const Json &data = Json::object()) {
+        kerfkite::http::Request r;
+        r.method = method;
+        r.path = r.target = path;
+        r.headers.emplace_back("content-type", "application/json");
+        r.headers.emplace_back("authorization", "Bearer " + text(pairing.at("token")));
+        if (r.method == "POST") r.body = data.dump();
+        return Json::parse(s.studio.monitor().handle(r).body);
+    };
+    int serial = 10;
+    const auto action = [&](const std::string &name) {
+        Json body = Json::object();
+        body["action"] = name;
+        body["request_id"] = "1d6b7c1e-0f3a-4c5b-8d2e-7a9b0c1d2e" + std::to_string(serial++);
+        body["control_epoch"] = phone("GET", "/api/status").at("control_epoch");
+        if (name == "jog") {
+            body["axis"] = "X";
+            body["distance"] = 1;
+            body["feed"] = 500;
+        }
+        return phone("POST", "/api/pendant", body);
+    };
+    const auto until = [&](const std::function<bool(const Json &)> &done, double seconds) {
+        return gate.until([&] { return done(phone("GET", "/api/status")); }, seconds);
+    };
+    CHECK(until([](const Json &state) { return state.at("state") == Json("Alarm") && state.at("recoverable") == Json(true); }, 10));
+    CHECK(phone("GET", "/api/status").at("position_lost") == Json(true));
+    CHECK_TEXT(text(action("jog").at("error")), "ready controller");
+    CHECK_TEXT(text(action("zero").at("error")), "ready controller");
+    CHECK(action("home").contains("ok"));
+    CHECK(until([](const Json &state) { return state.at("state") == Json("Idle") && state.at("active") == Json(false); }, 60));
+    CHECK(phone("GET", "/api/status").at("position_lost") == Json(false));
+    CHECK(action("jog").contains("ok"));
+    CHECK(firmware.resets == 0);
+    gate.open();
+    s.studio.device().disconnect();
+}
+
 }  // namespace
 
 int main() {
@@ -675,6 +729,7 @@ int main() {
     homing();
     stops();
     stop_is_not_kept_waiting();
+    home_from_the_phone();
     unheard_stop();
     refused_lines();
     limits();

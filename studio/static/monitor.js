@@ -27,9 +27,10 @@ async function poll(){
     el('badge').textContent=s.simulated?'SIMULATOR — no physical machine':s.connected?'Controller connected':'Controller disconnected';
     el('percent').textContent=Math.round(s.progress||0)+'%';
     el('progress').value=s.progress||0;
-    el('position').textContent=s.position?JSON.stringify(s.position):'Unavailable';
-    el('errorSection').hidden=!s.error;
-    el('error').textContent=s.error||'';
+    el('position').textContent=coordinates(s);
+    const attention=guidance(s);
+    el('errorSection').hidden=!attention;
+    el('error').textContent=attention;
     el('log').textContent=(s.log||[]).join('\n');
     lastState=s;
     updateControls(s);
@@ -48,23 +49,38 @@ async function poll(){
 }
 poll();
 
+function coordinates(s){
+  const at=s.work_position||s.position;
+  if(!at)return 'Unavailable';
+  const basis=(s.work_position||at.basis==='WPos')?'Work':'Machine';
+  return basis+'  '+['x','y','z','a','b','c'].filter(axis=>typeof at[axis]==='number').map(axis=>axis.toUpperCase()+' '+at[axis].toFixed(3)).join('  ');
+}
+function guidance(s){
+  if(s.error)return s.error;
+  if(s.state==='Alarm')return 'The controller is locked. Home or unlock it at the workstation.';
+  if(s.state==='Door open')return 'The safety door is open and the job is held. Close it, then use Resume.';
+  if(s.connected&&s.position_lost&&!s.active)return 'Work zero is not set. Set it at the workstation before a job.';
+  return '';
+}
+
 function updateControls(s){
   el('controls').hidden=!s?.controls&&el('controls').hidden;
   const available=!!(s?.connected&&s.controls);
   el('armed').textContent=s?.controls&&!s.control_epoch?'Update the workstation server to use phone job controls.':
     s?.armed?'Preview armed on the workstation':'No job armed; prepare it on the workstation';
   const guarded=available&&!!s.control_epoch&&s.control_epoch!==stoppedEpoch&&!pendingAction;
-  el('start').disabled=!guarded||!s.armed||s.active||s.state!=='Idle';
-  el('pause').disabled=!guarded||!s.active||['Hold requested','Decelerating','Hold'].includes(s.state);
+  el('start').disabled=!guarded||!s.armed||s.active||s.state!=='Idle'||!!s.position_lost;
+  el('pause').disabled=!guarded||!s.active||['Hold requested','Decelerating','Hold','Door open'].includes(s.state);
   el('resume').disabled=!guarded||!s.active||s.state!=='Hold';
-  el('stop').disabled=!available||pendingAction==='stop';
+  // Never taken away once paired: what this page knows is oldest exactly when a Stop is wanted most.
+  el('stop').disabled=!token;
 }
 
 for(const button of document.querySelectorAll('[data-action]'))button.onclick=async()=>{
   const action=button.dataset.action;
   if(button.disabled)return;
-  if((action==='start'||action==='stop')&&!confirm(action==='start'?'Start the job armed on the workstation? Confirm the machine area is clear.':'Abort this job? It cannot be resumed after stopping.'))return;
-  const ticket=++submission,epoch=lastState.control_epoch;
+  if(action==='start'&&!confirm('Start the job armed on the workstation? Confirm the machine area is clear.'))return;
+  const ticket=++submission,epoch=lastState?.control_epoch;
   pendingAction=action;
   updateControls(lastState);
   el('actionResult').textContent=action==='start'?'Waiting for the workstation to confirm the current preview…':'Sending '+action+'…';
@@ -78,7 +94,8 @@ for(const button of document.querySelectorAll('[data-action]'))button.onclick=as
     if(action==='stop')stoppedEpoch=epoch;
     el('actionResult').textContent=action+' accepted; check updated controller status.';
   }catch(error){
-    if(ticket===submission)el('actionResult').textContent=error.name==='AbortError'?'Response timed out. Action may have reached the controller; check status before retrying.':error.message;
+    if(ticket===submission)el('actionResult').textContent=action==='stop'?`${error.name==='AbortError'?'No answer.':error.message+'.'} The machine may not have stopped. Press Stop again, or use the machine’s own stop.`:
+      error.name==='AbortError'?'Response timed out. Action may have reached the controller; check status before retrying.':error.message;
   }finally{
     clearTimeout(timer);
     if(ticket===submission){

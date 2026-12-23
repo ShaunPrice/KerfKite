@@ -175,7 +175,7 @@ Phone control and file upload are separate services. The hosted HTTPS editor/rec
 
 In Studio, open **Control → Phone pendant → Enable phone pairing**. Choose the server address reachable from the phone. Paste the private pairing link into **CNC pendant** in KerfKite Pocket. The Studio server owns the controller connection. A phone can reach it through Wi-Fi, USB tethering or Bluetooth tethering. See the [connection guide](PHONE-CONNECTIONS.md) for setup and troubleshooting. Use **Disable and revoke pairing** to end access.
 
-From Pocket, jog one XYZ axis by a selected increment, home the machine or zero the work coordinates. These setup actions require an idle controller and disarm any prepared job. To run a job, generate a current preview at the workstation, confirm setup and choose **Arm preview for phone start**. Pocket can start the armed job once, pause, resume and stop it. If a connection drops, inspect the machine and refresh its status before issuing another action.
+From Pocket, jog one XYZ axis by a selected increment, home the machine or zero the work coordinates. These setup actions require an idle controller and disarm any prepared job. To run a job, generate a current preview at the workstation, confirm setup and choose **Arm preview for phone start**. Pocket can start the armed job once, pause, resume and stop it. **Stop** acts at the first tap and stays available whatever else the phone is waiting for. **Home** is also offered for a controller that starts locked or was stopped. If a connection drops, inspect the machine and refresh its status before issuing another action.
 
 ## Costs, quotes and printing
 

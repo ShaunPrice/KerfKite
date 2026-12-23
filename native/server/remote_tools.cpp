@@ -948,7 +948,8 @@ Json PendantClient::request(const std::string &path, const Json *payload) const 
 Json PendantClient::status() const {
     const Json state = request("/api/status", nullptr);
     Json out = Json::object();
-    for (const char *key : {"connected", "simulated", "state", "active", "progress", "position", "error", "protocol", "pendant", "controls", "armed", "control_epoch"}) {
+    for (const char *key : {"connected", "simulated", "state", "active", "progress", "position", "work_position", "position_lost", "error", "recoverable",
+                            "notice", "protocol", "pendant", "controls", "armed", "control_epoch"}) {
         const Json *value = member(state, key);
         out[key] = value ? *value : Json();
     }

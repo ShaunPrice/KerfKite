@@ -139,7 +139,7 @@ class SetupTests(unittest.TestCase):
         # The plate is 7.3 mm below the cutter: a travel of 5 mm ends in the air.
         self.post('api/setup/probe', {'confirmed': True, 'axes': 'z', 'thickness': 10, 'travel': 5})
         status = self.idle()
-        self.assertEqual(status['error'], 'ALARM:5')
+        self.assertTrue(status['error'].startswith('ALARM:5 ('), status['error'])
         self.assertEqual(status['state'], 'Fault')
 
     def test_probe_requests_are_checked(self):
