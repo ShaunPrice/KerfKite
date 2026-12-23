@@ -1,6 +1,7 @@
 // Every way from the window to the controller, tried as an operator in a hurry would, or with the computer in the way.
 // Against the simulator and emulated controllers only.
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <clocale>
@@ -141,26 +142,48 @@ void hold_and_stop_wait_for_nothing() {
 
 // What is in the queue when STOP is pressed, or the window goes, is not sent any more.
 void nothing_after_a_stop() {
+    const Json jog{{"action", "jog"}, {"axis", "X"}, {"distance", 10}, {"feed", 1000}};
+    const Json macro{{"confirmed", true}, {"lines", Json::array({Json("G0 X50")})}}, run{{"confirmed", true}, {"project", long_calculation()}};
     for (const bool closing : {false, true}) {
-        Machine m;
-        Bench b(true, m.options);
-        ready(b);
-        draw(b);
-        const Json jog{{"action", "jog"}, {"axis", "X"}, {"distance", 10}, {"feed", 1000}};
-        Json run{{"confirmed", true}, {"project", long_calculation()}};
-        std::vector<std::string> said;
-        const auto answer = [&](const Json &a) { said.push_back(string_of(a, "error")); };
-        b.workstation.command("/api/run", std::move(run), answer);
-        b.workstation.command("/api/command", jog, answer);
-        b.workstation.command("/api/setup/macro", Json{{"confirmed", true}, {"lines", Json::array({Json("G0 X50")})}}, answer);
-        QThread::msleep(20);  // the first is being worked out
-        if (closing) b.workstation.close();
-        else emit b.button("stop")->pressed();
-        CHECK(b.until([&] { return said.size() == (closing ? 1u : 3u); }));
-        for (const std::string &each : said) CHECK(each.find("stopped first") != std::string::npos);
-        rest(b, 100);
-        CHECK(m.firmware.moved == 0 && m.firmware.executed.size() == 1 && !m.firmware.spindle);  // work zero
-        b.workstation.close();
+        double whole = 0;  // how long this computer takes to work the job out, in milliseconds
+        int during = 0;
+        // The stop comes while the job is worked out, a little later in each turn. The first turn only takes the time.
+        for (int turn = 0; turn < 12 && during < 2; ++turn) {
+            Machine m;
+            Bench b(true, m.options);
+            ready(b);
+            draw(b);
+            std::vector<std::string> said;
+            const auto answer = [&](const Json &a) { said.push_back(string_of(a, "error")); };
+            QElapsedTimer clock;
+            clock.start();
+            b.workstation.command("/api/run", run, answer);
+            if (!turn) {
+                CHECK(b.until([&] { return said.size() == 1; }) && said[0].empty());
+                whole = static_cast<double>(clock.nsecsElapsed()) / 1e6;
+                b.workstation.close();
+                continue;
+            }
+            b.workstation.command("/api/command", jog, answer);
+            b.workstation.command("/api/setup/macro", macro, answer);
+            QThread::usleep(static_cast<unsigned long>(whole * 1000 * ((turn - 1) % 5 + 1) / 8));
+            const bool begun = m.firmware.executed.size() > 1;
+            if (closing) b.workstation.close();
+            else emit b.button("stop")->pressed();
+            // The job was started just before the stop, and the stop ended it.
+            if (begun || (b.until([&] { return !said.empty(); }, 5000) && said[0].empty())) {
+                b.workstation.close();
+                continue;
+            }
+            ++during;
+            CHECK(b.until([&] { return said.size() == (closing ? 1u : 3u); }));
+            for (const std::string &each : said) check(each.find("stopped first") != std::string::npos, each.c_str(), __LINE__);
+            rest(b, 100);
+            CHECK(m.firmware.moved == 0 && m.firmware.executed.size() == 1 && !m.firmware.spindle);  // work zero
+            b.workstation.close();
+        }
+        std::printf("a job worked out in %.0f ms, stopped meanwhile in %d turns\n", whole, during);
+        CHECK(during > 0);
     }
 }
 

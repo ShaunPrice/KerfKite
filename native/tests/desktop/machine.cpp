@@ -296,6 +296,7 @@ void setup_tools_on_an_emulated_controller() {
     m.nap = 20;
     CHECK(b.says("The macro stopped: ALARM:1"));
     CHECK(b.until([&] { return bool_of(b.editor().status(), "position_lost") && !b.button("setupMacroRun")->isEnabled(); }));
+    CHECK(b.until([&] { return b.button("home")->isEnabled(); }));
     CHECK(refusal(b, "/api/setup/probe", plate).find("Unlock or Home") != std::string::npos);
 
     // Stop in the middle of a probe.
@@ -879,7 +880,8 @@ void decimal_comma() {
         tick(b, "setupProbeConfirmed");
         b.press("setupProbeRun");
         CHECK(b.says("Work Z zero is the stock surface"));
-        CHECK(std::fabs(m.firmware.offset[2] + 17.75) < .01 && b.find<QLabel>("position")->text().contains("Z 17.250"));
+        CHECK(std::fabs(m.firmware.offset[2] + 17.75) < .01);
+        CHECK(b.until([&] { return b.find<QLabel>("position")->text().contains("Z 17.250"); }));
         b.workstation.close();
     }
     std::setlocale(LC_ALL, "C");

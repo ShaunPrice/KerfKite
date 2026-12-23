@@ -118,7 +118,7 @@ std::string find_static_dir(const std::string &given, const char *argv0) {
     const size_t slash = program.find_last_of("/\\");
     const std::string here = slash == std::string::npos ? std::string(".") : program.substr(0, slash);
     for (const std::string &candidate : {here + "/../share/kerfkite/static", here + "/static", here + "/../studio/static",
-                                         here + "/../../studio/static", std::string("studio/static")})
+                                         here + "/../../studio/static", here + "/../../../studio/static", std::string("studio/static")})
         if (is_directory(candidate) && is_file(candidate + "/index.html")) return candidate;
     return "studio/static";
 }

@@ -5,6 +5,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPlainTextEdit>
+#include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
 #include <QTableWidget>
@@ -509,7 +510,11 @@ void window_itself() {
         window.resize(1280, 900);
         window.restore_layout();
         window.show();
-        CHECK(window.size() == QSize(1180, 820));
+        // As it was left, or as much of it as the screen has room for.
+        const QSize size = window.size(), room = window.screen()->availableSize();
+        const auto kept = [](int now, int left, int most) { return now == left || (most < left && now < left); };
+        check(kept(size.width(), 1180, room.width()) && kept(size.height(), 820, room.height()),
+              qPrintable(QString("size kept: %1 x %2 on %3 x %4").arg(size.width()).arg(size.height()).arg(room.width()).arg(room.height())), __LINE__);
         CHECK(window.findChild<QToolButton *>("tab_layers")->isChecked() && window.findChild<QToolButton *>("tab_control")->isChecked());
         CHECK(window.findChild<QAction *>("appearance_dark")->isChecked());
         auto *recent = window.findChild<QMenu *>("recent");

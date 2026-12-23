@@ -431,7 +431,8 @@ void own_cameras() {
     QString said;
     QObject::connect(feed.get(), &artwork::CameraFeed::failed, [&](const QString &why) { said = why; });
     feed->open(QByteArray());
-    CHECK(said == "No camera was found.");
+    // On a Mac the system answers first, for a program that is not installed as an application.
+    check(said == "No camera was found." || said.startsWith("The system does not let KerfKite use the camera."), qPrintable("camera: " + said), __LINE__);
     feed->close();
 }
 
