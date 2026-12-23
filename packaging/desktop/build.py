@@ -361,6 +361,7 @@ def windows(work, out, native, version, for_checks=False):
     if (native / "step").is_dir():
         # STEP import and export is a component the person chooses in Setup.
         shutil.copytree(native / "step", work / "step")
+        installed.append(f"!macro RemoveStep\n{deletions(work / 'step')}\n!macroend")
     if (native / "desktop").is_dir():
         # The desktop editor with its Qt is a component too.
         shutil.copytree(native / "desktop", work / "desktop")

@@ -11,7 +11,7 @@ Name "KerfKite Studio"
 !else
   OutFile "KerfKite-Windows-x64-Setup.exe"
 !endif
-; RemoveLibraries and RemoveEditor, the files build.py put in this Setup.
+; RemoveLibraries, RemoveStep and RemoveEditor, the files build.py put in this Setup.
 !if /FileExists "installed.nsh"
   !include "installed.nsh"
 !endif
@@ -168,6 +168,9 @@ Section "-Remove STEP when not chosen"
   SectionGetFlags ${SecStep} $0
   IntOp $0 $0 & ${SF_SELECTED}
   StrCmp $0 ${SF_SELECTED} keep
+!ifmacrodef RemoveStep
+  !insertmacro RemoveStep
+!endif
   Delete "$INSTDIR\kerfkite-step.exe"
   Delete "$INSTDIR\TK*.dll"
   RMDir /r "$INSTDIR\open-cascade"
@@ -189,6 +192,9 @@ Section "Uninstall"
   !insertmacro ForgetEditor
 !ifmacrodef RemoveLibraries
   !insertmacro RemoveLibraries
+!endif
+!ifmacrodef RemoveStep
+  !insertmacro RemoveStep
 !endif
   Delete "$SMPROGRAMS\KerfKite Studio.lnk"
   Delete "$DESKTOP\KerfKite Studio.lnk"
