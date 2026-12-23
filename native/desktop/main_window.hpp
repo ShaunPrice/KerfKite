@@ -62,6 +62,8 @@ private:
     void changed();
     void say(const QString &text, bool error = false);
     bool may_discard();
+    QString suggested_name() const;
+    bool load(const std::string &project, const QString &file, const QString &opened);
     bool preview_current() const { return !preview_.is_null() && previewed_ == document_.revision(); }
 
     void generate();

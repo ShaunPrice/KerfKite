@@ -24,7 +24,9 @@ public:
 
     // Replaces the document; throws ValueError and changes nothing when the text is no project.
     void load(const std::string &text);
-    std::string save() const;
+    std::string save() const { return content().dump(); }
+    Json content() const;   // the file, not yet as text
+    Document copy() const;  // without the steps to undo, to be written on another thread
     void clear();
 
     const Json &objects() const { return state_.objects; }
@@ -73,10 +75,11 @@ public:
     bool can_redo() const { return !future_.empty(); }
     void undo();
     void redo();
-    // Counts every change: a preview belongs to the count it was made at.
+    // Counts every change of the drawing and its settings: a preview belongs to the count it was made at. The name and
+    // notes are no part of a job, and only make the project one to save.
     unsigned long long revision() const { return revision_; }
-    bool modified() const { return revision_ != saved_; }
-    void mark_saved() { saved_ = revision_; }
+    bool modified() const { return revision_ != saved_ || renamed_; }
+    void mark_saved() { saved_ = revision_, renamed_ = false; }
 
     // The job request for this drawing, as the web editor's project() makes it: layer by layer, each object with
     // its layer's settings and its own over the general ones.
@@ -100,6 +103,7 @@ private:
     std::vector<State> past_, future_;
     size_t held_ = 0;  // points in past_
     unsigned long long revision_ = 1, saved_ = 1;
+    bool renamed_ = false;
 };
 
 }  // namespace desktop

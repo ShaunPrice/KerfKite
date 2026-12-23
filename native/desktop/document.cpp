@@ -107,6 +107,7 @@ void Document::clear() {
     held_ = 0;
     future_.clear();
     saved_ = ++revision_;
+    renamed_ = false;
 }
 
 void Document::load(const std::string &text) {
@@ -133,16 +134,24 @@ void Document::load(const std::string &text) {
     held_ = 0;
     future_.clear();
     saved_ = ++revision_;
+    renamed_ = false;
 }
 
-std::string Document::save() const {
+Json Document::content() const {
     Json file = rest_;
     file["format"] = kFormat;
     file["settings"] = project();
     file["objects"] = state_.objects;
     file["extras"] = state_.extras;
     if (!file.contains("metadata")) file["metadata"] = Json::object();
-    return file.dump();
+    return file;
+}
+
+Document Document::copy() const {
+    Document out;
+    out.state_ = state_;
+    out.rest_ = rest_;
+    return out;
 }
 
 std::string Document::name() const {
@@ -217,7 +226,7 @@ void Document::set_metadata(Json value) {
     if (!value.is_object()) refuse("This project's name and notes cannot be read.");
     if (value == metadata()) return;
     rest_["metadata"] = std::move(value);
-    ++revision_;
+    renamed_ = true;
 }
 
 void Document::set(const std::string &name, Json value) {

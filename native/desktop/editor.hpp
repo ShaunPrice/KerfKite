@@ -88,6 +88,10 @@ public:
     virtual void add_import(const QString &label, const QStringList &patterns, std::function<void(const QString &file)> open) = 0;
     virtual void add_export(const QString &label, const char *name, const std::function<void()> &run) = 0;
     virtual bool open_file(const QString &file) = 0;  // a project, or by the kinds above
+    virtual QString file() const = 0;                 // the project's own file, or empty
+    // Opens a project that is in no file of its own: from the library, or a recovery draft. It asks first when the
+    // drawing has changes that are not saved. False when it did not.
+    virtual bool open_project(const std::string &text, const QString &opened) = 0;
 
 signals:
     void changed();            // the drawing, its settings or its extras
