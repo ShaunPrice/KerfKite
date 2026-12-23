@@ -132,6 +132,7 @@ Studio::Studio(Options options, MachineOptions machine)
     add("GET", "/api/session", [this](const http::Request &) {
         json out = json::object();
         out["token"] = token_;
+        out["version"] = KERFKITE_VERSION;
         out["depth_paths"] = true;
         out["advanced_cam"] = true;
         out["holding_tabs"] = true;

@@ -340,7 +340,8 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
             phone["control_epoch"] = jobs_.control_epoch();
             // Explicit allowlist: no saved machine configuration or serial-port inventory.
             json result = json::object();
-            for (const char *key : {"connected", "simulated", "state", "active", "progress", "position", "error", "log", "protocol"}) {
+            for (const char *key : {"connected", "simulated", "state", "active", "progress", "position", "work_position", "position_lost", "error", "recoverable",
+                                    "notice", "notices", "log", "protocol"}) {
                 const json *value = field(state, key);
                 result[key] = value ? *value : json();
             }
@@ -377,7 +378,10 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
                 const json state = device_.status();
                 const json *error = field(state, "error");
                 const bool faulted = error && !error->is_null() && !(error->is_string() && error->get<std::string>().empty());
-                if (!flag(state, "connected") || flag(state, "active") || !(state.at("state") == json("Idle")) || faulted)
+                const json *wanted = field(data, "action");
+                // Homing is the way back for a controller that starts locked or was stopped; nothing else moves it then.
+                const bool returning = wanted && *wanted == json("home") && flag(state, "recoverable");
+                if (!flag(state, "connected") || flag(state, "active") || (!returning && (!(state.at("state") == json("Idle")) || faulted)))
                     throw ValueError("Connect an idle, ready controller before using the pendant.");
                 if (!flag(state, "simulated") && !allow_physical_) throw ValueError("Physical control is disabled on this server.");
                 const json *action = field(data, "action");

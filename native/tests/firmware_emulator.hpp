@@ -1,0 +1,760 @@
+// Emulated controllers for the transports' tests: links that behave as Grbl 1.1 and Marlin do, rather than
+// replaying a list of replies. They keep a planner of moves that take time, withhold "ok" while they wait for it,
+// print their banner after a reset, start in Alarm when homing is enabled, say nothing while they home and lose
+// characters while they write a setting. What each does, and when, was read from the firmwares' sources (Grbl
+// 1.1h protocol.c, system.c, motion_control.c, limits.c, report.c, serial.c; Marlin 2.1 gcode.cpp, queue.cpp).
+//
+// Time is virtual. The transport's loop drives it: reading from the link and pausing advance the clock, so a job
+// of minutes is tested in milliseconds and every run gives the same result.
+#ifndef KERFKITE_TESTS_FIRMWARE_EMULATOR_HPP
+#define KERFKITE_TESTS_FIRMWARE_EMULATOR_HPP
+
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "serial_port.hpp"
+
+namespace emulated {
+
+// The virtual clock, read by the transport on any thread and moved by its loop only.
+struct Clock {
+    std::atomic<double> now{100.0};
+};
+
+// A serial line of 115200 baud with the adapter's delay each way.
+class Wire {
+public:
+    explicit Wire(double latency) : latency_(latency) {}
+    void send(double now, const std::string &bytes) {
+        for (const char c : bytes) {
+            last_ = std::max(last_, now + latency_) + 10.0 / 115200;
+            queue_.emplace_back(last_, c);
+        }
+    }
+    bool take(double now, char &c) {
+        if (queue_.empty() || queue_.front().first > now) return false;
+        c = queue_.front().second;
+        queue_.pop_front();
+        return true;
+    }
+
+private:
+    double latency_, last_ = 0;
+    std::deque<std::pair<double, char>> queue_;
+};
+
+// What both firmwares share: the clock, the wires, and a planner of moves that take time.
+class Firmware {
+public:
+    Firmware(Clock &clock, double latency, size_t blocks) : clock_(clock), in_(latency), out_(latency), blocks_(blocks) {}
+    virtual ~Firmware() = default;
+
+    void write(const std::string &bytes) {
+        std::lock_guard<std::mutex> hold(m_);
+        in_.send(clock_.now, bytes);
+        ++writes_;
+    }
+    // Reads as a port does: a line, or after wait seconds without one what there is of it.
+    std::string readline(double wait) {
+        std::lock_guard<std::mutex> hold(m_);
+        const double until = clock_.now + wait;
+        for (;;) {
+            run(clock_.now);
+            char c;
+            while (out_.take(clock_.now, c)) {
+                partial_ += c;
+                if (c == '\n') return std::exchange(partial_, std::string());
+            }
+            if (clock_.now >= until) return std::exchange(partial_, std::string());
+            clock_.now = clock_.now + kStep;
+        }
+    }
+    void pause(double seconds) {
+        std::lock_guard<std::mutex> hold(m_);
+        clock_.now = clock_.now + seconds;
+        run(clock_.now);
+    }
+
+    // What happened, for the tests.
+    std::vector<std::string> executed;  // the lines carried out, in order
+    int resets = 0;                     // soft resets, or M112
+    long overflow = 0;                  // characters that arrived with the receive buffer full
+    long lost = 0;                      // characters that arrived while a setting was being written
+    int starved = 0;                    // times the planner ran out of moves in the middle of a run of them
+    double starved_for = 0;             // seconds the machine stood still for that
+    size_t fullest = 0;                 // most characters the receive buffer held
+    double at[3] = {0, 0, 0};           // machine position
+    double moved = 0;                   // millimetres travelled
+
+protected:
+    static constexpr double kStep = 0.0005;
+    struct Move {
+        double left, speed, to[3];
+        bool jog;
+    };
+
+    virtual void step(double now) = 0;
+    void run(double now) {
+        if (time_ == 0) time_ = now;
+        while (time_ + kStep <= now + 1e-12) {
+            time_ += kStep;
+            step(time_);
+        }
+    }
+    void reply(const std::string &line) { out_.send(time_, line + "\r\n"); }
+
+    // Travels along the planned moves for one step.
+    void travel() {
+        double seconds = kStep;
+        while (seconds > 1e-12 && !plan_.empty()) {
+            Move &m = plan_.front();
+            const double can = m.speed * seconds;
+            if (can < m.left) {
+                const double part = can / m.left;
+                for (int k = 0; k < 3; ++k) at[k] += (m.to[k] - at[k]) * part;
+                m.left -= can;
+                moved += can;
+                return;
+            }
+            seconds -= m.speed > 0 ? m.left / m.speed : seconds;
+            moved += m.left;
+            for (int k = 0; k < 3; ++k) at[k] = m.to[k];
+            plan_.pop_front();
+        }
+    }
+    // A move is planned: did the machine stand still waiting for it?
+    void planned() {
+        if (waiting_since_) {
+            ++starved;
+            starved_for += time_ - *waiting_since_;
+            waiting_since_.reset();
+        }
+    }
+
+    Clock &clock_;
+    Wire in_, out_;
+    size_t blocks_;
+    double time_ = 0;
+    std::deque<Move> plan_;
+    std::optional<double> waiting_since_;
+    std::string partial_;
+    std::mutex m_;
+    long writes_ = 0;
+};
+
+inline std::map<char, double> words(const std::string &line) {
+    std::map<char, double> out;
+    for (size_t i = 0; i < line.size();) {
+        const char letter = line[i++];
+        if (letter < 'A' || letter > 'Z') continue;
+        char *end = nullptr;
+        const double value = std::strtod(line.c_str() + i, &end);
+        if (end == line.c_str() + i) continue;
+        i = static_cast<size_t>(end - line.c_str());
+        out[letter] = value;
+    }
+    return out;
+}
+
+// Every G and M number of a line (a map keeps one value to a letter).
+inline std::vector<double> codes(const std::string &line, char letter) {
+    std::vector<double> out;
+    for (size_t i = 0; i + 1 < line.size(); ++i)
+        if (line[i] == letter) out.push_back(std::strtod(line.c_str() + i + 1, nullptr));
+    return out;
+}
+
+// ---- Grbl 1.1 -------------------------------------------------------------------------------------------------
+
+struct GrblSetup {
+    bool homing = false;          // $22=1: starts in Alarm
+    bool soft_limits = false;     // $20=1
+    double travel[3] = {300, 200, 60};
+    double homing_seconds = 20;   // how long the homing cycle takes; '?' is not answered meanwhile
+    bool reports_homing = false;  // grblHAL and FluidNC answer '?' with <Home> while they home
+    size_t rx = 128, blocks = 15;
+    double latency = 0.001;       // the USB adapter's, each way
+    double line_seconds = 0.001;  // to read and plan one line
+    double write_seconds = 0.02;  // to write its EEPROM, deaf to the serial port
+    bool options = true;          // answers $I with [OPT:...]
+    double max_speed = 5000 / 60.0;
+    std::vector<std::string> banner = {"", "Grbl 1.1h ['$' for help]"};
+};
+
+class Grbl : public Firmware {
+public:
+    Grbl(Clock &clock, GrblSetup setup) : Firmware(clock, setup.latency, setup.blocks), setup_(std::move(setup)) {
+        if (setup_.homing) state_ = "Alarm";
+    }
+    void hit_limit_switch() {  // from a test's thread between steps
+        std::lock_guard<std::mutex> hold(m_);
+        limit_ = true;
+    }
+    void open_door(bool open) {
+        std::lock_guard<std::mutex> hold(m_);
+        if (open) door_ = true, door_opened_ = true;
+        else door_ = false;
+    }
+    bool deaf() {
+        std::lock_guard<std::mutex> hold(m_);
+        return time_ < writing_until_;
+    }
+    std::string state() {
+        std::lock_guard<std::mutex> hold(m_);
+        return state_;
+    }
+    bool spindle = false;
+    double offset[3] = {0, 0, 0};  // G54
+    int unheard = 0;               // resets that arrived while it was deaf
+
+private:
+    enum class Wait { None, Room, Sync, Dwell, Probe, Home, Critical };
+
+    void boot() {
+        rx_.clear();
+        line_.clear();
+        plan_.clear();
+        waiting_since_.reset();
+        wait_ = Wait::None;
+        relative_ = false;
+        spindle = false;
+        holding_ = stopping_ = cancel_ = false;
+        door_opened_ = false;
+        for (const std::string &row : setup_.banner) reply(row);
+        if (state_ != "Alarm") state_ = "Idle";
+        else reply("[MSG:'$H'|'$X' to unlock]");
+    }
+
+    void soft_reset() {
+        ++resets;
+        // mc_reset: killed steppers lose their position, and that is an alarm.
+        const bool moving = state_ == "Run" || state_ == "Jog" || state_ == "Home" || stopping_;
+        if (moving) {
+            reply(state_ == "Home" ? "ALARM:6" : "ALARM:3");
+            state_ = "Alarm";
+        } else if (state_ == "Hold" || state_ == "Door") {
+            state_ = "Idle";
+        }
+        boot();
+    }
+
+    void alarm(int number) {
+        reply("ALARM:" + std::to_string(number));
+        state_ = "Alarm";
+        plan_.clear();
+        waiting_since_.reset();
+        if (number == 1 || number == 2) {
+            reply("[MSG:Reset to continue]");
+            wait_ = Wait::Critical;
+        } else {
+            wait_ = Wait::None;
+        }
+    }
+
+    void status() {
+        std::string name = state_;
+        if (state_ == "Hold") name = stopping_ ? "Hold:1" : "Hold:0";
+        if (state_ == "Door") name = stopping_ ? "Door:2" : door_ ? "Door:1" : "Door:0";
+        char text[160];
+        std::snprintf(text, sizeof text, "<%s|MPos:%.3f,%.3f,%.3f|Bf:%zu,%zu|FS:0,0%s>", name.c_str(), at[0], at[1], at[2], blocks_ - plan_.size(),
+                      setup_.rx - rx_.size(),
+                      wco_-- == 0 ? wco_text().c_str() : "");
+        if (wco_ < 0) wco_ = 10;
+        reply(text);
+    }
+    std::string wco_text() const {
+        char text[80];
+        std::snprintf(text, sizeof text, "|WCO:%.3f,%.3f,%.3f", offset[0], offset[1], offset[2]);
+        return text;
+    }
+
+    void step(double now) override {
+        if (!booted_) {
+            booted_ = true;
+            boot();
+        }
+        char c;
+        while (in_.take(now, c)) {
+            if (now < writing_until_) {
+                // Interrupts are off while the EEPROM is written: not even a reset is heard.
+                if (c == '\x18') ++unheard;
+                else if (c != '?') ++lost;
+                continue;
+            }
+            if (c == '\x18') {
+                soft_reset();
+                continue;
+            }
+            if (c == '?') {
+                asked_ = true;
+                continue;
+            }
+            if (c == '!') {
+                if (state_ == "Run") state_ = "Hold", stopping_ = true, stopped_at_ = now + 0.1;
+                else if (state_ == "Jog") cancel_ = true;
+                else if (state_ == "Idle") state_ = "Hold", stopping_ = false;
+                continue;
+            }
+            if (c == '~') {
+                if (state_ == "Hold" && !stopping_) state_ = plan_.empty() ? "Idle" : "Run";
+                else if (state_ == "Door" && !stopping_ && !door_) door_opened_ = false, state_ = plan_.empty() ? "Idle" : "Run";
+                continue;
+            }
+            if (rx_.size() >= setup_.rx) {
+                ++overflow;
+                continue;
+            }
+            rx_ += c;
+            fullest = std::max(fullest, rx_.size());
+        }
+        if (limit_ && (state_ == "Run" || state_ == "Jog" || state_ == "Idle")) {
+            limit_ = false;
+            alarm(1);
+        }
+        if (door_opened_ && door_ && state_ != "Door" && state_ != "Alarm") {
+            stopping_ = state_ == "Run";
+            stopped_at_ = now + 0.1;
+            state_ = "Door";
+        }
+        if (stopping_ && now >= stopped_at_) stopping_ = false;
+        if (cancel_) {
+            cancel_ = false;
+            plan_.clear();
+            state_ = "Idle";
+        }
+        if (wait_ == Wait::Critical) return;  // nothing but a reset is answered
+        if (wait_ == Wait::Home) {
+            if (setup_.reports_homing && asked_) asked_ = false, status();
+            if (now < until_) return;
+            for (int k = 0; k < 3; ++k) at[k] = k == 2 ? setup_.travel[2] : 0;
+            state_ = "Idle";
+            wait_ = Wait::None;
+            executed.push_back(current_);
+            reply("ok");
+            return;
+        }
+        if (asked_) {
+            asked_ = false;
+            status();
+        }
+        if (state_ == "Hold" || state_ == "Door") return;  // the main loop stands in the suspend loop
+        if (state_ == "Run" || state_ == "Jog") {
+            const bool any = !plan_.empty();
+            travel();
+            if (plan_.empty()) {
+                if (any && state_ == "Run" && wait_ == Wait::None) waiting_since_ = now;
+                state_ = "Idle";
+            }
+        }
+        switch (wait_) {
+        case Wait::Room:
+            if (plan_.size() >= blocks_) return;
+            wait_ = Wait::None;
+            plan(false);
+            done();
+            return;
+        case Wait::Sync:
+            if (!plan_.empty()) return;
+            wait_ = Wait::None;
+            synced();
+            return;
+        case Wait::Dwell:  // or the EEPROM being written, which ends before the acknowledgement
+            if (now < until_) return;
+            wait_ = Wait::None;
+            done();
+            return;
+        case Wait::Probe:
+            if (!plan_.empty()) return;
+            wait_ = Wait::None;
+            if (!touches_) {
+                alarm(5);
+                return;
+            }
+            {
+                char text[100];
+                std::snprintf(text, sizeof text, "[PRB:%.3f,%.3f,%.3f:1]", at[0], at[1], at[2]);
+                reply(text);
+            }
+            done();
+            return;
+        default: break;
+        }
+        if (now < free_at_) return;
+        const size_t end = rx_.find('\n');
+        if (end == std::string::npos) {
+            start();  // nothing more to read: carry out what is planned
+            return;
+        }
+        // More is waiting: Grbl starts moving when the planner is full or the buffer is empty.
+        current_ = rx_.substr(0, end);
+        rx_.erase(0, end + 1);
+        free_at_ = now + setup_.line_seconds;
+        execute();
+        if (plan_.size() >= blocks_) start();
+    }
+
+    void start() {
+        if (!plan_.empty() && state_ == "Idle") state_ = plan_.front().jog ? "Jog" : "Run";
+    }
+    void done() {
+        executed.push_back(current_);
+        reply("ok");
+    }
+    void refuse(int number) { reply("error:" + std::to_string(number)); }
+    void wait_for_moves() {
+        waiting_since_.reset();  // a stop the program asked for
+        start();
+        wait_ = Wait::Sync;
+    }
+
+    void execute() {
+        std::string line;
+        for (const char c : current_)
+            if (c > ' ') line += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        current_ = line;
+        if (line.empty()) {
+            reply("ok");
+            return;
+        }
+        if (line[0] == '$') {
+            system_line(line);
+            return;
+        }
+        if (state_ == "Alarm" || state_ == "Jog") {
+            refuse(9);
+            return;
+        }
+        const std::map<char, double> w = words(line);
+        for (const double g : codes(line, 'G')) {
+            if (g == 91) relative_ = true;
+            if (g == 90) relative_ = false;
+            if (g == 0 || g == 1) motion_ = static_cast<int>(g);
+            if (g == 38.2) {
+                wait_for_moves();
+                return;
+            }
+            if (g == 4 || g == 10 || g == 92) {
+                wait_for_moves();
+                return;
+            }
+            if (g > 99) {
+                refuse(20);
+                return;
+            }
+        }
+        if (!codes(line, 'M').empty()) {
+            wait_for_moves();
+            return;
+        }
+        if (w.count('F')) feed_ = w.at('F') / 60;
+        if (w.count('X') || w.count('Y') || w.count('Z')) {
+            if (motion_ == 1 && feed_ <= 0) {
+                refuse(22);
+                return;
+            }
+            if (!target(w)) {
+                alarm(2);
+                return;
+            }
+            if (plan_.size() >= blocks_) {
+                start();
+                wait_ = Wait::Room;
+                return;
+            }
+            plan(false);
+        }
+        done();
+    }
+
+    // The buffered moves are finished: what waited for them.
+    void synced() {
+        const std::map<char, double> w = words(current_);
+        const std::vector<double> g = codes(current_, 'G'), m = codes(current_, 'M');
+        for (const double code : g) {
+            if (code == 4) {
+                until_ = time_ + (w.count('P') ? w.at('P') : 0);
+                wait_ = Wait::Dwell;
+                return;
+            }
+            if (code == 10) {
+                for (int k = 0; k < 3; ++k)
+                    if (w.count("XYZ"[k])) offset[k] = at[k] - w.at("XYZ"[k]);
+                writing_until_ = until_ = time_ + setup_.write_seconds;  // the coordinate system goes to the EEPROM
+                wait_ = Wait::Dwell;
+                return;
+            }
+            if (code == 38.2) {
+                if (w.count('F')) feed_ = w.at('F') / 60;
+                motion_ = 1;
+                target(w);
+                touches_ = false;
+                if (surface && target_[2] < *surface) {
+                    target_[2] = *surface;
+                    touches_ = true;
+                }
+                plan(false);
+                start();
+                wait_ = Wait::Probe;
+                return;
+            }
+        }
+        for (const double code : m) spindle = code == 3 || code == 4 ? true : code == 5 ? false : spindle;
+        if (w.count('F')) feed_ = w.at('F') / 60;
+        if (w.count('X') || w.count('Y') || w.count('Z')) {
+            bool moves = true;
+            for (const double code : g) moves = moves && code != 10 && code != 92;
+            if (moves && target(w)) plan(false);
+        }
+        done();
+    }
+
+    void system_line(const std::string &line) {
+        if (line == "$$") {
+            if (state_ == "Run") {
+                refuse(8);
+                return;
+            }
+            const std::vector<std::pair<int, double>> rows = {{20, setup_.soft_limits ? 1.0 : 0.0}, {21, 0.0}, {22, setup_.homing ? 1.0 : 0.0},
+                {30, 1000.0}, {32, laser}, {100, 80.0}, {101, 80.0}, {102, 400.0}, {110, 5000.0}, {111, 5000.0}, {112, 800.0},
+                {130, setup_.travel[0]}, {131, setup_.travel[1]}, {132, setup_.travel[2]}};
+            for (const auto &row : rows) {
+                char text[60];
+                std::snprintf(text, sizeof text, "$%d=%.3f", row.first, row.second);
+                reply(text);
+            }
+            reply("ok");
+        } else if (line == "$I") {
+            if (state_ != "Idle" && state_ != "Alarm") {
+                refuse(8);
+                return;
+            }
+            reply("[VER:1.1h.20190825:]");
+            if (setup_.options) reply("[OPT:V," + std::to_string(blocks_) + "," + std::to_string(setup_.rx) + "]");
+            reply("ok");
+        } else if (line == "$X") {
+            if (state_ == "Alarm") {
+                reply("[MSG:Caution: Unlocked]");
+                state_ = "Idle";
+            }
+            executed.push_back(line);
+            reply("ok");
+        } else if (line == "$H") {
+            if (state_ != "Idle" && state_ != "Alarm") {
+                refuse(8);
+                return;
+            }
+            if (!setup_.homing) {
+                refuse(5);
+                return;
+            }
+            state_ = "Home";
+            wait_ = Wait::Home;
+            until_ = time_ + setup_.homing_seconds;
+        } else if (line.compare(0, 3, "$J=") == 0) {
+            if (state_ != "Idle" && state_ != "Jog") {
+                refuse(8);
+                return;
+            }
+            const std::map<char, double> w = words(line.substr(3));
+            const bool was = relative_;
+            for (const double g : codes(line, 'G')) relative_ = g == 91 ? true : g == 90 ? false : relative_;
+            const double feed = feed_;
+            feed_ = w.count('F') ? w.at('F') / 60 : 0;
+            motion_ = 1;
+            const bool inside = target(w);
+            if (inside) plan(true), start();
+            relative_ = was;
+            feed_ = feed;
+            if (!inside) {
+                refuse(15);
+                return;
+            }
+            done();
+        } else if (line.find('=') != std::string::npos) {
+            if (state_ != "Idle" && state_ != "Alarm") {
+                refuse(8);
+                return;
+            }
+            if (line.compare(0, 4, "$32=") == 0) laser = std::atof(line.c_str() + 4);
+            writing_until_ = until_ = time_ + setup_.write_seconds;
+            wait_ = Wait::Dwell;
+        } else {
+            refuse(3);
+        }
+    }
+
+    // The machine position a line's words lead to; false outside the soft limits.
+    bool target(const std::map<char, double> &w) {
+        for (int k = 0; k < 3; ++k) {
+            const double from = plan_.empty() ? at[k] : plan_.back().to[k];
+            const auto word = w.find("XYZ"[k]);
+            target_[k] = word == w.end() ? from : relative_ ? from + word->second : word->second + offset[k];
+        }
+        if (setup_.soft_limits)
+            for (int k = 0; k < 3; ++k)
+                if (target_[k] < -1e-6 || target_[k] > setup_.travel[k] + 1e-6) return false;
+        return true;
+    }
+    void plan(bool jog) {
+        planned();
+        Move m{};
+        double length = 0;
+        for (int k = 0; k < 3; ++k) {
+            const double from = plan_.empty() ? at[k] : plan_.back().to[k];
+            m.to[k] = target_[k];
+            length += (target_[k] - from) * (target_[k] - from);
+        }
+        m.left = std::sqrt(length);
+        m.speed = motion_ == 0 ? setup_.max_speed : std::min(feed_, setup_.max_speed);
+        m.jog = jog;
+        if (m.left > 1e-9) plan_.push_back(m);
+    }
+
+public:
+    std::optional<double> surface;  // machine Z at which a probe touches
+    double laser = 0;               // $32
+
+private:
+    GrblSetup setup_;
+    std::string state_ = "Idle", rx_, line_, current_;
+    Wait wait_ = Wait::None;
+    bool booted_ = false, asked_ = false, relative_ = false, holding_ = false, stopping_ = false, cancel_ = false, limit_ = false;
+    bool door_ = false, door_opened_ = false, touches_ = false;
+    int motion_ = 0, wco_ = 0;
+    double feed_ = 0, until_ = 0, free_at_ = 0, stopped_at_ = 0, writing_until_ = 0, target_[3] = {0, 0, 0};
+};
+
+// ---- Marlin 2.1 -----------------------------------------------------------------------------------------------
+
+struct MarlinSetup {
+    double homing_seconds = 40, latency = 0.001, keepalive = 2, line_seconds = 0.0005;
+    size_t blocks = 16;
+};
+
+class Marlin : public Firmware {
+public:
+    Marlin(Clock &clock, MarlinSetup setup) : Firmware(clock, setup.latency, setup.blocks), setup_(setup) {}
+    bool killed = false;
+
+private:
+    void step(double now) override {
+        if (killed) return;
+        char c;
+        while (in_.take(now, c)) {
+            if (c != '\n') {
+                line_ += c;
+                continue;
+            }
+            // The emergency parser is off, as it is by default: M112 is seen when its line is read.
+            if (line_ == "M112") {
+                killed = true;
+                ++resets;
+                plan_.clear();
+                reply("Error:Printer halted. kill() called!");
+                return;
+            }
+            queue_.push_back(line_);
+            line_.clear();
+        }
+        const bool any = !plan_.empty();
+        travel();
+        if (any && plan_.empty() && busy_ == 0) waiting_since_ = now;
+        if (busy_) {
+            const bool over = busy_ == 1 ? plan_.size() < blocks_ : busy_ == 2 ? plan_.empty() : now >= until_;
+            if (!over) {
+                if (setup_.keepalive > 0 && now >= next_busy_) {
+                    reply("echo:busy: processing");
+                    next_busy_ = now + setup_.keepalive;
+                }
+                return;
+            }
+            const int was = std::exchange(busy_, 0);
+            if (was == 1) plan();
+            if (was == 2 && !plan_.empty()) return;
+            executed.push_back(current_);
+            reply("ok");
+            return;
+        }
+        if (queue_.empty() || now < free_at_) return;
+        free_at_ = now + setup_.line_seconds;
+        std::string line = queue_.front();
+        queue_.pop_front();
+        const size_t star = line.find('*');
+        if (star != std::string::npos) line.erase(star);
+        if (!line.empty() && line[0] == 'N') line = line.substr(line.find(' ') + 1);
+        current_ = line;
+        next_busy_ = now + setup_.keepalive;
+        const std::map<char, double> w = words(line);
+        if (line.compare(0, 3, "G28") == 0) {
+            busy_ = 3;
+            until_ = now + setup_.homing_seconds;
+            return;
+        }
+        if (line.compare(0, 4, "M400") == 0 || line == "M5" || line.compare(0, 3, "M3 ") == 0) {
+            waiting_since_.reset();
+            busy_ = 2;
+            return;
+        }
+        if (line.compare(0, 3, "G0 ") == 0 || line.compare(0, 3, "G1 ") == 0) {
+            if (w.count('F')) feed_ = w.at('F') / 60;
+            for (int k = 0; k < 3; ++k) {
+                const double from = plan_.empty() ? at[k] : plan_.back().to[k];
+                target_[k] = w.count("XYZ"[k]) ? w.at("XYZ"[k]) : from;
+            }
+            if (plan_.size() >= blocks_) {
+                busy_ = 1;
+                return;
+            }
+            plan();
+        }
+        executed.push_back(line);
+        reply("ok");
+    }
+    void plan() {
+        planned();
+        Move m{};
+        double length = 0;
+        for (int k = 0; k < 3; ++k) {
+            const double from = plan_.empty() ? at[k] : plan_.back().to[k];
+            m.to[k] = target_[k];
+            length += (target_[k] - from) * (target_[k] - from);
+        }
+        m.left = std::sqrt(length);
+        m.speed = std::max(feed_, 1e-3);
+        if (m.left > 1e-9) plan_.push_back(m);
+    }
+
+    MarlinSetup setup_;
+    std::string line_, current_;
+    std::deque<std::string> queue_;
+    int busy_ = 0;
+    double until_ = 0, next_busy_ = 0, feed_ = 50, free_at_ = 0, target_[3] = {0, 0, 0};
+};
+
+// The link a transport opens onto an emulated controller. poll: seconds a read waits for a reply.
+class EmulatedLink : public kerfkite::server::Link {
+public:
+    EmulatedLink(Firmware &firmware, double poll) : firmware_(firmware), poll_(poll) {}
+    void write(const std::string &bytes) override { firmware_.write(bytes); }
+    std::string readline(size_t) override { return firmware_.readline(poll_); }
+    void close() override {}
+
+private:
+    Firmware &firmware_;
+    double poll_;
+};
+
+}  // namespace emulated
+
+#endif

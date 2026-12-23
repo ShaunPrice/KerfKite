@@ -356,6 +356,7 @@ Response WebApp::dispatch(const Request &request, const WebSession &session, con
     if (get && path == "/api/session") {
         Json out = Json::object();
         out["token"] = session.csrf;
+        out["version"] = KERFKITE_VERSION;
         out["username"] = user;
         out["web_mode"] = true;
         out["depth_paths"] = true;

@@ -15,6 +15,7 @@
 #include <optional>
 #include <regex>
 #include <thread>
+#include <iterator>
 #include <utility>
 
 #include "kerfkite/errors.hpp"
@@ -151,6 +152,120 @@ json progress_json(double progress) {
     return json(progress);
 }
 
+// ---- What both transports share ----------------------------------------------------------------------------
+
+// The lock on a transport's state. The transport's loop takes it again and again; whoever else wants it says so
+// first, and the loop stands aside, so that Stop is never kept waiting behind a job's lines.
+class Turn {
+public:
+    Turn(std::recursive_mutex &m, std::atomic<int> &waiting) : m_(m) {
+        ++waiting;
+        m_.lock();
+        --waiting;
+    }
+    ~Turn() { m_.unlock(); }
+    Turn(const Turn &) = delete;
+    Turn &operator=(const Turn &) = delete;
+
+private:
+    std::recursive_mutex &m_;
+};
+
+// Between two turns of a loop on a real link: a moment for whoever waits for the lock.
+void stand_aside(const std::atomic<int> &waiting) {
+    for (int i = 0; i < 1000 && waiting > 0; ++i) std::this_thread::sleep_for(std::chrono::microseconds(50));
+    std::this_thread::yield();
+}
+
+// What Grbl's numbered messages mean (error:N answers a line, ALARM:N locks the machine).
+const char *error_meaning(int number) {
+    switch (number) {
+    case 1: return "a G-code word needs a letter and a value";
+    case 2: return "a number is missing or malformed";
+    case 3: return "the controller does not know this $ command";
+    case 5: return "homing is not enabled on this controller ($22)";
+    case 7: return "the stored settings could not be read";
+    case 8: return "this command needs an idle controller";
+    case 9: return "the controller is locked; unlock or home it first";
+    case 10: return "soft limits need homing to be enabled ($22)";
+    case 11: case 14: return "the line is too long for the controller";
+    case 13: return "the safety door is open";
+    case 15: return "the jog would leave the machine's travel";
+    case 16: return "the jog command is not valid";
+    case 17: return "laser mode needs a PWM output";
+    case 20: return "the controller does not support this command";
+    case 21: return "two commands on one line contradict each other";
+    case 22: return "the feed rate is not set";
+    case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 37: case 38:
+        return "the G-code line is not valid";
+    default: return "";
+    }
+}
+const char *alarm_meaning(int number) {
+    switch (number) {
+    case 1: return "a limit switch was hit; the position may be lost";
+    case 2: return "the move would leave the machine's travel";
+    case 3: return "the controller was stopped while moving; the position may be lost";
+    case 4: return "the probe was already touching before the move";
+    case 5: return "the probe did not touch anything";
+    case 6: return "homing was stopped";
+    case 7: return "the safety door was opened while homing";
+    case 8: return "homing did not clear the limit switch";
+    case 9: return "homing did not find the limit switch";
+    case 10: return "homing did not find the second limit switch";
+    default: return "";
+    }
+}
+// "ALARM:1" as "ALARM:1 (a limit switch was hit; the position may be lost)".
+std::string explained(const std::string &line) {
+    const size_t colon = line.find(':');
+    char *end = nullptr;
+    const long number = colon == std::string::npos ? 0 : std::strtol(line.c_str() + colon + 1, &end, 10);
+    const std::string meaning = number <= 0 || !end || *end ? "" : starts(line, "ALARM:") ? alarm_meaning(static_cast<int>(number)) : error_meaning(static_cast<int>(number));
+    return meaning.empty() ? line : line + " (" + meaning + ")";
+}
+
+// The axes X, Y and Z a line sets the work zero of (G10 L20 P1 or G92), as bits.
+int zeroed_axes(const std::string &line) {
+    if (!starts(line, "G10 L20 P1") && !starts(line, "G92 ")) return 0;
+    int axes = 0;
+    for (const std::string &word : split_space(line))
+        if (word.size() > 1 && word[0] >= 'X' && word[0] <= 'Z') axes |= 1 << (word[0] - 'X');
+    return axes;
+}
+
+// Whether a line may be sent while earlier ones are still unanswered. Only motion, units, planes, dwells and the
+// outputs may: a line that writes the controller's memory ($n=, G10) makes it deaf to its serial port for some
+// milliseconds, and what follows a probe or a $ command depends on how it went. Those are sent alone.
+bool streams(const std::string &line) {
+    if (line.empty() || line[0] == '$') return false;
+    for (const std::string &word : split_space(line)) {
+        if (word[0] != 'G' && word[0] != 'M') {
+            if (word[0] < 'A' || word[0] > 'Z') return false;
+            continue;
+        }
+        double value = 0;
+        if (!python_float(word.substr(1), value)) return false;
+        static const double g[] = {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 40, 49, 54, 80, 90, 91, 94}, m[] = {3, 4, 5, 7, 8, 9};
+        const bool known = word[0] == 'G' ? std::find(std::begin(g), std::end(g), value) != std::end(g)
+                                          : std::find(std::begin(m), std::end(m), value) != std::end(m);
+        if (!known) return false;
+    }
+    return true;
+}
+
+// The seconds a line asks the controller to wait (G4 P), and 0 for any other.
+double dwell_of(const std::string &line) {
+    const std::vector<std::string> parts = split_space(line);
+    bool dwell = false;
+    double seconds = 0;
+    for (const std::string &word : parts) {
+        if (word == "G4" || word == "G04") dwell = true;
+        if (word[0] == 'P') python_float(word.substr(1), seconds);
+    }
+    return dwell && std::isfinite(seconds) && seconds > 0 ? seconds : 0;
+}
+
 // ---- Grbl ---------------------------------------------------------------------------------------------------
 
 class Grbl : public Machine {
@@ -172,13 +287,20 @@ public:
     }
 
     Json status() override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         json out = json::object();
         out["connected"] = connected_;
         out["simulated"] = simulated_;
         out["state"] = state_;
         out["error"] = opt(error_);
+        // A command the controller refused without stopping anything, counted so that it is shown once.
+        out["notice"] = opt(notice_);
+        out["notices"] = notices_;
+        // Whether Home and Unlock may be sent: the link is alive and the settings are read, whatever stopped it.
+        out["recoverable"] = !simulated_ && recoverable();
+        out["position_lost"] = !simulated_ && lost_ != 0;
         out["position"] = position_.is_null() ? json() : position_;
+        out["work_position"] = work_position();
         out["settings"] = settings_;
         out["position_count"] = position_count_;
         out["spindle_type"] = opt(spindle_type_);
@@ -201,19 +323,21 @@ public:
             if (!listed) throw ValueError("Select an available USB serial port");
         }
         disconnect();
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         error_.reset();
-        settings_ = json::object();
+        notice_.reset();
         position_ = json();
         position_count_ = 0;
-        spindle_type_.reset();
         progress_ = 0;
         probes_.clear();
         offset_[0] = offset_[1] = offset_[2] = 0.0;
-        init_remaining_.assign(queries_.begin(), queries_.end());
-        initialized_ = false;
-        identification_.clear();
+        forget_readback();
         banner_.reset();
+        ever_ready_ = false;
+        stopped_by_.reset();
+        reset_at_.reset();
+        partial_.clear();
+        window_ = kWindow;
         simulated_ = port == "simulator";
         ready_ = simulated_;
         state_ = simulated_ ? "Idle" : "Connecting";
@@ -230,17 +354,22 @@ public:
         }
         connected_ = true;
         last_status_ = simulated_ ? options_.clock() : 0;
+        // Allow USB-reset boot banners to settle before querying configuration.
+        ask_at_ = options_.clock() + 2;
         stop_ = false;
         thread_ = std::thread([this] { loop(); });
     }
 
     void disconnect() override {
         {
-            std::lock_guard<std::recursive_mutex> hold(m_);
+            Turn hold(m_, waiting_);
             stop_ = true;
             if (link_) {
                 try {
-                    if (active_) link_->write("\x18");
+                    if (active_) {
+                        link_->write("\x18");
+                        lost_ = 7;
+                    }
                     link_->close();
                 } catch (...) {
                 }
@@ -255,8 +384,9 @@ public:
     }
 
     void start(const std::vector<std::string> &lines) override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         idle();
+        const double asked = options_.clock();
         if (lines.empty()) throw ValueError("Empty job");
         for (const std::string &s : lines)
             if (s.find('\n') != std::string::npos || s.find('\r') != std::string::npos || s.size() > 78 ||
@@ -269,7 +399,18 @@ public:
         acked_ = 0;
         progress_ = 0;
         active_ = true;
+        strict_ = false;
+        single_.clear();
         state_ = "Run";
+        // Taking in a job of a million lines keeps the link waiting: that is not the controller's silence.
+        last_status_ += options_.clock() - asked;
+    }
+
+    // A program whose lines depend on one another is sent one line at a time.
+    void start_checked(const std::vector<std::string> &lines) override {
+        Turn hold(m_, waiting_);
+        start(lines);
+        strict_ = true;
     }
 
     bool probes() const override { return true; }
@@ -279,7 +420,7 @@ public:
     // face is 12.5 mm to the left of the cutter, its front face 9.5 mm in front and its top 7.3 mm below. The
     // zeroing program is not told this: it has to find the plate by probing.
     void expect_touch_plate(double thickness, double wall, double radius) override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         if (!simulated_) return;
         const auto at = [&](const char *axis) { return position_.is_null() ? 0.0 : position_[axis].get<double>(); };
         plate_.on = true;
@@ -292,20 +433,26 @@ public:
     }
 
     std::vector<std::string> probe_reports() override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         return probes_;
     }
 
     void command(const std::string &action, const Json &fields) override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         if (!connected_) throw RuntimeError("Connect first");
         if (action == "reset") {
-            write("\x18");
+            if (simulated_) write("\x18");
+            else soft_reset();
             clear();
             ready_ = simulated_;
-            state_ = simulated_ ? "Idle" : "Reset; reconnect required";
-            if (simulated_) error_.reset();
-            else error_ = "Reset sent. Reconnect before further commands.";
+            state_ = simulated_ ? "Idle" : "Stopped";
+            if (simulated_) {
+                error_.reset();
+            } else {
+                error_ = "Stopped. Check the machine, then use Unlock or Home before going on.";
+                log_.append(*error_);
+                forget_readback();
+            }
             return;
         }
         if (action == "hold") {
@@ -344,6 +491,14 @@ public:
             }
             return;
         }
+        if (action == "home" || action == "unlock") {
+            // The two commands a locked or stopped controller takes. Either also acknowledges what stopped it.
+            if (!simulated_ && (state_ == "Alarm" || error_)) {
+                if (!recoverable()) throw RuntimeError("The controller is not answering yet; wait a moment, or reconnect");
+                launch(action == "home" ? "$H" : "$X");
+                return;
+            }
+        }
         idle();
         std::string line;
         if (action == "jog") {
@@ -371,9 +526,96 @@ public:
             throw ValueError("Unsupported command");
         }
         start({line});
+        if (!simulated_) single_ = line;
     }
 
 private:
+    // Characters Grbl 1.1 can hold for lines it has not read yet, less one; its $I report may say otherwise.
+    static constexpr size_t kWindow = 127;
+    // The homing cycle ends by itself, with an alarm when it finds no switch; this is only for a dead link.
+    static constexpr double kHomingSeconds = 300;
+
+    // $H or $X on its own, from a locked or stopped controller.
+    void launch(const std::string &line) {
+        queue_.assign(1, line);
+        probes_.clear();
+        total_ = 1;
+        acked_ = 0;
+        progress_ = 0;
+        active_ = true;
+        strict_ = true;
+        single_ = line;
+        stopped_by_ = error_;  // it stands again when the controller refuses
+        error_.reset();
+        state_ = line == "$H" ? "Home" : "Unlocking";
+    }
+
+    bool recovering() const { return active_ && (single_ == "$H" || single_ == "$X"); }
+    bool homing() const { return active_ && !sent_.empty() && sent_.front() == "$H"; }
+    bool readback() const { return !reset_at_ && settings_.contains("30") && settings_.contains("32") && sent_.empty() && init_remaining_.empty() && !ask_at_; }
+    bool recoverable() const {
+        return connected_ && link_ && !active_ && readback() && options_.clock() - last_status_ <= 2 && (reported_ == "Alarm" || reported_ == "Idle");
+    }
+
+    // The controller has restarted, or is about to: what it said about itself is asked for again.
+    void forget_readback() {
+        settings_ = json::object();
+        identification_.clear();
+        spindle_type_.reset();
+        position_count_ = 0;
+        work_offset_ = json();
+        reported_.clear();
+        init_remaining_.assign(queries_.begin(), queries_.end());
+        sent_.clear();
+        in_flight_ = 0;
+        ready_ = false;
+    }
+
+    // The position in work coordinates, where the controller has said enough: its machine position and offset.
+    json work_position() const {
+        if (position_.is_null() || !position_.contains("basis")) return json();
+        json out = position_;
+        out["basis"] = "WPos";
+        if (position_.at("basis") == json("WPos")) return out;
+        if (work_offset_.is_null()) return json();
+        for (const auto &item : work_offset_.items()) {
+            const std::string axis(item.key());
+            if (out.contains(axis)) out[axis] = out[axis].get<double>() - item.value().get<double>();
+        }
+        return out;
+    }
+
+    // The numbers of a report's field, "MPos:1.000,2.000,3.000"; empty when it is damaged.
+    static std::vector<double> numbers(const std::string &part) {
+        std::vector<double> values;
+        for (const std::string &v : split(split(part, ':')[1], ',')) {
+            double x = 0;
+            if (!python_float(v, x) || !std::isfinite(x)) return {};
+            values.push_back(x);
+        }
+        return values;
+    }
+
+    void notice(const std::string &text) {
+        notice_ = text;
+        ++notices_;
+    }
+
+    void send(const std::string &line, double now) {
+        write(line + "\n");
+        if (sent_.empty()) sent_at_ = now;
+        sent_.push_back(line);
+        in_flight_ += line.size() + 1;
+    }
+
+    // Whether the next line may go now: when nothing is unanswered, or when it fits in the controller's receive
+    // buffer beside what is. Waiting for each answer would leave the planner short of moves, and the cutter
+    // standing in the cut, whenever a job's moves are shorter than a few hundredths of a second.
+    bool may_send() const {
+        if (sent_.empty()) return true;
+        return options_.streaming && !strict_ && streams(sent_.back()) && streams(queue_.front()) && in_flight_ + queue_.front().size() + 1 <= window_;
+    }
+
     void write(const std::string &data) {
         if (link_) link_->write(data);
     }
@@ -381,47 +623,98 @@ private:
     void clear() {
         queue_.clear();
         plate_.on = false;
-        pending_.reset();
-        active_ = paused_ = draining_ = false;
+        sent_.clear();
+        in_flight_ = 0;
+        active_ = paused_ = draining_ = idle_seen_ = strict_ = false;
+        single_.clear();
         hold_requested_at_.reset();
         held_since_.reset();
         resume_requested_at_.reset();
     }
 
+    // Stops the controller and keeps the reason. Once: the controller answers a reset with its banner and an
+    // alarm, which must neither replace the reason nor cause another reset.
     void fault(const std::string &text) {
+        if (error_) {
+            log_.append(text);
+            return;
+        }
         error_ = text;
         log_.append(text);
-        ready_ = false;
         state_ = "Fault";
         clear();
+        ready_ = false;
+        if (simulated_) return;
+        forget_readback();
         try {
-            write("\x18");
+            soft_reset();
         } catch (...) {
+        }
+    }
+
+    // Grbl's reset: it answers with its banner, and is asked for its settings again then. A controller that is
+    // writing its memory does not hear it, so without a banner it is sent again.
+    void soft_reset() {
+        resets_left_ = 3;
+        reset_at_ = options_.clock();
+        write("\x18");
+    }
+    void repeat_reset(double now) {
+        if (!reset_at_ || now - *reset_at_ < 1) return;
+        if (resets_left_-- > 0) {
+            reset_at_ = now;
+            write("\x18");
+        } else {
+            reset_at_.reset();
+            log_.append("The controller did not confirm the reset; use the machine's own emergency stop if it still moves");
+            ask_at_ = now + 2;
         }
     }
 
     void end_confirmed_hold(double now) {
         if (!held_since_) return;
         // A final acknowledgement can start the completion interval during the hold.
-        if (pending_) sent_at_ += now - std::max(*held_since_, sent_at_);
+        if (!sent_.empty()) sent_at_ += now - std::max(*held_since_, sent_at_);
         if (draining_) drain_after_ += now - std::max(*held_since_, drain_after_);
+        moving_at_ += now - std::max(*held_since_, moving_at_);
         held_since_.reset();
     }
 
     void check_timeouts(double now) {
-        if (active_ && now - last_status_ > 3) {
+        if (!active_) {
+            // Asking for the settings. A controller that never answers is asked again from time to time.
+            if (sent_.empty() || now - sent_at_ <= options_.timeout) return;
+            if (error_) {
+                forget_readback();
+                ask_at_ = now + 5;
+            } else {
+                fault("The controller did not answer; check the port and that it is switched on");
+            }
+            return;
+        }
+        // Grbl answers nothing while it homes, and "ok" only when it has finished.
+        if (homing()) {
+            if (now - sent_at_ > kHomingSeconds) fault("Homing did not finish; job aborted");
+            return;
+        }
+        if (now - last_status_ > 3) {
             fault("Status timeout; job aborted");
         } else if (!held_since_) {
-            if (pending_ && now - sent_at_ > options_.timeout) fault("Acknowledgement timeout; job aborted");
-            else if (draining_ && now - drain_after_ > 120) fault("Completion timeout; job aborted");
+            // An acknowledgement may wait for every move before it: M5 is answered when the cut has ended. The
+            // controller is overdue when it neither answers nor says it is moving.
+            const double answered = std::max(sent_at_, moving_at_), drained = std::max(drain_after_, moving_at_);
+            if (!sent_.empty() && now - answered > options_.timeout + dwell_of(sent_.front())) fault("Acknowledgement timeout; job aborted");
+            else if (draining_ && now - drained > 120) fault("Completion timeout; job aborted");
             else if (hold_requested_at_ && now - *hold_requested_at_ > options_.timeout) fault("Feed hold was not confirmed; job aborted");
             else if (resume_requested_at_ && now - *resume_requested_at_ > options_.timeout) fault("Resume was not confirmed; job aborted");
         }
     }
 
     void idle() {
+        if (error_ && !simulated_ && recoverable()) throw RuntimeError("The controller was stopped. Check the machine, then use Unlock or Home");
         if (!connected_ || !ready_ || error_) throw RuntimeError("Controller is not ready; reconnect after resolving the fault");
-        if (active_ || paused_ || pending_ || !queue_.empty() || state_ != "Idle") throw RuntimeError("Controller must be idle");
+        if (state_ == "Alarm") throw RuntimeError("The controller is locked. Home the machine, or check it is safe and use Unlock");
+        if (active_ || paused_ || !sent_.empty() || !queue_.empty() || state_ != "Idle") throw RuntimeError("Controller must be idle");
         if (!simulated_ && options_.clock() - last_status_ > 2) throw RuntimeError("Controller status is stale");
     }
 
@@ -558,7 +851,7 @@ private:
             if (motion == "Run" || motion == "Idle") {
                 resume_requested_at_.reset();
                 paused_ = false;
-            } else if (motion == "Hold") {
+            } else if (motion == "Hold" || motion == "Door") {
                 return "Resuming";
             }
         }
@@ -567,13 +860,13 @@ private:
             hold_requested_at_.reset();
             held_since_.reset();
         }
-        if (active_ && motion == "Hold" && !paused_) {
-            // A controller-panel feed hold must also stop host transmission.
+        if ((active_ && motion == "Hold" && !paused_) || (motion == "Door" && !paused_)) {
+            // A controller-panel feed hold, or its safety door, must also stop host transmission.
             paused_ = true;
             hold_requested_at_ = now;
         }
         if (paused_) {
-            if (status == "Hold" || status == "Hold:0") {
+            if (status == "Hold" || status == "Hold:0" || motion == "Door") {
                 if (!held_since_) held_since_ = now;
             } else if (held_since_) {
                 end_confirmed_hold(now);
@@ -581,7 +874,54 @@ private:
             }
             if (hold_requested_at_ && (motion == "Idle" || motion == "Run") && !draining_) return "Hold requested";
         }
+        if (status == "Door:0") return "Hold";  // closed again: the job can be resumed
+        if (motion == "Door") return "Door open";
         return status == "Hold:1" ? "Decelerating" : motion;
+    }
+
+    // The oldest unanswered line is acknowledged.
+    void acknowledged(double now) {
+        const std::string answered = sent_.front();
+        if (answered == "$I" && std::find(identification_.begin(), identification_.end(), "[FIRMWARE:grblHAL]") != identification_.end() &&
+            !settings_.contains("376")) {
+            static const std::regex axes(R"(\[AXS:[4-9]:XYZ[A-Z]+\])");
+            if (std::any_of(identification_.begin(), identification_.end(), [](const std::string &row) { return std::regex_match(row, axes); }))
+                init_remaining_.push_back("$376");
+        }
+        static const std::regex xpro(R"(\[MSG:Using machine:CNC_xPRO_V5_XYAZ_(?:NC|NO)\])");
+        if (answered == "$I" && std::any_of(identification_.begin(), identification_.end(), [](const std::string &row) { return std::regex_match(row, xpro); })) {
+            init_remaining_.push_back("$Spindle/Type");
+            init_remaining_.push_back("$Laser/FullPower");
+        }
+        sent_.pop_front();
+        in_flight_ -= std::min(in_flight_, answered.size() + 1);
+        sent_at_ = now;
+        lost_ &= answered == "$H" ? 0 : ~zeroed_axes(answered);
+        if (active_ && (answered == "$H" || answered == "$X") && recovering()) {
+            // The operator has seen to what stopped the machine.
+            stopped_by_.reset();
+            notice_.reset();
+            last_status_ = now;  // none came while it homed
+            ready_ = ever_ready_ = true;
+        }
+        if (!active_ && !init_remaining_.empty()) {
+            const std::string next = init_remaining_.front();
+            init_remaining_.pop_front();
+            send(next, now);
+        }
+        if (active_) {
+            ++acked_;
+            progress_ = std::min(99.0, 100.0 * static_cast<double>(acked_) / static_cast<double>(total_));
+            if (queue_.empty() && sent_.empty()) {
+                draining_ = true;
+                idle_seen_ = false;
+                drain_after_ = now;
+                // Serial receive order is causal even when the platform monotonic clock returns the same
+                // tick for both messages.
+                drain_sequence_ = receive_sequence_;
+                write("?");
+            }
+        }
     }
 
     void receive(const std::string &line) {
@@ -594,42 +934,50 @@ private:
             const std::string reported = split(parts[0], ':')[0];
             for (size_t i = 1; i < parts.size(); ++i) {
                 const std::string &part = parts[i];
+                static const char *names = "xyzabcuvw";
                 if (starts(part, "MPos:") || starts(part, "WPos:")) {
-                    std::vector<double> values;
-                    bool good = true;
-                    for (const std::string &v : split(split(part, ':')[1], ',')) {
-                        double x = 0;
-                        if (!python_float(v, x)) {
-                            good = false;
-                            break;
-                        }
-                        values.push_back(x);
-                    }
-                    if (good && values.size() >= 3 && values.size() <= 9 && std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); })) {
+                    const std::vector<double> values = numbers(part);
+                    if (values.size() >= 3 && values.size() <= 9) {
                         position_count_ = static_cast<int>(values.size());
                         json position = json::object();
-                        static const char *names = "xyzabcuvw";
                         for (size_t k = 0; k < values.size(); ++k) position[std::string(1, names[k])] = values[k];
                         position["basis"] = part.substr(0, 4);
                         position_ = position;
                     } else {
                         position_count_ = 0;
                     }
+                } else if (starts(part, "WCO:")) {
+                    const std::vector<double> values = numbers(part);
+                    if (values.size() >= 3 && values.size() <= 9) {
+                        work_offset_ = json::object();
+                        for (size_t k = 0; k < values.size(); ++k) work_offset_[std::string(1, names[k])] = values[k];
+                    }
                 }
             }
-            if (reported == "Alarm") {
-                fault("Controller alarm; reconnect after resolving it");
+            reported_ = reported;
+            if (reported == "Run" || reported == "Jog" || reported == "Home" || reported == "Check") moving_at_ = now;
+            if (reported == "Alarm" && active_ && !recovering()) {
+                fault("The controller went into alarm; job aborted");
                 return;
             }
-            if (!error_) state_ = motion_status(parts[0], now);
+            if (reported == "Alarm" && !ever_ready_) lost_ = 7;  // locked before this connection: nothing says since when
+            if (!error_ && !(reported == "Alarm" && recovering())) state_ = motion_status(parts[0], now);
             if (draining_ && reported == "Idle" && receive_sequence_ > drain_sequence_ && !error_) {
-                active_ = draining_ = paused_ = false;
-                hold_requested_at_.reset();
-                held_since_.reset();
-                resume_requested_at_.reset();
-                progress_ = 100;
+                // Grbl can report Idle between acknowledging the last move and starting it: one report that soon
+                // after the acknowledgement is not enough.
+                if (!idle_seen_ && now - drain_after_ < 0.05) {
+                    idle_seen_ = true;
+                    write("?");
+                } else {
+                    active_ = draining_ = paused_ = idle_seen_ = false;
+                    single_.clear();
+                    hold_requested_at_.reset();
+                    held_since_.reset();
+                    resume_requested_at_.reset();
+                    progress_ = 100;
+                }
             }
-            if (settings_.contains("30") && settings_.contains("32") && !pending_ && init_remaining_.empty() && !error_) ready_ = true;
+            if (readback() && !error_) ready_ = ever_ready_ = true;
         } else if (!line.empty() && line[0] == '$' && line.find('=') != std::string::npos) {
             const size_t equals = line.find('=');
             std::string key = line.substr(1, equals - 1);
@@ -649,70 +997,72 @@ private:
                 settings_[key] = parsed;
             }
         } else if (line == "ok") {
-            if (!pending_) return;
-            if (*pending_ == "$I" && std::find(identification_.begin(), identification_.end(), "[FIRMWARE:grblHAL]") != identification_.end() &&
-                !settings_.contains("376")) {
-                static const std::regex axes(R"(\[AXS:[4-9]:XYZ[A-Z]+\])");
-                if (std::any_of(identification_.begin(), identification_.end(), [](const std::string &row) { return std::regex_match(row, axes); }))
-                    init_remaining_.push_back("$376");
-            }
-            static const std::regex xpro(R"(\[MSG:Using machine:CNC_xPRO_V5_XYAZ_(?:NC|NO)\])");
-            if (*pending_ == "$I" && std::any_of(identification_.begin(), identification_.end(), [](const std::string &row) { return std::regex_match(row, xpro); })) {
-                init_remaining_.push_back("$Spindle/Type");
-                init_remaining_.push_back("$Laser/FullPower");
-            }
-            pending_.reset();
-            if (!active_ && !init_remaining_.empty() && !error_) {
-                pending_ = init_remaining_.front();
-                init_remaining_.pop_front();
-                write(*pending_ + "\n");
-                sent_at_ = now;
-            }
-            if (active_) {
-                ++acked_;
-                progress_ = std::min(99.0, 100.0 * static_cast<double>(acked_) / static_cast<double>(total_));
-                if (queue_.empty()) {
-                    draining_ = true;
-                    drain_after_ = now;
-                    // Serial receive order is causal even when the platform monotonic clock returns the same
-                    // tick for both messages.
-                    drain_sequence_ = receive_sequence_;
-                    write("?");
-                }
-            }
+            if (!sent_.empty()) acknowledged(now);
         } else if (starts(line, "[PRB:")) {
             if (active_ && probes_.size() < 1000) probes_.push_back(line);
-        } else if (starts(line, "error:") || starts(line, "ALARM:")) {
-            fault(line);
+        } else if (starts(line, "error:")) {
+            if (!sent_.empty() && !active_) {
+                // A controller busy with something else is asked again; a query it does not know is passed over.
+                if (sent_.front() == "$$") {
+                    forget_readback();
+                    ask_at_ = now + 2;
+                } else {
+                    acknowledged(now);
+                }
+            } else if (active_ && !single_.empty()) {
+                // A jog or another command on its own that the controller refused: nothing is moving because of it.
+                notice(explained(line));
+                if (recovering()) error_ = std::exchange(stopped_by_, std::nullopt);
+                clear();
+                progress_ = 0;
+                if (error_) state_ = "Stopped";
+            } else {
+                fault(explained(line));
+            }
+        } else if (starts(line, "ALARM:")) {
+            // Alarms after which the firmware no longer knows where the machine is: a limit switch, a reset in
+            // motion, and a homing cycle that failed.
+            const long number = std::strtol(line.c_str() + 6, nullptr, 10);
+            if (number == 1 || number == 3 || number >= 6) lost_ = 7;
+            fault(explained(line));
         } else if (starts(line, "[VER:") || starts(line, "[OPT:") || starts(line, "[FIRMWARE:") || starts(line, "[AXS:") ||
                    starts(line, "[MSG:Using machine:")) {
             identification_.push_back(line);
             if (identification_.size() > 8) identification_.erase(identification_.begin(), identification_.end() - 8);
+            if (starts(line, "[OPT:")) {
+                // [OPT:options,planner blocks,receive buffer]
+                const std::vector<std::string> fields = split(line.substr(5, line.size() - 6), ',');
+                double size = 0;
+                if (fields.size() >= 3 && python_float(fields[2], size) && size >= 64 && size <= 65536)
+                    window_ = std::min<size_t>(static_cast<size_t>(size) - 1, 1023);
+            }
         } else if (starts(line, "Grbl") || starts(line, "FluidNC")) {
             banner_ = line.substr(0, 80);
-            settings_ = json::object();
-            identification_.clear();
-            position_count_ = 0;
-            spindle_type_.reset();
-            ready_ = false;
-            if (active_ || initialized_) fault("Unexpected controller reset; reconnect and verify settings");
+            const bool restarted = active_ || ever_ready_;
+            // After a reset of ours it still counts from the same place, or says otherwise with an alarm. After any
+            // other start it counts from where it stands, until it is homed.
+            if (!reset_at_) lost_ = 7;
+            if (restarted && !error_) fault("Unexpected controller reset; check the machine, then use Unlock or Home");
+            forget_readback();
+            reset_at_.reset();
+            ask_at_ = now + 0.2;
         }
     }
 
-    // stop.wait(0.01) of the Python loop: true when the loop is to end. A test steps the loop through options_.wait.
+    // Between two turns of the loop: true when the loop is to end. A test steps the loop through options_.wait.
     bool pause() {
         if (options_.wait) {
             if (options_.wait()) return true;
-        } else {
+        } else if (simulated_) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        } else {
+            stand_aside(waiting_);  // reading the link is the loop's pause
         }
         return stop_;
     }
 
     void loop() {
-        const double started = options_.clock();
-        double polled = started;
-        bool initialized = false;
+        double polled = options_.clock();
         try {
             for (;;) {
                 if (pause()) return;
@@ -727,7 +1077,7 @@ private:
                             log_.append(line);
                             if (!simulate(line)) {
                                 // As Grbl does when a G38.2 probe ends without contact.
-                                fault("ALARM:5");
+                                fault(explained("ALARM:5"));
                                 continue;
                             }
                             ++acked_;
@@ -741,33 +1091,33 @@ private:
                     }
                     continue;
                 }
-                // Allow USB-reset boot banners to settle before querying configuration.
-                if (!initialized && now - started > 2) {
-                    write("$$\n");
-                    pending_ = "$$";
-                    sent_at_ = now;
-                    initialized = true;
-                    initialized_ = true;
+                repeat_reset(now);
+                if (ask_at_ && now > *ask_at_) {
+                    ask_at_.reset();
+                    send("$$", now);
                 }
                 if (!link_) return;
-                const std::string raw = link_->readline();
+                partial_ += link_->readline();
                 now = options_.clock();
                 // An overdue reply cannot revive a lost link or confirm a late hold.
                 check_timeouts(now);
-                if (!raw.empty()) receive(strip(ascii(raw)));
+                if (!partial_.empty() && (partial_.back() == '\n' || partial_.size() > 512)) {
+                    const std::string line = strip(ascii(std::exchange(partial_, std::string())));
+                    if (!line.empty()) receive(line);
+                }
                 if (now - polled > 0.25) {
                     write("?");
                     polled = now;
                 }
-                if (active_ && !paused_ && !pending_ && !queue_.empty() && !error_) {
-                    pending_ = queue_.front();
+                while (active_ && !paused_ && !queue_.empty() && !error_ && may_send()) {
+                    const std::string line = queue_.front();
                     queue_.pop_front();
-                    write(*pending_ + "\n");
-                    sent_at_ = now;
+                    send(line, now);
                 }
             }
         } catch (const std::exception &e) {
             std::lock_guard<std::recursive_mutex> hold(m_);
+            error_.reset();  // nothing sent now can reach it: this is what the operator has to know
             fault(std::string("Serial connection failed: ") + e.what());
             connected_ = false;
         }
@@ -776,10 +1126,22 @@ private:
     MachineOptions options_;
     std::vector<std::string> queries_;
     std::recursive_mutex m_;
+    std::atomic<int> waiting_{0};
     std::deque<std::string> init_remaining_;
-    bool initialized_ = false;
+    std::optional<double> ask_at_;  // when to ask for the settings, after a connection or a reset
+    std::optional<double> reset_at_;  // when a reset was sent that no banner has confirmed
+    int resets_left_ = 0;
+    bool ever_ready_ = false;       // a banner before that is the boot, after it an unexpected reset
     std::vector<std::string> identification_;
-    std::optional<std::string> banner_, spindle_type_, error_, pending_;
+    std::optional<std::string> banner_, spindle_type_, error_, notice_, stopped_by_;
+    long long notices_ = 0;
+    std::deque<std::string> sent_;  // lines the controller has not answered, oldest first
+    size_t in_flight_ = 0, window_ = kWindow;
+    std::string partial_, reported_, single_;  // single_: the command that is running on its own ($H, a jog)
+    bool strict_ = false, idle_seen_ = false;
+    int lost_ = 0;  // axes whose work zero is not known, as bits
+    json work_offset_;
+    double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;
     std::unique_ptr<Link> link_;
     std::thread thread_;
@@ -827,12 +1189,13 @@ public:
     }
 
     Json status() override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         json out = json::object();
         out["connected"] = connected_;
         out["simulated"] = simulated_;
         out["state"] = state_;
         out["error"] = opt(error_);
+        out["position_lost"] = !simulated_ && lost_ != 0;
         out["position"] = json();
         out["settings"] = json::object();
         out["readback"] = readback_;
@@ -861,12 +1224,13 @@ public:
             if (!listed) throw ValueError("Select an available USB serial port");
         }
         disconnect();
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         simulated_ = port == "simulator";
         error_.reset();
         number_ = 0;
         progress_ = 0;
         acked_ = total_ = 0;
+        lost_ = 7;  // G92 does not outlive a restart, and opening the port restarts most boards
         receive_buffer_.clear();
         readback_ = json::object();
         report_ = json::object();
@@ -899,7 +1263,7 @@ public:
 
     void disconnect() override {
         {
-            std::lock_guard<std::recursive_mutex> hold(m_);
+            Turn hold(m_, waiting_);
             stop_ = true;
             if (link_) {
                 try {
@@ -917,7 +1281,7 @@ public:
     }
 
     void start(const std::vector<std::string> &given) override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         idle();
         if (given.empty() || static_cast<long>(given.size()) > kMaxLines) throw ValueError("Job must contain 1\xe2\x80\x93" "200000 lines");
         static const std::regex numbered(R"(\s*[Nn]\d.*)"), renumber(R"(\s*[Mm]0*110(?:\D.*|$))");
@@ -944,7 +1308,7 @@ public:
     }
 
     void command(const std::string &action, const Json &fields) override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         if (!connected_) throw RuntimeError("Connect first");
         if (action == "reset") {
             fault("M112 emergency abort requested");
@@ -989,14 +1353,14 @@ public:
     std::string zeroing() const override { return "G92"; }
 
     void start_checked(const std::vector<std::string> &lines) override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         start(lines);
         strict_ = true;
     }
 
     // The settings of the last M503 report, by command and axis letter, and the simulator's work position.
     Json setup_report() override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         json out = json::object();
         out["settings"] = report_;
         if (simulated_ && connected_) {
@@ -1010,7 +1374,7 @@ public:
     // The simulator's touch plate, placed as the Grbl simulator's is: its left face 12.5 mm to the left of the
     // cutter, its front face 9.5 mm in front and its top 7.3 mm below, wherever the cutter was left.
     void expect_touch_plate(double thickness, double wall, double radius) override {
-        std::lock_guard<std::recursive_mutex> hold(m_);
+        Turn hold(m_, waiting_);
         if (!simulated_) return;
         sim_.plate = true;
         sim_.plate_x = sim_.at[0] + sim_.origin[0] - 12.5 + wall;
@@ -1232,6 +1596,12 @@ private:
             fault("The firmware does not know a command this program depends on (" + line.substr(0, 60) + ")");
             return;
         }
+        if (starts(low, "echo:busy: processing")) {
+            // Marlin says so every two seconds while a command waits: for room in the planner, for the moves
+            // before it or for its own end. It is working, not lost.
+            sent_at_ = options_.clock();
+            return;
+        }
         if (starts(low, "!!") || starts(low, "echo:busy: paused for user")) {
             fault(line);
             return;
@@ -1257,6 +1627,7 @@ private:
             return;
         }
         const std::string kind = pending_->kind;
+        lost_ &= pending_->line == "G28" ? 0 : ~zeroed_axes(pending_->line);
         pending_.reset();
         if (kind == "init" || kind == "query") {
             if (!queries_.empty()) {
@@ -1280,10 +1651,19 @@ private:
     bool pause() {
         if (options_.wait) {
             if (options_.wait()) return true;
-        } else {
+        } else if (simulated_) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        } else {
+            stand_aside(waiting_);  // reading the link is the loop's pause
         }
         return stop_;
+    }
+
+    // How long a command may go without a word from the firmware. One that ends with the motion before it, or
+    // with a motion of its own, gets longer: a firmware built without the "busy" messages says nothing meanwhile.
+    double patience() const {
+        static const std::regex slow(R"((?:G0*28|G0*4|G38\.\d|M0*400|M0*[345])(?:\s.*|$))");
+        return std::regex_match(pending_->line, slow) ? std::max(options_.timeout, 300.0) + dwell_of(pending_->line) : options_.timeout;
     }
 
     void loop() {
@@ -1325,7 +1705,7 @@ private:
                     pending_.reset();
                     queries_done();
                 }
-                if (pending_ && now - sent_at_ > options_.timeout) fault("Acknowledgement/completion timeout");
+                if (pending_ && now - sent_at_ > patience()) fault("Acknowledgement/completion timeout");
                 if (active_ && !paused_ && !pending_ && !queue_.empty() && !error_) {
                     const auto next = queue_.front();
                     queue_.pop_front();
@@ -1342,6 +1722,8 @@ private:
     MachineOptions options_;
     double boot_delay_;
     std::recursive_mutex m_;
+    std::atomic<int> waiting_{0};
+    int lost_ = 0;  // axes whose work zero is not known, as bits
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::unique_ptr<Link> link_;

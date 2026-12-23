@@ -131,7 +131,6 @@ def exercise(phone, apk, route, program=None):
                 phone.tap('Resume', button=True)
                 wait_until(lambda: status()['state'] == 'Run', 'Resume failed.')
                 phone.tap('Stop', button=True)
-                phone.confirm()
                 wait_until(lambda: not status()['active'], 'Abort failed.')
                 assert not server.post('api/arm/check', {'arm_id': arm_id})['armed']
             assert [action['action'] for action in accepted] == [

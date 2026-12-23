@@ -41,10 +41,11 @@ public final class PendantActivity extends Activity {
     private JSONObject snapshot;
     private boolean polling, staleFeedback, startUnresolved;
     private String pendingAction;
+    private int notices=-1;
     private final Runnable pollTick=this::poll;
     private LinearLayout page,pairFields;
     private EditText link;
-    private TextView machine,position,armed,feedback;
+    private TextView machine,position,armed,attention,feedback;
     private Button disconnect;
     private ScreenAwakeSwitch screenAwake;
     private Spinner increment,feed;
@@ -77,6 +78,9 @@ public final class PendantActivity extends Activity {
         machine=text("Unpaired",20);machine.setContentDescription("Machine status");page.addView(machine);
         position=text("Position unavailable",16);position.setContentDescription("Controller position unavailable");page.addView(position);
         armed=text("",15);page.addView(armed);
+        attention=text("",16);attention.setTypeface(Typeface.DEFAULT,Typeface.BOLD);attention.setTextColor(0xff8a2323);
+        attention.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);attention.setVisibility(View.GONE);
+        page.addView(attention);
         feedback=text("",15);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(feedback);
         screenAwake=new ScreenAwakeSwitch(this);page.addView(screenAwake);
@@ -100,7 +104,7 @@ public final class PendantActivity extends Activity {
         title("Job control",19);
         LinearLayout run=row(),hold=row();page.addView(run);page.addView(hold);
         run.addView(commandButton("start","Start",()->ask("start","Start","Start the preview armed at the receiver? Check the machine area is clear.")),half());
-        run.addView(commandButton("stop","Stop",()->ask("stop","Stop","Abort the job and disarm the preview? Stopped jobs cannot resume.")),half());
+        run.addView(commandButton("stop","Stop",()->send("stop",null,0,0)),half());
         hold.addView(commandButton("pause","Pause",()->send("pause",null,0,0)),half());
         hold.addView(commandButton("resume","Resume",()->send("resume",null,0,0)),half());
         disconnect=button("Forget pairing",()->forget("Pairing cleared."));page.addView(disconnect);
@@ -149,7 +153,7 @@ public final class PendantActivity extends Activity {
         ++generation;client=null;updated=0;snapshot=null;pendingAction=null;startUnresolved=false;polling=false;
         main.removeCallbacksAndMessages(null);link.setText("");pairFields.setVisibility(View.VISIBLE);
         machine.setContentDescription("Machine status: Unpaired");machine.setText("Unpaired");
-        position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");feedback.setText(message);updateControls();
+        position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");attend("");notices=-1;feedback.setText(message);updateControls();
     }
 
     private boolean fresh(){return foreground && updated>0 && SystemClock.elapsedRealtime()-updated<FRESH_MS;}
@@ -157,35 +161,28 @@ public final class PendantActivity extends Activity {
         Object epoch=snapshot==null?null:snapshot.opt("control_epoch");
         return epoch instanceof String?(String)epoch:"";
     }
-    private boolean stopMayPreempt(){
-        return "start".equals(pendingAction) || "jog".equals(pendingAction);
+    private PendantRules rules(){
+        PendantRules r=new PendantRules();
+        r.paired=foreground && client!=null;r.fresh=fresh();r.pending=pendingAction;r.startUnresolved=startUnresolved;
+        JSONObject s=snapshot;
+        if(s==null)return r;
+        r.connected=s.optBoolean("connected");r.active=s.optBoolean("active");r.armed=s.optBoolean("armed");
+        r.pendant=s.optBoolean("pendant");r.controls=s.optBoolean("controls");r.recoverable=s.optBoolean("recoverable");
+        r.positionLost=s.optBoolean("position_lost");r.epoch=!controlEpoch().isEmpty();r.state=s.optString("state");
+        r.error=s.isNull("error")?"":s.optString("error");return r;
     }
-    private boolean permitted(String action){
-        if(!foreground || client==null)return false;
-        if("stop".equals(action) && (stopMayPreempt() || (pendingAction==null && startUnresolved)))return true;
-        if(!fresh() || snapshot==null || pendingAction!=null || !snapshot.optBoolean("connected"))return false;
-        if(!"stop".equals(action) && controlEpoch().isEmpty())return false;
-        String state=snapshot.optString("state");
-        boolean active=snapshot.optBoolean("active"), idle="Idle".equalsIgnoreCase(state);
-        boolean held=state.equalsIgnoreCase("Hold")||state.startsWith("Hold:");
-        if(action.equals("jog")||action.equals("home")||action.equals("zero"))
-            return !active && idle && snapshot.optBoolean("pendant");
-        if(!snapshot.optBoolean("controls"))return false;
-        switch(action){
-            case "start":return !startUnresolved && idle && !active && snapshot.optBoolean("armed");
-            case "pause":return active && !held;
-            case "resume":return active && held;
-            case "stop":return active || snapshot.optBoolean("armed") || held || "Jog".equals(state) || "Home".equals(state) || "Run".equals(state);
-            default:return false;
-        }
+    private void attend(String message){
+        if(!message.contentEquals(attention.getText()))attention.setText(message);
+        attention.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);
     }
     private void updateControls(){
-        for(Map.Entry<Button,String> entry:commands.entrySet())entry.getKey().setEnabled(permitted(entry.getValue()));
+        PendantRules rules=rules();
+        for(Map.Entry<Button,String> entry:commands.entrySet())entry.getKey().setEnabled(rules.permitted(entry.getValue()));
         if(disconnect!=null)disconnect.setVisibility(client==null?View.GONE:View.VISIBLE);
     }
     private void stale(String reason){
         snapshot=null;updated=0;staleFeedback=true;machine.setContentDescription("Live status unavailable");machine.setText("Live status unavailable");
-        position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");
+        position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");attend("");
         feedback.setText(reason);updateControls();
     }
     private void showState(JSONObject state){
@@ -195,7 +192,9 @@ public final class PendantActivity extends Activity {
         String current=state.optBoolean("connected")?state.optString("state","Unknown"):"Disconnected";
         machine.setText(mode+" · "+current+(protocol.isEmpty()?"":" · "+protocol));
         machine.setContentDescription("Machine status: "+machine.getText());
-        JSONObject xyz=state.optJSONObject("position");
+        // Work coordinates, when the controller has said where they are: those are what the operator set.
+        JSONObject work=state.optJSONObject("work_position");
+        JSONObject xyz=work!=null?work:state.optJSONObject("position");
         if(xyz!=null && Double.isFinite(xyz.optDouble("x")) && Double.isFinite(xyz.optDouble("y")) && Double.isFinite(xyz.optDouble("z"))){
             String basis=xyz.optString("basis","");
             if("WPos".equals(basis))basis="Work";else if("MPos".equals(basis))basis="Machine";
@@ -210,7 +209,11 @@ public final class PendantActivity extends Activity {
         if(controlEpoch().isEmpty() && state.optBoolean("controls"))
             control="Update the Studio receiver for motion controls";
         armed.setText(control+" · "+job);
-        if(!state.isNull("error") && !state.optString("error").isEmpty())feedback.setText(state.optString("error"));
+        attend(rules().guidance());
+        // A refused command is said once, when it comes; the line is then free for what is done next.
+        int count=state.optInt("notices");
+        if(notices>=0 && count>notices && !state.isNull("notice"))feedback.setText("The controller refused the command: "+state.optString("notice"));
+        notices=count;
     }
     private void poll(){poll(network);}
     private void poll(ExecutorService worker){
@@ -249,16 +252,15 @@ public final class PendantActivity extends Activity {
         send("jog",axis,distance,rate);
     }
     private void ask(String action,String label,String prompt){
-        if(!permitted(action))return;
+        if(!rules().permitted(action))return;
         final int decision=generation;
         final String chosenEpoch=controlEpoch();
-        final boolean pendingStop="stop".equals(action) && (stopMayPreempt() || startUnresolved);
         confirm=new AlertDialog.Builder(this).setTitle(label).setMessage(prompt)
                 .setNegativeButton("Cancel",null).setPositiveButton(label,(dialog,which)->{
-                    if(decision!=generation || (!"stop".equals(action) && !chosenEpoch.equals(controlEpoch()))){
+                    if(decision!=generation || !chosenEpoch.equals(controlEpoch())){
                         feedback.setText("Receiver state changed. Review it before confirming again.");return;
                     }
-                    send(action,null,0,0,pendingStop);
+                    send(action,null,0,0);
                 }).show();
     }
     private static String readable(Exception e){
@@ -269,11 +271,8 @@ public final class PendantActivity extends Activity {
         String message=e.getMessage();return message==null?"Receiver request failed.":message;
     }
     private void send(String action,String axis,double distance,int rate){
-        send(action,axis,distance,rate,false);
-    }
-    private void send(String action,String axis,double distance,int rate,boolean confirmedPendingStop){
         boolean stop="stop".equals(action);
-        if(!foreground || client==null || (!(confirmedPendingStop && stop) && !permitted(action))){
+        if(!rules().permitted(action)){
             feedback.setText("Wait for a fresh, permitted receiver state.");return;
         }
         final String epoch=controlEpoch();
@@ -285,7 +284,7 @@ public final class PendantActivity extends Activity {
         if("start".equals(action)){
             startUnresolved=true;
             feedback.setText("Start requested. Stop is available while the receiver confirms the job.");
-        }
+        }else if(stop)feedback.setText("Stop sent. Waiting for the receiver.");
         updateControls();
         worker.execute(()->{
             if(ticket!=generation || !foreground)return;
@@ -296,7 +295,8 @@ public final class PendantActivity extends Activity {
                 session.command(action,axis,distance,rate,epoch);
                 message="Receiver acknowledged "+action+".";
             }catch(Exception e){
-                message=readable(e)+" Check the machine state before trying another action.";
+                message=stop?readable(e)+" The machine may not have stopped. Press Stop again, or use the machine\u2019s own stop.":
+                        readable(e)+" Check the machine state before trying another action.";
             }
             final String result=message;
             main.post(()->{

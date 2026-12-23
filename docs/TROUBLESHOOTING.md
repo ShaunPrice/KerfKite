@@ -144,13 +144,25 @@ After changing a head, verify its mounting and re-establish focus/Z and work zer
 
 Marlin uses different initialization, acknowledgements, homing and zero commands. It needs firmware configured for the intended CNC spindle functions. Studio waits for an acknowledged M400 before claiming job completion; ordinary `ok` responses are not proof that all buffered motion has finished. Live physical compatibility remains a commissioning task.
 
+### The controller is locked, or a job was stopped
+
+Many GRBL machines with homing switches start **locked**, and every machine locks after a limit switch, a failed probe or an alarm. The machine panel says which, in words beside the alarm's number. Choose **Home**; on a machine without homing switches check that it is clear and safe to move, choose **Unlock alarm**, and set work zero. There is no need to disconnect. **Reset / abort** works the same way: afterwards the state reads **Stopped** until you home or unlock.
+
+**Work zero is not set** appears when the controller has restarted, or was stopped while it was moving. It no longer knows for certain where the work is, so Studio refuses a job until you set work zero on X, Y and Z, or home the machine. Jogging still works. Homing brings back the zero kept in a controller's memory: check it with the tool clear of the work.
+
+A single command the controller refuses, such as a jog beyond its soft limits, is reported once and stops nothing.
+
+If a stop is not confirmed, Studio sends it again, up to three times, and then says so. Use the machine's own emergency stop; do not wait for the software.
+
 ### A timeout/reset occurs
 
-Treat motion and output state as uncertain until checked locally. Record the last accepted command and controller log. Resolve the underlying connection/firmware issue, reconnect when required and re-establish the necessary origin/setup before generating or starting another job. Do not automatically replay an ambiguous job from the beginning: part of it may already have executed.
+Treat motion and output state as uncertain until checked locally. Record the last accepted command and controller log. Resolve the underlying connection/firmware issue, home or unlock, reconnect when that is not offered, and re-establish the necessary origin/setup before generating or starting another job. Do not automatically replay an ambiguous job from the beginning: part of it may already have executed.
 
 For a GRBL feed hold requested from Studio or the pendant, fresh `Hold:0` (or legacy `Hold`) reports confirm that movement has stopped. During **Decelerating**, wait for **Hold** before selecting Resume. On resume, Studio waits for the controller to report Run or Idle before transmitting further lines. During the stationary hold, Studio pauses the acknowledgement and completion timers until resume. The controller must keep reporting its status throughout the hold. A missing hold confirmation or lost status can still abort the job.
 
-For Marlin, a long blocking command can exceed the configured acknowledgement timeout. Its fault handler requests M112, but immediate processing depends on firmware emergency-parser behavior. Do not repeatedly increase timeouts to hide a failing connection.
+A long cut is not a timeout. While a GRBL controller reports that it is moving, or a Marlin controller that it is busy, Studio waits. It stops the job when the controller falls silent.
+
+For Marlin, homing, probing, dwelling and spindle commands may take up to five minutes; a firmware built without its busy messages can still exceed the ordinary acknowledgement timeout on another long blocking command. Its fault handler requests M112, but immediate processing depends on firmware emergency-parser behavior. Do not repeatedly increase timeouts to hide a failing connection.
 
 ### Keyboard/gamepad will not jog
 

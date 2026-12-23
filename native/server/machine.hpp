@@ -27,7 +27,10 @@ struct MachineOptions {
     LinkFactory open = open_serial;
     std::function<std::vector<PortInfo>()> ports = serial_ports;
     std::function<double()> clock;  // monotonic seconds; the steady clock when empty
-    double timeout = 15;            // seconds an acknowledgement may take
+    double timeout = 15;            // seconds a controller that is not moving may take to acknowledge a line
+    // Keep the Grbl family's receive buffer filled during a job, so that short moves run into one another.
+    // Without it each line waits for the acknowledgement of the one before.
+    bool streaming = true;
     // In place of the transport loop's 10 ms pause, for tests that step the loop: true ends the loop.
     std::function<bool()> wait;
     // The stock surface the Grbl simulator probes, Z at machine X and Y; the simulator's own when empty.

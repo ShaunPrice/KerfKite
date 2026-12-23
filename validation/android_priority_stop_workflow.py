@@ -11,7 +11,6 @@ from pathlib import Path
 import re
 from threading import Event
 from xml.etree import ElementTree
-import time
 
 from playwright.sync_api import sync_playwright
 
@@ -27,7 +26,7 @@ def touch(phone, point):
 
 
 def button_location(phone, label, dialog=False):
-    # A disabled idle Stop occupies its future hit target even before a jog is sent.
+    # Located before a jog is sent: finding a button waits for an idle display.
     phone.run("shell", "uiautomator", "dump", phone.hierarchy)
     layout = ElementTree.fromstring(phone.run("shell", "cat", phone.hierarchy))
     for node in layout.iter("node"):
@@ -131,9 +130,6 @@ def run(phone, apk, chrome, program=None):
             # Locate real native buttons before measuring the short confirmation interval:
             # UIAutomator's hierarchy dump waits for an idle display.
             stop = wait_until(lambda: phone.find("Stop", button=True), "Missing armed Stop.")
-            touch(phone, stop)
-            positive = wait_until(lambda: button_location(phone, "Stop", dialog=True), "Missing Stop confirmation.")
-            phone.run("shell", "input", "keyevent", "KEYCODE_BACK")
             phone.tap("Start", button=True)
             start_confirm = wait_until(
                 lambda: button_location(phone, "Start", dialog=True), "Missing Start confirmation."
@@ -147,8 +143,6 @@ def run(phone, apk, chrome, program=None):
                 action_errors,
             )
             touch(phone, stop)
-            time.sleep(0.20)  # Native dialog opening animation.
-            touch(phone, positive)
             assert stop_done.wait(1.3), "Same phone could not stop its own pending Start."
             release_confirm.set()
             wait_until(
@@ -171,8 +165,6 @@ def run(phone, apk, chrome, program=None):
             touch(phone, jog)
             assert saw_jog.wait(1.2)
             touch(phone, stop)
-            time.sleep(0.20)
-            touch(phone, positive)
             assert stop_done.wait(1.3), "Stop was blocked by the pending jog."
             release_jog.set()
             wait_until(lambda: ("jog", 400) in responses, "Delayed jog passed the Stop boundary.")
@@ -189,7 +181,6 @@ def run(phone, apk, chrome, program=None):
             )
             assert phone.find("Start", button=True) is None and phone.find("Jog X positive", button=True) is None
             phone.tap("Stop", button=True)
-            phone.confirm()
             wait_until(lambda: not armed(), "Stop failed on legacy status.")
             assert [r["action"] for r in requests] == ["start", "start", "stop", "jog", "stop", "stop"]
             assert len({r["request_id"] for r in requests}) == len(requests)

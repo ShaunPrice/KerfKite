@@ -1,5 +1,5 @@
 // USB serial ports for the controller transports: listed as pyserial's list_ports.comports() lists them, and
-// opened at 115200 baud, 8N1, without flow control, reading with a 50 ms timeout and writing with a 1 s one,
+// opened at 115200 baud, 8N1, without flow control, reading with a 10 ms timeout and writing with a 1 s one,
 // as the Python transports opened them. POSIX termios and Win32 communications; no library.
 #ifndef KERFKITE_SERVER_SERIAL_PORT_HPP
 #define KERFKITE_SERVER_SERIAL_PORT_HPP
@@ -20,7 +20,7 @@ struct PortInfo {
 // The serial ports there are now.
 std::vector<PortInfo> serial_ports();
 
-// A byte link to a controller. readline() returns a line with its '\n', or what arrived before a 50 ms pause
+// A byte link to a controller. readline() returns a line with its '\n', or what arrived before a 10 ms pause
 // (possibly nothing), at most limit bytes when limit is not zero; write() sends all of its bytes or throws.
 class Link {
 public:

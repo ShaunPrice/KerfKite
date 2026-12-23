@@ -30,6 +30,14 @@ These profiles reuse the conservative XYZ GRBL serial transport; they are not TC
 
 FluidNC YAML must be configured separately for the mounted spindle or laser. Studio refuses automatic FluidNC head-setting writes. Neither profile enables extra axes, firmware plugins, automatic tool changes or unverified status extensions. grblHAL compatibility settings must provide the GRBL 1.1 response format used by this driver. Test connection, homing, work zero, motion, hold, abort and completion on the actual configured machine before cutting.
 
+## How a job is sent
+
+A GRBL-family controller has a small buffer for lines it has received and one for moves it has planned. Studio sends a job ahead as far as the first has room for, by counting characters: 127, or what the controller reports for itself in `[OPT:…]`. The machine then blends short moves into each other instead of stopping after each. Lines that change the state the driver has to check, such as probing, homing and settings, still go one at a time. Marlin is sent one numbered line at a time, so very short moves can still make it pause.
+
+On the simulated controllers of the self-tests, a circle of 3,000 moves of 0.2 mm at 3,000 mm/min took 35.4 seconds one line at a time, 14.9 of them standing still, and 15.7 seconds this way without a stop. This is not a measurement of a machine.
+
+When a line of a job is refused, the lines after it may already be in the controller. Studio resets it at once, which stops the machine and empties both buffers.
+
 ## Remaining integrations
 
 Duet/RepRapFirmware, Smoothieware, TinyG/g2core, Klipper/Moonraker, ShopBot, Ruida, Trocen, TopWisdom and galvo controller families still need specific adapters/postprocessors and validation. Live Mach plugins and LinuxCNC bridges are also unimplemented. They are not presented as working choices. The project does **not** yet support every protocol or full LightBurn parity.

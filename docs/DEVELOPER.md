@@ -58,6 +58,10 @@ python ../kerfkite-reference/validation/server_route_parity.py --server build/na
 
 Replace `REFERENCE` with the commit the workflow names. [The native core](NATIVE.md) describes each comparison and the rules by which the programs differ from the reference on purpose.
 
+What the programs have been given since is named in `validation/compare_with_reference.py`, which runs the reference's own comparison of the workstation server, the hosted editor or the assistant server and allows only those members to be new:
+
+    python validation/compare_with_reference.py ../kerfkite-reference/validation/server_route_parity.py --server build/native/kerfkite-studio
+
 ## Example change
 
 To extend DXF import, add a small, independently authored fixture to the core's self-test (`native/tests/selftest.cpp`). Decide how unsupported entities, XY projection and unit conversion should appear in the review. Implement the reader in `native/core/src/dxf.cpp`. Verify its numerical result, handle a malformed variant, and test review → enable layer → CAM → project reopen in `validation/import_fixture_workflow.py`. Add the supported entity and limits to [Program import](PROGRAM-IMPORT.md). G-code, HP-GL and LinuxCNC INI files are read by `native/core/src/program_import.cpp`, PDF pages by `pdf_import.cpp` and LightBurn bundles by `bundle_import.cpp`. Importing artwork never grants permission to send a program to a device.

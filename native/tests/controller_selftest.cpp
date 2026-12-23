@@ -1,0 +1,744 @@
+// The controller transports against emulated firmware (firmware_emulator.hpp): whole jobs, homing, alarms, stops,
+// refusals and holds on controllers that take time, wait and answer as Grbl 1.1 and Marlin do. The scripts of
+// machine_selftest.cpp check single replies; these check that a job a workshop would run comes through.
+//
+// Nothing here opens a port.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "firmware_emulator.hpp"
+#include "kerfkite/errors.hpp"
+#include "kerfkite/json.hpp"
+#include "machine.hpp"
+#include "phone_monitor.hpp"
+#include "studio.hpp"
+
+using kerfkite::Json;
+using namespace kerfkite::server;
+
+namespace {
+
+int failures = 0, checks = 0;
+
+#define CHECK(condition)                                                                       \
+    do {                                                                                       \
+        ++checks;                                                                              \
+        if (!(condition)) {                                                                    \
+            ++failures;                                                                        \
+            std::fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #condition); \
+        }                                                                                      \
+    } while (0)
+
+void check_text(int line, const std::string &whole, const std::string &part) {
+    ++checks;
+    if (whole.find(part) == std::string::npos) {
+        ++failures;
+        std::fprintf(stderr, "%s:%d: \"%s\" does not contain \"%s\"\n", __FILE__, line, whole.c_str(), part.c_str());
+    }
+}
+#define CHECK_TEXT(text, part) check_text(__LINE__, (text), (part))
+
+std::string text(const Json &value) { return value.is_string() ? value.get<std::string>() : std::string(); }
+
+template <typename F> std::string refusal(F &&call) {
+    try {
+        call();
+    } catch (const std::exception &e) {
+        return e.what();
+    }
+    return std::string();
+}
+
+// Virtual time that passes only while a test lets it: the transport's loop runs on its own thread, as it does in
+// the server, and stops at a gate between two turns until the test wants more. Every run is the same.
+class Gate {
+public:
+    Gate(emulated::Firmware &firmware, emulated::Clock &clock) : firmware_(firmware), clock_(clock) {}
+
+    MachineOptions options(bool streaming) {
+        MachineOptions options;
+        options.open = [this](const std::string &) { return std::make_unique<emulated::EmulatedLink>(firmware_, 0.01); };
+        options.ports = [] { return std::vector<PortInfo>{{"FAKE", "emulated firmware"}}; };
+        options.clock = [this] { return clock_.now.load(); };
+        options.wait = [this] { return turn(); };
+        options.streaming = streaming;
+        return options;
+    }
+    // Lets so many virtual seconds pass, or fewer once done() holds.
+    bool until(const std::function<bool()> &done, double seconds) {
+        const double end = clock_.now + seconds;
+        while (clock_.now < end) {
+            if (done()) return true;
+            std::unique_lock<std::mutex> hold(m_);
+            open_until_ = clock_.now + 0.005;
+            changed_.notify_all();
+            if (!changed_.wait_for(hold, std::chrono::seconds(20), [this] { return clock_.now >= open_until_ && waiting_; })) {
+                std::fprintf(stderr, "the transport's loop has ended\n");
+                ++failures;
+                return false;
+            }
+        }
+        return done();
+    }
+    void open() {
+        std::lock_guard<std::mutex> hold(m_);
+        over_ = true;
+        changed_.notify_all();
+    }
+    std::function<void()> between;  // on the transport's thread, between two turns of its loop
+
+private:
+    bool turn() {
+        {
+            std::unique_lock<std::mutex> hold(m_);
+            waiting_ = true;
+            changed_.notify_all();
+            changed_.wait(hold, [this] { return over_ || clock_.now < open_until_; });
+            waiting_ = false;
+            if (over_) return true;
+        }
+        firmware_.pause(0.0002);
+        if (between) between();
+        return false;
+    }
+
+    emulated::Firmware &firmware_;
+    emulated::Clock &clock_;
+    std::mutex m_;
+    std::condition_variable changed_;
+    double open_until_ = 0;
+    bool waiting_ = false, over_ = false;
+};
+
+// A transport connected to an emulated controller.
+template <typename Firmware, typename Setup> class Bench {
+public:
+    explicit Bench(Setup setup = Setup(), bool streaming = true) : firmware(clock, setup), gate(firmware, clock) {
+        const MachineOptions options = gate.options(streaming);
+        machine = std::is_same<Firmware, emulated::Marlin>::value ? marlin_machine(options) : grbl_machine(options, {"$I"});
+        machine->connect("FAKE");
+    }
+    ~Bench() {
+        gate.open();
+        machine.reset();
+    }
+    bool until(const std::function<bool()> &done, double seconds) { return gate.until(done, seconds); }
+    bool state(const char *name, double seconds = 10) {
+        return until([&] { return text(status().at("state")) == name; }, seconds);
+    }
+    bool ready() {
+        return until([&] { return status().at("ready") == Json(true); }, 10);
+    }
+    bool finished(double seconds) {
+        return until([&] { return status().at("active") == Json(false); }, seconds);
+    }
+    void pass(double seconds) {
+        until([] { return false; }, seconds);
+    }
+    void command(const char *name, Json fields = Json::object()) { machine->command(name, fields); }
+    Json status() { return machine->status(); }
+
+    emulated::Clock clock;
+    Firmware firmware;
+    Gate gate;
+    std::unique_ptr<Machine> machine;
+};
+using GrblBench = Bench<emulated::Grbl, emulated::GrblSetup>;
+using MarlinBench = Bench<emulated::Marlin, emulated::MarlinSetup>;
+
+std::string point(double x, double y) {
+    char out[60];
+    std::snprintf(out, sizeof out, "G1 X%.3f Y%.3f", x, y);
+    return out;
+}
+
+// A circle in short moves, as an engraving, a relief or an isolation path is.
+std::vector<std::string> circle(int moves, double length, int feed) {
+    std::vector<std::string> lines = {"G21", "G90", "G1 F" + std::to_string(feed)};
+    const double radius = 30;
+    for (int i = 0; i < moves; ++i) {
+        const double a = i * length / radius;
+        lines.push_back(point(100 + radius * std::cos(a), 100 + radius * std::sin(a)));
+    }
+    lines.push_back("M5");
+    return lines;
+}
+
+Json jog(const char *axis, double distance, double feed) {
+    Json fields = Json::object();
+    fields["axis"] = axis;
+    fields["distance"] = distance;
+    fields["feed"] = feed;
+    return fields;
+}
+
+// The machine did exactly the lines of a job, in order.
+void carried_out(const emulated::Firmware &firmware, const std::vector<std::string> &lines, size_t from = 0) {
+    bool same = firmware.executed.size() == from + lines.size();
+    for (size_t i = 0; same && i < lines.size(); ++i) {
+        std::string bare;
+        for (const char c : lines[i])
+            if (c != ' ') bare += c;
+        same = firmware.executed[from + i] == bare;
+    }
+    CHECK(same);
+}
+
+// ---- jobs -----------------------------------------------------------------------------------------------------
+
+void long_cuts() {
+    // Four sides of 80 s in all, then M5: Grbl answers M5 when the cut has ended. The moves are acknowledged long
+    // before, so for most of the job nothing comes but status reports.
+    const std::vector<std::string> lines = {"G21", "G90", "M3 S1000", "G4 P2", "G1 X100 F300", "G1 Y60", "G1 X0", "G1 Y0", "M5"};
+    for (const bool streaming : {true, false}) {
+        GrblBench b(emulated::GrblSetup(), streaming);
+        CHECK(b.ready());
+        b.machine->start(lines);
+        CHECK(b.finished(200));
+        CHECK(b.status().at("error").is_null() && b.status().at("progress") == Json(100));
+        CHECK(b.firmware.resets == 0);
+        CHECK(std::fabs(b.firmware.moved - 320) < 0.1);
+        carried_out(b.firmware, lines);
+    }
+    {
+        // One move of a minute and a half with nothing after it.
+        GrblBench b;
+        CHECK(b.ready());
+        b.machine->start({"G90", "G1 X150 F100"});
+        CHECK(b.finished(200));
+        CHECK(b.status().at("error").is_null() && b.firmware.resets == 0);
+        CHECK(std::fabs(b.firmware.at[0] - 150) < 1e-6);  // completion is not reported before the move ends
+    }
+    {
+        // Marlin answers M400 when its planner is empty, and says it is busy meanwhile.
+        MarlinBench b;
+        CHECK(b.ready());
+        b.machine->start({"G21", "G90", "G1 X100 F100", "G1 Y60", "G1 X0", "G1 Y0"});
+        CHECK(b.finished(300));
+        CHECK(b.status().at("error").is_null() && b.firmware.resets == 0);
+        CHECK(std::fabs(b.firmware.moved - 320) < 0.1);
+    }
+    {
+        // A firmware built without those messages gets time for its homing cycle and for the end of a job.
+        emulated::MarlinSetup silent;
+        silent.keepalive = 0;
+        MarlinBench b(silent);
+        CHECK(b.ready());
+        b.command("home");
+        CHECK(b.finished(100));
+        b.machine->start({"G90", "G1 X100 F150"});
+        CHECK(b.finished(100));
+        CHECK(b.status().at("error").is_null() && b.firmware.resets == 0);
+    }
+}
+
+void short_moves() {
+    // 0.2 mm moves at 3000 mm/min pass in 4 ms, far less than a line and its answer take. With the buffer kept
+    // full the planner never runs dry; one line at a time it does at nearly every move.
+    const std::vector<std::string> lines = circle(1500, 0.2, 3000);
+    for (const double latency : {0.001, 0.004, 0.008}) {
+        emulated::GrblSetup setup;
+        setup.latency = latency;
+        GrblBench b(setup);
+        CHECK(b.ready());
+        b.machine->start(lines);
+        CHECK(b.finished(60));
+        CHECK(b.status().at("error").is_null());
+        CHECK(b.firmware.overflow == 0 && b.firmware.lost == 0 && b.firmware.fullest < 128);
+        if (latency < 0.005) CHECK(b.firmware.starved == 0);
+        carried_out(b.firmware, lines);
+    }
+    {
+        emulated::GrblSetup setup;
+        setup.latency = 0.004;
+        GrblBench b(setup, false);
+        CHECK(b.ready());
+        b.machine->start(lines);
+        CHECK(b.finished(60));
+        CHECK(b.firmware.starved > 1000);
+        carried_out(b.firmware, lines);
+    }
+    for (const size_t rx : {size_t(64), size_t(255), size_t(1024)}) {
+        // The size the controller reports is the size that is used.
+        emulated::GrblSetup setup;
+        setup.rx = rx;
+        GrblBench b(setup);
+        CHECK(b.ready());
+        b.machine->start(circle(400, 0.2, 3000));
+        CHECK(b.finished(60));
+        CHECK(b.firmware.overflow == 0 && b.firmware.fullest < rx);
+        CHECK(b.firmware.fullest > rx / 2 || rx > 1000);
+    }
+    {
+        // A controller that does not report it is taken for Grbl 1.1's 128 characters.
+        emulated::GrblSetup setup;
+        setup.options = false;
+        GrblBench b(setup);
+        CHECK(b.ready());
+        b.machine->start(circle(400, 0.2, 3000));
+        CHECK(b.finished(60));
+        CHECK(b.firmware.overflow == 0 && b.firmware.starved == 0);
+    }
+}
+
+void memory_writes() {
+    // Grbl does not hear its serial port while it writes a setting or a work zero: nothing may be under way then.
+    std::vector<std::string> lines = {"G21", "G90"};
+    for (int i = 1; i <= 20; ++i) {
+        lines.push_back(point(i, 0) + " F2000");
+        lines.push_back(point(i, 1));
+        lines.push_back("G10 L20 P1 Z0");
+        lines.push_back("$110=4000");
+    }
+    lines.push_back("M5");
+    GrblBench b;
+    CHECK(b.ready());
+    b.machine->start(lines);
+    CHECK(b.finished(60));
+    CHECK(b.status().at("error").is_null());
+    CHECK(b.firmware.lost == 0);
+    carried_out(b.firmware, lines);
+}
+
+void holds() {
+    const std::vector<std::string> lines = circle(1500, 0.2, 1500);
+    GrblBench b;
+    CHECK(b.ready());
+    b.machine->start(lines);
+    b.pass(2);
+    b.command("hold");
+    CHECK(b.state("Hold", 2));
+    const double stood = b.firmware.moved;
+    b.pass(60);  // longer than any acknowledgement may take
+    CHECK(b.firmware.moved == stood);
+    CHECK(b.status().at("active") == Json(true) && b.status().at("error").is_null());
+    b.command("resume");
+    CHECK(b.finished(60));
+    CHECK(b.status().at("error").is_null() && b.firmware.resets == 0 && b.firmware.overflow == 0);
+    carried_out(b.firmware, lines);
+}
+
+void safety_door() {
+    const std::vector<std::string> lines = circle(1500, 0.2, 1500);
+    GrblBench b;
+    CHECK(b.ready());
+    b.machine->start(lines);
+    b.pass(2);
+    b.firmware.open_door(true);
+    CHECK(b.state("Door open", 2));
+    CHECK(!refusal([&] { b.command("resume"); }).empty());
+    b.pass(40);
+    CHECK(b.status().at("error").is_null());
+    b.firmware.open_door(false);
+    CHECK(b.state("Hold", 2));  // closed: it can be resumed, and does not resume by itself
+    const double stood = b.firmware.moved;
+    b.pass(5);
+    CHECK(b.firmware.moved == stood);
+    b.command("resume");
+    CHECK(b.finished(60));
+    CHECK(b.status().at("error").is_null() && b.firmware.resets == 0);
+    carried_out(b.firmware, lines);
+}
+
+// ---- alarms, stops and what follows ---------------------------------------------------------------------------
+
+void homing() {
+    for (const bool reports : {false, true}) {
+        // A machine with homing enabled starts locked. That is not a fault, and Home is what it waits for.
+        emulated::GrblSetup setup;
+        setup.homing = true;
+        setup.reports_homing = reports;
+        setup.homing_seconds = 45;
+        GrblBench b(setup);
+        CHECK(b.state("Alarm"));
+        CHECK(b.ready());
+        CHECK(b.status().at("error").is_null() && b.status().at("recoverable") == Json(true));
+        CHECK(b.status().at("position_lost") == Json(true));
+        CHECK_TEXT(refusal([&] { b.machine->start({"G1 X1 F100"}); }), "locked");
+        CHECK_TEXT(refusal([&] { b.command("jog", jog("X", 1, 100)); }), "locked");
+        b.command("home");
+        CHECK(b.state("Home", 1));
+        CHECK(!refusal([&] { b.command("home"); }).empty());  // once
+        b.pass(20);  // no status report comes meanwhile
+        CHECK(b.status().at("active") == Json(true) && b.status().at("error").is_null());
+        CHECK(b.finished(40) && b.state("Idle", 2));
+        CHECK(b.firmware.resets == 0);
+        CHECK(b.status().at("position_lost") == Json(false));
+        b.command("jog", jog("X", 5, 600));
+        CHECK(b.finished(5));
+        b.machine->start({"G90", "G1 X10 F600", "M5"});
+        CHECK(b.finished(10) && b.status().at("error").is_null());
+        b.command("home");  // and again from Idle
+        CHECK(b.finished(60) && b.status().at("error").is_null() && b.firmware.resets == 0);
+    }
+    {
+        // Unlocked instead: usable, but where the work is has to be set.
+        emulated::GrblSetup setup;
+        setup.homing = true;
+        GrblBench b(setup);
+        CHECK(b.state("Alarm") && b.ready());
+        b.command("unlock");
+        CHECK(b.finished(5) && b.state("Idle", 2));
+        CHECK(b.status().at("position_lost") == Json(true));
+        b.command("zero");
+        CHECK(b.finished(5));
+        CHECK(b.status().at("position_lost") == Json(false));
+    }
+}
+
+void stops() {
+    GrblBench b;
+    CHECK(b.ready());
+    b.machine->start(circle(3000, 0.2, 1500));
+    b.pass(3);
+    b.command("reset");
+    CHECK(b.status().at("active") == Json(false));
+    const std::string reason = text(b.status().at("error"));
+    CHECK_TEXT(reason, "Stopped");
+    b.pass(10);
+    CHECK(b.firmware.resets == 1);                       // once: its banner and alarm are not new faults
+    CHECK(text(b.status().at("error")) == reason);        // and do not replace the reason
+    CHECK(b.status().at("position_lost") == Json(true));  // Grbl said so: ALARM:3
+    const double stood = b.firmware.moved;
+    CHECK_TEXT(refusal([&] { b.machine->start({"G1 X1 F100"}); }), "Unlock or Home");
+    // No reconnection is needed: the settings were read again.
+    CHECK(b.status().at("recoverable") == Json(true));
+    b.command("unlock");
+    CHECK(b.finished(5) && b.state("Idle", 2));
+    CHECK(b.status().at("error").is_null() && b.status().at("ready") == Json(true));
+    CHECK(b.firmware.moved == stood);  // nothing of the stopped job was left to run
+    b.machine->start({"G90", "G1 X10 F1000", "M5"});
+    CHECK(b.finished(30) && b.status().at("error").is_null());
+}
+
+// A controller that answers every line at once, in real time: the transport's loop never rests.
+class EagerLink : public Link {
+public:
+    explicit EagerLink(std::atomic<int> &resets) : resets_(resets) { replies_.push_back("Grbl 1.1h ['$' for help]\n"); }
+    void write(const std::string &bytes) override {
+        if (bytes == "\x18") ++resets_, replies_ = {"Grbl 1.1h ['$' for help]\n"};
+        else if (bytes == "?") replies_.push_back(moving_ ? "<Run|MPos:0,0,0>\n" : "<Idle|MPos:0,0,0>\n");
+        else if (bytes == "$$\n") replies_.insert(replies_.end(), {"$30=1000\n", "$32=0\n", "ok\n", "<Idle|MPos:0,0,0>\n"});
+        else replies_.push_back("ok\n"), moving_ = true;
+    }
+    std::string readline(size_t) override {
+        if (replies_.empty()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            return std::string();
+        }
+        std::string next = replies_.front();
+        replies_.pop_front();
+        return next;
+    }
+    void close() override {}
+
+private:
+    std::atomic<int> &resets_;
+    bool moving_ = false;
+    std::deque<std::string> replies_;
+};
+
+void stop_is_not_kept_waiting() {
+    std::atomic<int> resets{0};
+    MachineOptions options;
+    options.open = [&](const std::string &) { return std::make_unique<EagerLink>(resets); };
+    options.ports = [] { return std::vector<PortInfo>{{"FAKE", "answers at once"}}; };
+    std::unique_ptr<Machine> machine = grbl_machine(options, {});
+    machine->connect("FAKE");
+    bool started = false;
+    for (int i = 0; i < 600 && !started; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        started = refusal([&] { machine->start(std::vector<std::string>(2000000, "G1 X1 F100")); }).empty();
+    }
+    CHECK(started);
+    // The worst few are allowed more: a busy computer may leave any one thread waiting. A lock that is kept makes them all slow.
+    std::vector<double> waited;
+    for (int i = 0; i < 200; ++i) {
+        const auto asked = std::chrono::steady_clock::now();
+        machine->status();
+        waited.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count());
+    }
+    std::sort(waited.begin(), waited.end());
+    CHECK(machine->status().at("active") == Json(true));
+    CHECK(waited[195] < 0.05 && waited.back() < 1);
+    const auto asked = std::chrono::steady_clock::now();
+    machine->command("reset", Json::object());
+    CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count() < 0.2);
+    CHECK(resets == 1);
+    machine->disconnect();
+}
+
+void unheard_stop() {
+    // Stop, sent while the controller writes a work zero and hears nothing, is sent again until it is confirmed.
+    emulated::GrblSetup setup;
+    setup.write_seconds = 1.5;
+    GrblBench b(setup);
+    CHECK(b.ready());
+    b.gate.between = [&b, sent = false]() mutable {
+        if (!sent && b.firmware.deaf()) sent = true, b.command("reset");
+    };
+    b.machine->start({"G90", "G10 L20 P1 Z0", "G1 X200 F600", "M5"});
+    CHECK(b.until([&] { return b.firmware.resets == 1; }, 5));
+    CHECK(b.firmware.unheard >= 1 && b.firmware.unheard <= 2);
+    b.pass(10);
+    CHECK(b.firmware.resets == 1);
+    CHECK(b.status().at("recoverable") == Json(true));
+}
+
+void refused_lines() {
+    {
+        // A line of a job the controller refuses stops the job, once, and says why.
+        GrblBench b;
+        CHECK(b.ready());
+        std::vector<std::string> lines = circle(200, 0.2, 1500);
+        lines.insert(lines.begin() + 50, "G123");
+        b.machine->start(lines);
+        CHECK(b.finished(30));
+        CHECK_TEXT(text(b.status().at("error")), "error:20 (");
+        b.pass(8);
+        CHECK(b.firmware.resets == 1);
+        CHECK_TEXT(text(b.status().at("error")), "error:20 (");
+        b.command("unlock");
+        CHECK(b.finished(5) && b.status().at("error").is_null());
+    }
+    {
+        // A jog the controller refuses moves nothing: it is reported, and nothing is reset.
+        emulated::GrblSetup setup;
+        setup.homing = setup.soft_limits = true;
+        setup.homing_seconds = 2;
+        GrblBench b(setup);
+        CHECK(b.state("Alarm") && b.ready());
+        b.command("home");
+        CHECK(b.finished(10) && b.state("Idle", 2));
+        b.command("jog", jog("X", -5, 600));
+        CHECK(b.finished(5) && b.state("Idle", 2));
+        CHECK_TEXT(text(b.status().at("notice")), "error:15 (the jog would leave");
+        CHECK(b.status().at("notices") == Json(1));
+        CHECK(b.status().at("error").is_null() && b.firmware.resets == 0);
+        b.command("jog", jog("X", 5, 600));
+        CHECK(b.finished(5) && std::fabs(b.firmware.at[0] - 5) < 1e-6);
+        CHECK(b.status().at("notices") == Json(1));
+    }
+    {
+        // Home on a controller without homing: a notice, and the stop it was to clear still stands.
+        GrblBench b;
+        CHECK(b.ready());
+        b.command("reset");
+        CHECK(b.until([&] { return b.status().at("recoverable") == Json(true); }, 10));
+        b.command("home");
+        CHECK(b.finished(5));
+        CHECK_TEXT(text(b.status().at("notice")), "error:5 (homing is not enabled");
+        CHECK_TEXT(text(b.status().at("error")), "Stopped");
+        CHECK(b.until([&] { return b.status().at("recoverable") == Json(true); }, 10));
+        b.command("unlock");
+        CHECK(b.finished(5) && b.status().at("error").is_null());
+    }
+}
+
+void limits() {
+    {
+        // A limit switch in a job: Grbl answers nothing but a reset, and is reset once.
+        GrblBench b;
+        CHECK(b.ready());
+        b.machine->start(circle(3000, 0.2, 1500));
+        b.pass(2);
+        b.firmware.hit_limit_switch();
+        CHECK(b.finished(5));
+        CHECK_TEXT(text(b.status().at("error")), "ALARM:1 (a limit switch was hit");
+        b.pass(8);
+        CHECK(b.firmware.resets == 1);
+        CHECK_TEXT(text(b.status().at("error")), "ALARM:1 (");
+        CHECK(b.status().at("position_lost") == Json(true));
+        CHECK(b.status().at("recoverable") == Json(true));
+        b.command("unlock");
+        CHECK(b.finished(5) && b.state("Idle", 2));
+    }
+    {
+        // A job that would leave the travel: the position is kept.
+        emulated::GrblSetup setup;
+        setup.homing = setup.soft_limits = true;
+        setup.homing_seconds = 2;
+        GrblBench b(setup);
+        CHECK(b.state("Alarm") && b.ready());
+        b.command("home");
+        CHECK(b.finished(10) && b.state("Idle", 2));
+        b.machine->start({"G90", "G1 X400 F1000", "M5"});
+        CHECK(b.finished(10));
+        CHECK_TEXT(text(b.status().at("error")), "ALARM:2 (the move would leave");
+        CHECK(b.status().at("position_lost") == Json(false));
+    }
+}
+
+void probing() {
+    GrblBench b;
+    CHECK(b.ready());
+    b.firmware.surface = -3.0;
+    const std::vector<std::string> lines = {"G21", "G91", "G38.2 Z-15 F20", "G0 Z1", "G38.2 Z-2 F40", "G10 L20 P1 Z1.5", "G0 Z5", "G90"};
+    b.machine->start_checked(lines);
+    CHECK(b.finished(60));
+    CHECK(b.status().at("error").is_null() && b.machine->probe_reports().size() == 2);
+    CHECK(std::fabs(b.firmware.offset[2] - (-4.5)) < 1e-6);
+    carried_out(b.firmware, lines);
+    // A probe that finds nothing sets no zero.
+    b.firmware.surface = -500.0;
+    const double before = b.firmware.offset[2];
+    b.machine->start_checked(lines);
+    CHECK(b.finished(60));
+    CHECK_TEXT(text(b.status().at("error")), "ALARM:5 (the probe did not touch");
+    CHECK(b.firmware.offset[2] == before);
+}
+
+void positions() {
+    GrblBench b;
+    CHECK(b.ready());
+    b.command("jog", jog("X", 10, 1000));
+    CHECK(b.finished(5));
+    b.command("zero");
+    CHECK(b.finished(5));
+    b.command("jog", jog("X", 5, 1000));
+    CHECK(b.finished(5));
+    b.pass(6);
+    const Json status = b.status();
+    CHECK(std::fabs(status.at("position").at("x").get<double>() - 15) < 1e-6);
+    CHECK(std::fabs(status.at("work_position").at("x").get<double>() - 5) < 1e-6);
+    CHECK(text(status.at("work_position").at("basis")) == "WPos");
+}
+
+// ---- through the server ---------------------------------------------------------------------------------------
+
+struct Server {
+    explicit Server(Gate &gate) : studio(physical(), gate.options(true)) {}
+    static Options physical() {
+        Options options;
+        options.enable_hardware = true;
+        return options;
+    }
+    Json call(const char *method, const std::string &path, const Json &data = Json::object()) {
+        kerfkite::http::Request r;
+        r.method = method;
+        r.path = r.target = path;
+        r.headers.emplace_back("host", "127.0.0.1");
+        r.headers.emplace_back("content-type", "application/json");
+        r.headers.emplace_back("x-studio-token", token);
+        if (r.method == "POST") r.body = data.dump();
+        return Json::parse(studio.handle(r).body);
+    }
+    Studio studio;
+    std::string token;
+};
+
+void lost_position() {
+    // A job is not run where the controller no longer knows its work zero.
+    emulated::Clock clock;
+    emulated::Grbl firmware(clock, emulated::GrblSetup());
+    Gate gate(firmware, clock);
+    Server s(gate);
+    s.token = text(s.call("GET", "/api/session").at("token"));
+    Json port = Json::object();
+    port["port"] = "FAKE";
+    CHECK(s.call("POST", "/api/connect", port).contains("ok"));
+    const auto until = [&](const std::function<bool(const Json &)> &done, double seconds) {
+        return gate.until([&] { return done(s.call("GET", "/api/status")); }, seconds);
+    };
+    CHECK(until([](const Json &state) { return state.at("ready") == Json(true) && state.at("state") == Json("Idle"); }, 10));
+    const Json run = Json::parse(R"({"confirmed": true, "project": {"mode": "router", "operation": "line", "paths": [[[10, 10], [60, 10]]],
+        "width": 200, "height": 150, "feed": 600, "plunge": 200, "power": 1000, "tool_diameter": 3, "depth": 1, "step": 1, "safe": 5,
+        "stock_thickness": 5}})");
+    CHECK_TEXT(text(s.call("POST", "/api/run", run).at("error")), "work zero");
+    Json zero = Json::object();
+    zero["action"] = "zero";
+    CHECK(s.call("POST", "/api/command", zero).contains("ok"));
+    CHECK(until([](const Json &state) { return state.at("active") == Json(false) && state.at("position_lost") == Json(false); }, 5));
+    const Json started = s.call("POST", "/api/run", run);
+    CHECK(started.contains("lines"));
+    CHECK(until([](const Json &state) { return state.at("active") == Json(false); }, 120));
+    CHECK(s.call("GET", "/api/status").at("error").is_null());
+    CHECK(firmware.resets == 0 && !firmware.spindle);
+    gate.open();
+    s.studio.device().disconnect();
+}
+
+void home_from_the_phone() {
+    // A controller that starts locked is brought back from the phone by homing, and by nothing else.
+    emulated::Clock clock;
+    emulated::GrblSetup setup;
+    setup.homing = true;
+    emulated::Grbl firmware(clock, setup);
+    Gate gate(firmware, clock);
+    Server s(gate);
+    s.token = text(s.call("GET", "/api/session").at("token"));
+    Json port = Json::object();
+    port["port"] = "FAKE";
+    CHECK(s.call("POST", "/api/connect", port).contains("ok"));
+    Json enable = Json::object();
+    enable["action"] = "enable";
+    const Json pairing = s.call("POST", "/api/phone-monitor", enable);
+    const auto phone = [&](const char *method, const std::string &path, const Json &data = Json::object()) {
+        kerfkite::http::Request r;
+        r.method = method;
+        r.path = r.target = path;
+        r.headers.emplace_back("content-type", "application/json");
+        r.headers.emplace_back("authorization", "Bearer " + text(pairing.at("token")));
+        if (r.method == "POST") r.body = data.dump();
+        return Json::parse(s.studio.monitor().handle(r).body);
+    };
+    int serial = 10;
+    const auto action = [&](const std::string &name) {
+        Json body = Json::object();
+        body["action"] = name;
+        body["request_id"] = "1d6b7c1e-0f3a-4c5b-8d2e-7a9b0c1d2e" + std::to_string(serial++);
+        body["control_epoch"] = phone("GET", "/api/status").at("control_epoch");
+        if (name == "jog") {
+            body["axis"] = "X";
+            body["distance"] = 1;
+            body["feed"] = 500;
+        }
+        return phone("POST", "/api/pendant", body);
+    };
+    const auto until = [&](const std::function<bool(const Json &)> &done, double seconds) {
+        return gate.until([&] { return done(phone("GET", "/api/status")); }, seconds);
+    };
+    CHECK(until([](const Json &state) { return state.at("state") == Json("Alarm") && state.at("recoverable") == Json(true); }, 10));
+    CHECK(phone("GET", "/api/status").at("position_lost") == Json(true));
+    CHECK_TEXT(text(action("jog").at("error")), "ready controller");
+    CHECK_TEXT(text(action("zero").at("error")), "ready controller");
+    CHECK(action("home").contains("ok"));
+    CHECK(until([](const Json &state) { return state.at("state") == Json("Idle") && state.at("active") == Json(false); }, 60));
+    CHECK(phone("GET", "/api/status").at("position_lost") == Json(false));
+    CHECK(action("jog").contains("ok"));
+    CHECK(firmware.resets == 0);
+    gate.open();
+    s.studio.device().disconnect();
+}
+
+}  // namespace
+
+int main() {
+    long_cuts();
+    short_moves();
+    memory_writes();
+    holds();
+    safety_door();
+    homing();
+    stops();
+    stop_is_not_kept_waiting();
+    home_from_the_phone();
+    unheard_stop();
+    refused_lines();
+    limits();
+    probing();
+    positions();
+    lost_position();
+    std::printf("%d checks, %d failed\n", checks, failures);
+    return failures ? 1 : 0;
+}

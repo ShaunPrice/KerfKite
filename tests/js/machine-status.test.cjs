@@ -1,0 +1,44 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {position,notice,allowed}=require('../../studio/static/machine-status.js');
+const idle={connected:true,state:'Idle',active:false,error:null,recoverable:true,position_lost:false,protocol:'grbl'};
+
+test('the position is shown in work coordinates when the controller has said enough',()=>{
+  assert.equal(position({position:{x:15,y:0,z:-1.5,basis:'MPos'},work_position:{x:5,y:0,z:-1.5,basis:'WPos'}}),'Work  X 5.000  Y 0.000  Z -1.500');
+  assert.equal(position({position:{x:1,y:2,z:3,basis:'MPos'},work_position:null}),'Machine  X 1.000  Y 2.000  Z 3.000');
+  assert.equal(position({position:{x:1,y:2,z:3,a:90,basis:'WPos'}}),'Work  X 1.000  Y 2.000  Z 3.000  A 90.000');
+  for(const none of [null,{},{position:null}])assert.equal(position(none),'Position unavailable');
+});
+test('a machine that starts locked can be homed or unlocked and nothing else',()=>{
+  const status={...idle,state:'Alarm',position_lost:true};
+  assert.match(notice(status).text,/locked.*Use Home/);assert.equal(notice(status).level,'warning');
+  const can=allowed(status);
+  assert.ok(can.home&&can.unlock&&can.reset);
+  assert.ok(!can.jog&&!can.zero&&!can.run&&!can.hold&&!can.resume);
+});
+test('a stop names its reason and the way on',()=>{
+  const status={...idle,state:'Fault',error:'ALARM:1 (a limit switch was hit; the position may be lost)'};
+  assert.match(notice(status).text,/^ALARM:1 .*Check the machine, then use Home/);
+  assert.ok(allowed(status).home&&allowed(status).unlock&&!allowed(status).jog&&!allowed(status).run&&!allowed(status).hold);
+  const waiting={...status,recoverable:false};
+  assert.match(notice(waiting).text,/Waiting for the controller/);
+  assert.ok(!allowed(waiting).home&&!allowed(waiting).unlock&&allowed(waiting).reset);
+  const own={...idle,state:'Stopped',error:'Stopped. Check the machine, then use Unlock or Home before going on.'};
+  assert.equal(notice(own).text,own.error);
+});
+test('a job waits for a work zero, and jogging and zeroing do not',()=>{
+  const status={...idle,position_lost:true};
+  assert.match(notice(status).text,/Work zero is not set/);
+  assert.ok(!allowed(status).run&&allowed(status).jog&&allowed(status).zero&&allowed(status).home);
+  assert.equal(notice({...status,active:true,state:'Run'}).text,'');
+  assert.ok(allowed(idle).run&&!allowed(idle).hold);assert.equal(notice(idle).text,'');
+});
+test('a running or held job',()=>{
+  const run={...idle,state:'Run',active:true,recoverable:false},held={...run,state:'Hold'},door={...run,state:'Door open'};
+  assert.ok(allowed(run).hold&&!allowed(run).resume&&!allowed(run).home&&!allowed(run).run);
+  for(const state of ['Jog','Home'])assert.ok(allowed({...idle,state}).hold);  // moving without a job
+  assert.ok(!allowed(held).hold&&allowed(held).resume);
+  assert.ok(!allowed(door).resume&&!allowed(door).hold);assert.match(notice(door).text,/door is open/);
+});
+test('nothing is offered without a connection',()=>{
+  for(const status of [null,{},{connected:false,state:'Disconnected'}])assert.ok(Object.values(allowed(status)).every(v=>!v));
+});
