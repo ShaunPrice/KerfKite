@@ -13,6 +13,7 @@
 #include <unistd.h>
 #endif
 
+#include "form.hpp"
 #include "main_window.hpp"
 #include "self_check.hpp"
 #include "workbench/ui/assistant.hpp"
@@ -62,6 +63,23 @@ void stop_when_told(QApplication &application) {
 #endif
 }
 
+
+// What nothing else caught does not end the program with the work in it.
+class Application : public QApplication {
+public:
+    using QApplication::QApplication;
+    bool notify(QObject *to, QEvent *event) override {
+        try {
+            return QApplication::notify(to, event);
+        } catch (const std::exception &e) {
+            for (QWidget *window : topLevelWidgets())
+                if (auto *main = qobject_cast<kerfkite::desktop::MainWindow *>(window))
+                    main->editor().say("KerfKite could not do that: " + QString(e.what()) + ". Save your project under another name and try again.", true);
+            return true;
+        }
+    }
+};
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -78,7 +96,7 @@ int main(int argc, char **argv) {
             qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
             qputenv("QT_QPA_PLATFORM", "offscreen");
 #endif
-    QApplication application(argc, argv);
+    Application application(argc, argv);
     QApplication::setApplicationName("KerfKite");
     QApplication::setApplicationVersion(KERFKITE_VERSION);
     QGuiApplication::setDesktopFileName("org.kerfkite.Desktop");
@@ -108,7 +126,7 @@ int main(int argc, char **argv) {
         } open(&workstation);
         stop_when_told(application);
         kerfkite::desktop::MainWindow window(workstation);
-        window.resize(1280, 860);
+        kerfkite::desktop::open_at(&window, 1280, 860);
         window.restore_layout();
         window.show();
         const OpenedFiles opened(window);

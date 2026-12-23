@@ -137,7 +137,7 @@ CameraRegistration::CameraRegistration(Editor &editor, const Profiles &profiles)
         auto *box = new QLineEdit;
         box->setObjectName(name);
         box->setAccessibleName(label);
-        box->setValidator(new NumberValidator(-1e6, 1e6, 1000, box));
+        box->setValidator(new NumberRule(-1e6, 1e6, 1000, box));
         grid->addWidget(new QLabel(label), row, at);
         grid->addWidget(box, row + 1, at);
         connect(box, &QLineEdit::textEdited, this, [this, work] { typed(work); });

@@ -152,7 +152,7 @@ private:
     }
     void report(const QString &text, bool error = false) {
         report_->setText(text);
-        report_->setStyleSheet(error ? "color:#b3261e" : "");
+        mark_error(report_, error);
         report_->setVisible(!text.isEmpty());
     }
     void attempt(const std::function<void()> &work) {

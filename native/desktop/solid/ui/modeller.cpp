@@ -263,6 +263,13 @@ void Modeller::finish(const std::vector<std::string> &issues) {
     emit lesson_changed();
 }
 
+void Modeller::replace(const Json &proposed, int index) {
+    edit([&](Json &model) {
+        model = proposed;
+        index_ = index;
+    });
+}
+
 void Modeller::propose(const Json &proposed, int index, const char *meanwhile, const std::function<void()> &applied, const Done &refused) {
     const unsigned long long start = revision_;
     Json data = Json::object();
@@ -271,10 +278,7 @@ void Modeller::propose(const Json &proposed, int index, const char *meanwhile, c
         editor_, this, "/api/solid-cad", std::move(data),
         [=](const Json &) {
             if (start != revision_) return refused(meanwhile);
-            edit([&](Json &model) {
-                model = proposed;
-                index_ = index;
-            });
+            replace(proposed, index);
             applied();
         },
         refused);

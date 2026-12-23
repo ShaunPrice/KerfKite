@@ -87,6 +87,8 @@ public:
     virtual QAction *add_action(const QString &menu, const char *name, const QString &label, const QKeySequence &keys, const std::function<void()> &run) = 0;
     virtual const std::vector<QAction *> &actions() const = 0;
     virtual QStringList sections() const = 0;
+    // What a window of a part holds that is in no project yet: its name, or nothing. Asked for before the program ends.
+    virtual void add_draft(std::function<QString()> unsaved) = 0;
     // A kind of file this part opens: from File > Import, dropped on the window, or given on the command line.
     // `patterns` as "*.dxf".
     virtual void add_import(const QString &label, const QStringList &patterns, std::function<void(const QString &file)> open) = 0;

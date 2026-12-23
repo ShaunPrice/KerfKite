@@ -7,9 +7,11 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -46,6 +48,16 @@ inline void check(bool holds, const char *what, int line) {
         ++failed;
         std::printf("line %d: %s  [%s]\n", line, what, message ? message().toUtf8().constData() : "");
     }
+}
+
+// A file of the source tree, wherever the test runs from.
+inline QString source_file(const QString &name) {
+    for (const QString &from : {QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/../../..", QCoreApplication::applicationDirPath() + "/../..",
+                                QCoreApplication::applicationDirPath() + "/../../..", QDir::currentPath()})
+        if (QFile::exists(from + "/" + name)) return QDir::cleanPath(from + "/" + name);
+    std::printf("no file %s\n", name.toUtf8().constData());
+    ++failed;
+    return QString();
 }
 
 struct Bench {
@@ -126,5 +138,6 @@ void test_solid();
 void test_machine();
 void test_workbench();
 void test_safety();
+void test_whole();
 
 #endif

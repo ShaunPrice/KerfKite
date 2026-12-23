@@ -18,6 +18,8 @@ using Done = std::function<void(const QString &trouble)>;
 
 // ---- the model (the web editor's CNCSolidExchange)
 Json model(Editor &editor);            // {version, parameters, features}
+// Another part's edit of the model, already built once: one step to undo, and what is cut from the part follows it.
+void set_model(Editor &editor, const Json &model, const std::string &chosen);
 Json selected_script(Editor &editor);  // the chosen feature when it is a script, or null
 // A script's new source for the feature `id`, or a new feature when `id` is null. `expected` is the model it was
 // written against; it is refused when that has changed, or when the part no longer builds. `overrides` are the

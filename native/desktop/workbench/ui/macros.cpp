@@ -71,7 +71,7 @@ public:
         column->addWidget(status_);
     }
 
-    void open() {
+    void begin() {
         if (isVisible()) return bring();
         QString warning;
         try {
@@ -88,6 +88,8 @@ public:
         bring();
         library_.empty() ? name_->setFocus() : list_->setFocus();
     }
+
+    bool edited() const { return isVisible() && dirty(); }
 
     void run_draft() {
         act([this] {
@@ -490,7 +492,7 @@ MacroLibrary &library(Editor &editor) {
 }
 }  // namespace
 
-void open_macros(Editor &editor) { library(editor).open(); }
+void open_macros(Editor &editor) { library(editor).begin(); }
 void save_macro(Editor &editor, const Json &macro, bool replace) { library(editor).save_given(macro, replace); }
 
 void run_saved_macro(Editor &editor, const std::string &name, const Json &parameters, const Told &told) {
@@ -506,6 +508,10 @@ void run_saved_macro(Editor &editor, const std::string &name, const Json &parame
 
 void add_macros(Editor &editor) {
     editor.add_action("Tools", "cad_macros", "CAD &macros…", QKeySequence(), [&editor] { open_macros(editor); });
+    editor.add_draft([&editor] {
+        const MacroLibrary *macros = inside(editor).macros;
+        return QString(macros && macros->edited() ? "The CAD macro" : "");
+    });
 }
 
 }  // namespace desktop

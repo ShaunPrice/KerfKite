@@ -365,7 +365,7 @@ FirstSetup::FirstSetup(Profiles &profiles, Editor &editor) : QDialog(editor.wind
     setObjectName("firstSetup");
     setWindowTitle("Set up this machine");
     setModal(false);  // STOP stays within reach
-    resize(560, 600);
+    open_at(this, 560, 600);
     auto *column = new QVBoxLayout(this);
     column->addWidget(found_ = new QLabel);
     found_->setObjectName("setup-found");
@@ -399,7 +399,7 @@ FirstSetup::FirstSetup(Profiles &profiles, Editor &editor) : QDialog(editor.wind
     column->addWidget(problem_ = new QLabel);
     problem_->setObjectName("setup-problem");
     problem_->setWordWrap(true);
-    problem_->setStyleSheet("color:#8a2323");
+    problem_->setProperty("error", true);
     auto *buttons = new QHBoxLayout;
     column->addLayout(buttons);
     buttons->addStretch(1);

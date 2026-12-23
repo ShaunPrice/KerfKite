@@ -96,7 +96,7 @@ public:
         change_lesson();
     }
 
-    void open(const QString &place) {
+    void begin(const QString &place) {
         if (place == "trim-practice") tabs_->setCurrentIndex(1);
         else if (place == "loft-practice") tabs_->setCurrentIndex(2);
         else if (!place.isEmpty()) tabs_->setCurrentIndex(0);
@@ -340,7 +340,7 @@ private:
 void open_lessons(Editor &editor, const QString &place) {
     Inside &in = inside(editor);
     if (!in.lessons) in.lessons = new Lessons(editor);
-    in.lessons->open(place);
+    in.lessons->begin(place);
 }
 
 void add_lessons(Editor &editor) {

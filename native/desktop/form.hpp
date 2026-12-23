@@ -7,7 +7,10 @@
 #include <QDoubleSpinBox>
 #include <QDoubleValidator>
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
+#include <QScreen>
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <utility>
@@ -27,9 +30,12 @@ inline double typed_number(QString text, bool *sound) {
 }
 
 // For a line of text that holds a number.
-class NumberValidator : public QDoubleValidator {
+class NumberRule : public QDoubleValidator {
 public:
-    NumberValidator(double low, double high, int decimals, QObject *parent) : QDoubleValidator(low, high, decimals, parent) { setLocale(QLocale::c()); }
+    NumberRule(double low, double high, int decimals, QObject *parent) : QDoubleValidator(low, high, decimals, parent) {
+        setLocale(QLocale::c());
+        setNotation(StandardNotation);
+    }
     State validate(QString &text, int &at) const override {
         text.replace(',', '.');
         return QDoubleValidator::validate(text, at);
@@ -41,6 +47,7 @@ class NumberBox : public QDoubleSpinBox {
 public:
     using QDoubleSpinBox::QDoubleSpinBox;
     QValidator::State validate(QString &text, int &at) const override {
+        if (!specialValueText().isEmpty() && text == specialValueText()) return QDoubleSpinBox::validate(text, at);
         const QString point = locale().decimalPoint();
         text.replace(point, ".").replace(',', '.');
         const auto marks = text.count('.');
@@ -104,6 +111,19 @@ inline QLabel *hint(const QString &text) {
     made->setWordWrap(true);
     made->setProperty("hint", true);
     return made;
+}
+
+// The size a window opens with: no larger than its screen has room for, with its title.
+inline void open_at(QWidget *window, int width, int height) {
+    const QSize room = window->screen()->availableGeometry().size() - QSize(16, 48);
+    window->resize(std::min(width, room.width()), std::min(height, room.height()));
+}
+
+// Shows a label's words as an error or not: the window's style sheet has a colour for it, light or dark.
+inline void mark_error(QLabel *label, bool error) {
+    if (label->property("error").isValid() && label->property("error").toBool() == error) return;
+    label->setProperty("error", error);
+    label->setStyleSheet(label->styleSheet());  // read again
 }
 
 }  // namespace desktop

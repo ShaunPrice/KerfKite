@@ -18,9 +18,7 @@ constexpr size_t kClamps = 64;
 QLineEdit *measure(const std::string &name) {
     auto *field = new QLineEdit;
     field->setObjectName(text(name));
-    auto *numbers = new NumberValidator(-1000000, 1000000, 4, field);
-    numbers->setNotation(QDoubleValidator::StandardNotation);
-    field->setValidator(numbers);
+    field->setValidator(new NumberRule(-1000000, 1000000, 4, field));
     field->setPlaceholderText("mm");
     return field;
 }

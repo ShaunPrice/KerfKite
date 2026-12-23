@@ -644,14 +644,28 @@ void surfaces() {
     QWidget *page = b.page("exchange-dialog");
     CHECK(b.shows("exchange-status", "1 faces"));
     b.shot("solid-6-surface", page);
+    auto *seen = b.find<View3D>("exchange-canvas");
+    CHECK(std::fabs(seen->camera().zoom - 1) < 1e-9 && QLineF(seen->to_screen({0, 0, 0}), seen->to_screen({60, 0, 0})).length() > 100);
     b.click("exchange-guide");
     CHECK(b.until([&] { return b.shown("exchange-status").contains("faces"); }));
     b.set("exchange-Z", 12);
     b.click("exchange-apply");
     CHECK(b.shows("exchange-instruction", "Turn the patch") && held().is_null());
-    // Without the add-on, STEP says what it needs.
+    // Without the add-on, STEP says what it needs; with it, a part goes to a file and comes back as geometry.
     const QString file = b.folder.filePath("sheet.step");
-    CHECK(b.after([&](const solid::Done &done) { solid::export_step(b.editor(), Json::parse(R"({"model":{"version":1,"features":[{"kind":"box","id":"a","size":[1,1,1]}]}})"), file, done); }).contains("Open CASCADE"));
+    const QString told = b.after([&](const solid::Done &done) {
+        solid::export_step(b.editor(), Json::parse(R"({"model":{"version":1,"features":[{"kind":"box","id":"a","size":[7,5,3]}]}})"), file, done);
+    });
+    if (!told.contains("Open CASCADE")) {
+        CHECK(QFile::exists(file));
+        Shop other;
+        CHECK(other.editor().open_file(file) && other.until([&] { return !other.document().extra("cadExchange").is_null(); }, 30000));
+        other.page("exchange-dialog");
+        other.shows("exchange-status", "solids");
+        std::printf("STEP came back as: %s\n", other.shown("exchange-status").toUtf8().constData());
+        CHECK(other.shown("exchange-status").contains("6 faces") && other.shown("exchange-status").contains("7.00"));
+        other.document().mark_saved();
+    }
     b.click("exchange-lesson-exit");
     CHECK(b.shows("exchange-status", "faces"));
     b.pick("exchange-point", 5);

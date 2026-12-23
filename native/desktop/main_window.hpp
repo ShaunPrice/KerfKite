@@ -53,6 +53,7 @@ protected:
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
     void changeEvent(QEvent *) override;
+    bool focusNextPrevChild(bool next) override;
 
 private:
     class Host;
@@ -102,6 +103,7 @@ private:
     std::unique_ptr<Host> editor_;
     std::vector<std::function<void(Json &)>> request_steps_;
     std::vector<std::function<Json(const Json &)>> run_options_;
+    std::vector<std::function<QString()>> drafts_;
     struct Kind {
         QString label;
         QStringList patterns;

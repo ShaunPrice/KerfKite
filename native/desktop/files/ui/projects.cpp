@@ -214,7 +214,16 @@ private:
         if (unseen_)
             editor_.say("KerfKite closed before the last changes were saved. A recovery draft from " + when + " is under Projects, Recover latest draft.");
         const Json index = editor_.store().read(kIndex);
-        rows_ = index.is_array() ? index : Json::array();
+        rows_ = Json::array();
+        const auto sound = [](const Json &row) {
+            if (string_of(row, "id").empty() || !row.contains("revisions") || !row.at("revisions").is_array()) return false;
+            for (const Json &saved : row.at("revisions"))
+                if (!saved.is_string()) return false;
+            return true;
+        };
+        if (index.is_array())
+            for (const Json &row : index)
+                if (sound(row)) rows_.push_back(row);  // one that is damaged is made again below
         list();
         std::set<QString> known;
         for (const Json &row : rows_) known.insert(row_file(string_of(row, "id")));

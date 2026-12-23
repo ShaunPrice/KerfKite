@@ -212,7 +212,7 @@ public:
         setObjectName("sketch-dialog");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Sketch plane");
-        resize(1020, 700);
+        open_at(this, 1020, 700);
         auto *row = new QHBoxLayout(this);
         auto *left = new QVBoxLayout;
         row->addLayout(left, 1);
@@ -221,7 +221,7 @@ public:
         left->addWidget(position_ = label("sketch-position"));
         left->addWidget(freedom_ = label("sketch-dof"));
         left->addWidget(status_ = label("sketch-status"));
-        status_->setStyleSheet("color:#8a4b10");
+        status_->setProperty("caution", true);
         auto *right = new QVBoxLayout;
         row->addLayout(right);
         auto *scroll = new QScrollArea;

@@ -5,10 +5,12 @@
 #include <QPlainTextEdit>
 #include <QSlider>
 #include <QTableWidget>
+#include <QToolButton>
 #include <clocale>
 #include <future>
 
 #include "../../desktop/machine/ui/panels.hpp"
+#include "../../desktop/view3d.hpp"
 #include "bench.hpp"
 #include "child_process.hpp"
 #include "static_files.hpp"
@@ -293,7 +295,7 @@ void setup_tools_on_an_emulated_controller() {
     m.firmware.hit_limit_switch();
     m.nap = 20;
     CHECK(b.says("The macro stopped: ALARM:1"));
-    CHECK(bool_of(b.editor().status(), "position_lost") && !b.button("setupMacroRun")->isEnabled());
+    CHECK(b.until([&] { return bool_of(b.editor().status(), "position_lost") && !b.button("setupMacroRun")->isEnabled(); }));
     CHECK(refusal(b, "/api/setup/probe", plate).find("Unlock or Home") != std::string::npos);
 
     // Stop in the middle of a probe.
@@ -417,28 +419,43 @@ void keyboard_pendant() {
     rest(b, 200);
     CHECK(m.firmware.moved == 0);
     tick(b, "pendantEnabled");
-    picture(b, b.button("pendantHold")->parentWidget(), "machine-pendant");
+    // The drawing and the 3D view never pass a key on to the machine.
     press(canvas, Qt::Key_Right);
-    press(canvas, Qt::Key_Right, true);  // held down: one press, one step
-    press(canvas, Qt::Key_Up);           // one axis at a time
+    press(canvas, Qt::Key_PageDown);
+    CHECK(label(b, "pendantStatus").startsWith("The drawing has the keyboard"));
+    View3D solid(&b.window);
+    press(&solid, Qt::Key_Up);
+    rest(b, 200);
+    CHECK(m.firmware.moved == 0);
+    auto *tab = b.find<QToolButton>("tab_control");
+    tab->setFocus();
+    press(tab, Qt::Key_Left);  // from tab to tab
+    rest(b, 200);
+    CHECK(m.firmware.moved == 0);
+    auto *panel = b.find<QCheckBox>("pendantEnabled");
+    panel->setFocus();
+    picture(b, b.button("pendantHold")->parentWidget(), "machine-pendant");
+    press(panel, Qt::Key_Right);
+    press(panel, Qt::Key_Right, true);  // held down: one press, one step
+    press(panel, Qt::Key_Up);           // one axis at a time
     CHECK(b.until([&] { return label(b, "pendantStatus") == "X 1 mm requested"; }) && settled());
     CHECK(std::fabs(m.firmware.at[0] - 1) < 1e-6 && m.firmware.at[1] == 0);
     choose(b, "pendantStep", "0.1");
-    press(canvas, Qt::Key_PageDown);
+    press(panel, Qt::Key_PageDown);
     CHECK(b.until([&] { return label(b, "pendantStatus") == "Z -0.1 mm requested"; }) && settled());
     CHECK(std::fabs(m.firmware.at[2] + .1) < 1e-6);
-    press(canvas, Qt::Key_Left, false, Qt::ControlModifier);
+    press(panel, Qt::Key_Left, false, Qt::ControlModifier);
     b.find<QDoubleSpinBox>("pendantFeed")->setFocus();
     press(b.find<QDoubleSpinBox>("pendantFeed"), Qt::Key_Down);  // the field's own
     rest(b, 200);
     CHECK(std::fabs(m.firmware.moved - 1.1) < 1e-6 && b.find<QDoubleSpinBox>("pendantFeed")->value() == 250);
     // A machine that is busy is not jogged, and a jog asked for before the pendant is off is not sent after it.
-    canvas->setFocus();
+    panel->setFocus();
     choose(b, "pendantStep", "10");
     set(b, "pendantFeed", 5);  // two minutes of its own time
-    press(canvas, Qt::Key_Right);
+    press(panel, Qt::Key_Right);
     CHECK(b.until([&] { return b.state() == "Jog"; }));
-    press(canvas, Qt::Key_Up);
+    press(panel, Qt::Key_Up);
     CHECK(b.until([&] { return label(b, "pendantStatus") == "Jog skipped: controller must be connected and idle"; }));
     CHECK(b.button("pendantHold")->isEnabled());
     b.press("pendantHold");
@@ -447,7 +464,7 @@ void keyboard_pendant() {
     CHECK(stood < 11 && m.firmware.at[1] == 0);
     tick(b, "pendantEnabled");
     CHECK(settled());
-    press(canvas, Qt::Key_Up);
+    press(panel, Qt::Key_Up);
     tick(b, "pendantEnabled", false);
     rest(b, 300);
     CHECK(m.firmware.moved == stood);
@@ -468,7 +485,7 @@ void keyboard_pendant() {
     const int asked = questions;
     b.press("pendantReset");
     CHECK(b.until([&] { return b.state() == "Stopped"; }) && m.firmware.resets == 1 && questions == asked);  // no question while it moves
-    press(canvas, Qt::Key_Right);
+    press(panel, Qt::Key_Right);
     rest(b, 200);
     CHECK(refusal(b, "/api/command", Json{{"action", "jog"}, {"axis", "X"}, {"distance", 1}, {"feed", 300}}).find("Unlock or Home") != std::string::npos);
     b.workstation.close();

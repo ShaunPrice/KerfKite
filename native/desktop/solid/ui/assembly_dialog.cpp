@@ -25,7 +25,7 @@ public:
         setObjectName("assembly-editor");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Assembly");
-        resize(1060, 720);
+        open_at(this, 1060, 720);
         auto *row = new QHBoxLayout(this);
         auto *left = new QVBoxLayout;
         row->addLayout(left, 1);

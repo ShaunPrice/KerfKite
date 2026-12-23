@@ -69,15 +69,6 @@ private:
     int height_;
 };
 
-// A panel that is as high as its contents are at the width it has: the tab scrolls, nothing in it is squeezed.
-class Panel : public QWidget {
-public:
-    using QWidget::QWidget;
-
-protected:
-    bool event(QEvent *event) override;
-};
-
 // Fields one under the other, each with its label.
 class Fields : public QWidget {
 public:

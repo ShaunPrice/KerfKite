@@ -118,7 +118,7 @@ public:
         setObjectName("exchange-dialog");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Surfaces and STEP");
-        resize(1060, 720);
+        open_at(this, 1060, 720);
         auto *row = new QHBoxLayout(this);
         auto *left = new QVBoxLayout;
         row->addLayout(left, 1);
@@ -596,7 +596,7 @@ private:
             show_loop();
         };
         show_loop();
-        page->resize(480, 720);
+        open_at(page, 480, 720);
         page->open();
     }
     void show_loop() {

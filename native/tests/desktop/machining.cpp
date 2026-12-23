@@ -62,7 +62,7 @@ void settings() {
     b.press("rectangle");
     CHECK(b.shown("tool_diameter") && b.shown("step") && !b.shown("v_angle") && !b.shown("passes") && !b.shown("pen_lift") && !b.shown("dwell_units"));
     b.number("depth", 2.345678);
-    CHECK(b.document().number("depth") == 2.345678 && b.find<QDoubleSpinBox>("depth")->text() == "2.345678");
+    CHECK(b.document().number("depth") == 2.345678 && b.find<QDoubleSpinBox>("depth")->text().replace(',', '.') == "2.345678");
     b.choose("operation", "vcarve");
     CHECK(b.shown("v_angle") && !b.shown("stepover") && b.document().setting("operation") == Json("vcarve"));
     b.choose("operation", "pocket");

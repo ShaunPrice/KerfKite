@@ -56,7 +56,7 @@ public:
     QPointF to_screen(double x, double y) const;
     QPointF to_world(const QPointF &at) const;
     double scale() const { return scale_; }  // pixels for a millimetre
-    QSize minimumSizeHint() const override { return {320, 240}; }
+    QSize minimumSizeHint() const override { return {240, 180}; }
 
     // Painted over the drawing, in the order they were added. to_screen() gives the place of a point.
     void add_overlay(std::function<void(QPainter &, const Canvas &)> paint);

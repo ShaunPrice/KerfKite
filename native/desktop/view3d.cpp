@@ -106,11 +106,17 @@ void View3D::highlight(int mesh, int group) {
     update();
 }
 
-void View3D::look(View view) {
-    static const std::map<View, std::pair<double, double>> angles = {{View::Iso, {-45, 35}}, {View::Top, {0, 90}},   {View::Bottom, {0, -90}},
+void View3D::face(View view) {
+    static const std::map<View, std::pair<double, double>> angles = {{View::Iso, {-45, 35.264389682754654}}, {View::Top, {0, 90}},   {View::Bottom, {0, -90}},
                                                                      {View::Front, {0, 0}},  {View::Back, {180, 0}}, {View::Left, {90, 0}},
                                                                      {View::Right, {-90, 0}}};
+    const double zoomed = camera().zoom;
     std::tie(yaw_, pitch_) = angles.at(view);
+    set_camera({yaw_, pitch_, zoomed, shift_});
+}
+
+void View3D::look(View view) {
+    face(view);
     fit();
 }
 
@@ -146,7 +152,8 @@ void View3D::set_caption(const QString &text) {
     update();
 }
 
-View3D::Camera View3D::camera() const { return {yaw_, pitch_, scale_ / fitted_scale(), shift_}; }
+// A view that is fitted stays so, also when nothing was shown in it yet.
+View3D::Camera View3D::camera() const { return {yaw_, pitch_, fitted_ && meshes_.empty() && lines_.empty() ? 1 : scale_ / fitted_scale(), shift_}; }
 
 void View3D::set_camera(const Camera &camera) {
     yaw_ = std::fmod(camera.yaw, 360);
@@ -356,14 +363,38 @@ void View3D::mouseReleaseEvent(QMouseEvent *event) {
 }
 
 void View3D::keyPressEvent(QKeyEvent *event) {
+    const Qt::KeyboardModifiers with = event->modifiers();
+    if (with & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) return QWidget::keyPressEvent(event);
+    if (with & Qt::KeypadModifier) {
+        switch (event->key()) {
+            case Qt::Key_0: return face(View::Iso);
+            case Qt::Key_1: return face(View::Front);
+            case Qt::Key_2: return face(View::Bottom);
+            case Qt::Key_3: return face(View::Right);
+            case Qt::Key_4: return face(View::Left);
+            case Qt::Key_7: return face(View::Top);
+            case Qt::Key_9: return face(View::Back);
+            default: break;
+        }
+    }
+    if (with & Qt::ShiftModifier) {
+        switch (event->key()) {
+            case Qt::Key_Left: return pan(-32, 0);
+            case Qt::Key_Right: return pan(32, 0);
+            case Qt::Key_Up: return pan(0, -32);
+            case Qt::Key_Down: return pan(0, 32);
+            default: break;
+        }
+    }
     switch (event->key()) {
+        case Qt::Key_F: return fit();
         case Qt::Key_Left: return turn(-10, 0);
         case Qt::Key_Right: return turn(10, 0);
         case Qt::Key_Up: return turn(0, 10);
         case Qt::Key_Down: return turn(0, -10);
         case Qt::Key_Plus:
-        case Qt::Key_Equal: return zoom(1.2);
-        case Qt::Key_Minus: return zoom(1 / 1.2);
+        case Qt::Key_Equal: return zoom(1.25);
+        case Qt::Key_Minus: return zoom(.8);
         case Qt::Key_0: return fit();
         default: QWidget::keyPressEvent(event);
     }

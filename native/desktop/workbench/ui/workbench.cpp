@@ -8,6 +8,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "../../form.hpp"
 #include "inside.hpp"
 
 namespace kerfkite {
@@ -38,7 +39,7 @@ Beside::Beside(Editor &editor, const char *name, const QString &title, const QSi
     setWindowTitle(title);
     setWindowFlag(Qt::WindowContextHelpButtonHint, false);
     setModal(false);
-    resize(size);
+    open_at(this, size.width(), size.height());
 }
 
 void Beside::bring() {
@@ -87,6 +88,10 @@ void add_shortcuts(Editor &editor) {
                  {"Drawing", "Shift+click", "Add to the selection, or take from it"},
                  {"Drawing", "Num 0, 1, 9, 3, 4, 7, 2", "3D view: isometric, front, back, right, left, top, bottom"},
                  {"Drawing", "Esc", "End the tool in use"},
+                 {"3D view", "Arrow keys, drag", "Turn the model"},
+                 {"3D view", "Shift+arrow keys, middle-drag", "Move the view"},
+                 {"3D view", "F, + and -", "Fit, zoom in and out"},
+                 {"3D view", "Num 0, 1, 9, 3, 4, 7, 2", "Isometric, front, back, right, left, top, bottom"},
                  {"Command line", "Enter", "Run the command"},
                  {"Command line", "↑ and ↓", "Recall what was entered"},
                  {"Command line", "Tab", "Complete a word"},

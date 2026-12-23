@@ -8,6 +8,7 @@
 #include "drawing/core/layers.hpp"
 #include "drawing/core/layout.hpp"
 #include "kerfkite/errors.hpp"
+#include "machining/core/laser_order.hpp"
 
 namespace kerfkite {
 namespace desktop {
@@ -145,6 +146,10 @@ Json Document::content() const {
     Json file = rest_;
     file["format"] = kFormat;
     file["settings"] = project();
+    try {
+        machining::plan_request(*this, file["settings"]);  // the job as it is cut, as in the web editor's file
+    } catch (const std::exception &) {                     // said when it is previewed
+    }
     file["objects"] = state_.objects;
     file["extras"] = state_.extras;
     if (!file.contains("metadata")) file["metadata"] = Json::object();

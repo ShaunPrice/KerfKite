@@ -125,7 +125,7 @@ public:
         query_->installEventFilter(this);
     }
 
-    void open() {
+    void begin() {
         if (!isVisible()) {
             collect();
             query_->clear();
@@ -263,7 +263,7 @@ void add_finder(Editor &editor) {
     const auto open = [&editor] {
         Inside &in = inside(editor);
         if (!in.finder) in.finder = new Finder(editor);
-        in.finder->open();
+        in.finder->begin();
     };
     editor.add_action("Tools", "find_tool", "&Find a tool…", QKeySequence("Ctrl+K"), open);
     if (auto *bar = editor.window()->findChild<QMenuBar *>()) {

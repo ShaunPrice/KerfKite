@@ -16,12 +16,7 @@ using namespace bench;
 namespace {
 
 // The repository's fixtures, wherever this is run from.
-QString fixture(const char *name) {
-    for (const QString &from : {QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/../../..", QCoreApplication::applicationDirPath() + "/../..", QDir::currentPath()})
-        if (QFile::exists(from + "/tests/pcb/" + name)) return QDir::cleanPath(from + "/tests/pcb/" + name);
-    std::printf("no fixture %s\n", name);
-    return QString();
-}
+QString fixture(const char *name) { return source_file(QString("tests/pcb/") + name); }
 
 struct Desk : Bench {
     Desk() : Bench(false) {}
@@ -321,6 +316,10 @@ void board() {
     CHECK(b.until([&] { return b.said().contains("Preview ready"); }) && b.editor().preview().at("drill_holes").size() == 4);
     b.press("pcb-all-stages");
     CHECK(d.project().at("operations").size() == 5);
+    b.press("preview");
+    CHECK(b.says("Tool identity or geometry differs between operations"));  // five tools are no one job
+    b.press("generateToolPlan");
+    CHECK(b.says("Prepared 5 independent stage files and 4 manual tool changes"));
     b.look("files-5-stages", "pcb-forget");
 
     // The underside registers with the top.

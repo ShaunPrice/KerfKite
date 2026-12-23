@@ -46,7 +46,7 @@ private:
     int held_ = 0;
 };
 
-class TextPanel : public Panel {
+class TextPanel : public QWidget {
     Q_OBJECT
 public:
     explicit TextPanel(Editor &editor);
@@ -86,7 +86,7 @@ private:
     bool showing_ = false;
 };
 
-class LabelsPanel : public Panel {
+class LabelsPanel : public QWidget {
     Q_OBJECT
 public:
     LabelsPanel(Editor &editor, TextPanel &text);

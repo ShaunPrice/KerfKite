@@ -17,9 +17,6 @@ class Stage : public QWidget {
 public:
     explicit Stage(Modeller &modeller);
 
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
-
 private:
     void show_mesh();
     void show_lesson();

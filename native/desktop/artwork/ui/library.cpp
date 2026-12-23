@@ -147,7 +147,7 @@ size_t Library::import(const std::string &file) {
 LibraryDialog::LibraryDialog(Editor &editor, Library &library) : QDialog(editor.window()), editor_(editor), library_(library) {
     setObjectName("libraryDialog");
     setWindowTitle("Template library");
-    resize(900, 720);
+    open_at(this, 900, 720);
     auto *column = new QVBoxLayout(this);
     column->addWidget(count_ = new QLabel);
     count_->setObjectName("libraryCount");
@@ -240,7 +240,7 @@ int LibraryDialog::chosen() const {
 
 void LibraryDialog::tell(const QString &words, bool error) {
     message_->setText(words);
-    message_->setStyleSheet(error ? "color:#b3261e;font-weight:bold" : "");
+    mark_error(message_, error);
 }
 
 void LibraryDialog::act(const std::function<void()> &change) {
@@ -337,7 +337,7 @@ SaveTemplateDialog::SaveTemplateDialog(Editor &editor, Library &library) : QDial
     column->addWidget(message_ = new QLabel);
     message_->setObjectName("templateMessage");
     message_->setWordWrap(true);
-    message_->setStyleSheet("color:#b3261e;font-weight:bold");
+    message_->setProperty("error", true);
     auto *row = new QHBoxLayout;
     column->addLayout(row);
     row->addStretch(1);

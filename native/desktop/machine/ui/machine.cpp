@@ -189,6 +189,11 @@ void add_machine(Editor &editor) {
     editor.add_section(Tab::Control, "Surface the spoilboard", new Spoilboard(editor), false);
     editor.add_section(Tab::Control, "Macros", new Macros(editor), false);
     editor.add_section(Tab::Images, "Camera bed registration", new CameraRegistration(editor, *profiles), false);
+    // The menu shows where each thing is; only a panel's own buttons move the machine.
+    for (const char *title : {"Machine", "Manual and pendant control", "Phone pendant", "My machine profiles", "Zero on a touch plate", "Probe levelling", "Controller settings",
+                              "Calibrate an axis", "Surface the spoilboard", "Macros"})
+        editor.add_action("Machine", ("machine_" + QString(title).toLower().replace(' ', '_')).toUtf8().constData(), QString(title) == "Machine" ? "&Connect and machine state" : title,
+                          QKeySequence(), [&editor, title] { editor.show_section(title); });
 }
 
 }  // namespace desktop

@@ -2,12 +2,38 @@
 
 #include <QBoxLayout>
 #include <QButtonGroup>
+#include <QEvent>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QToolButton>
+#include <algorithm>
 
 namespace kerfkite {
 namespace desktop {
+
+namespace {
+
+// What a tab's scroll area holds. The area asks it for one least height, whatever its width; words that wrap would be
+// squeezed into that. It takes the height its words need at the width it has, and the area no less than its width.
+class Sheet : public QWidget {
+protected:
+    bool event(QEvent *event) override {
+        const bool done = QWidget::event(event);
+        if (layout() && (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show)) {
+            const int needed = layout()->hasHeightForWidth() ? layout()->totalHeightForWidth(width()) : layout()->totalMinimumSize().height();
+            if (needed != minimumHeight()) setMinimumHeight(needed);
+            if (auto *area = parentWidget() ? qobject_cast<QScrollArea *>(parentWidget()->parentWidget()) : nullptr) {
+                const int least = std::min(330, layout()->totalMinimumSize().width() + area->verticalScrollBar()->sizeHint().width());
+                if (least != area->minimumWidth()) area->setMinimumWidth(least);
+            }
+        }
+        return done;
+    }
+};
+
+}  // namespace
 
 Section::Section(const QString &title, QWidget *content, bool open) : head_(new QToolButton), content_(content) {
     auto *column = new QVBoxLayout(this);
@@ -55,18 +81,22 @@ void SidePanel::add_tab(Tab tab, const QString &name) {
     button->setMinimumHeight(28);
     button->setStyleSheet("QToolButton:checked{background:#176a9a;color:white;border-radius:4px}");
     names_->insertWidget(names_->count() - 1, button);
-    auto *content = new QWidget;
+    auto *content = new Sheet;
     auto *column = new QVBoxLayout(content);
     column->setContentsMargins(2, 2, 6, 2);
     column->addStretch(1);
     auto *scroll = new QScrollArea;
+    scroll->setAccessibleName(name);
     scroll->setWidget(content);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     const int index = stack_->addWidget(scroll);
     group_->addButton(button, index);
-    connect(button, &QToolButton::clicked, this, [this, index] { stack_->setCurrentIndex(index); });
+    connect(button, &QToolButton::clicked, this, [this, index] {
+        show();
+        stack_->setCurrentIndex(index);
+    });
     pages_[tab] = {button, column, index};
     if (index == 0) button->setChecked(true);
 }
@@ -80,6 +110,17 @@ void SidePanel::show_tab(Tab tab) {
     const Page &page = pages_.at(tab);
     page.button->setChecked(true);
     stack_->setCurrentIndex(page.index);
+}
+
+void SidePanel::show_section(Tab tab, Section *section) {
+    show();
+    show_tab(tab);
+    section->open(true);
+    auto *area = qobject_cast<QScrollArea *>(stack_->widget(pages_.at(tab).index));
+    QTimer::singleShot(0, section, [area, section] {  // once it is laid out
+        area->widget()->layout()->activate();
+        area->verticalScrollBar()->setValue(section->y());
+    });
 }
 
 QWidget *SidePanel::page(const QToolButton *button) const {

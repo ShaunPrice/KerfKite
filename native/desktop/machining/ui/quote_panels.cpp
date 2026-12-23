@@ -54,7 +54,6 @@ public:
         result_ = new QLabel("Enter your costs and calculate.");
         result_->setObjectName("costResult");
         result_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        result_->setStyleSheet("background:#eaf0f4;padding:8px;border-radius:4px");
         column->addWidget(result_);
         column->addWidget(row_label("Quote notes"));
         notes_ = new QPlainTextEdit;
