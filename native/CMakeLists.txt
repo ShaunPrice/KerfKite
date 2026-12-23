@@ -95,6 +95,22 @@ add_executable(kerfkite-mcp server/mcp_main.cpp)
 target_include_directories(kerfkite-mcp PRIVATE core/src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_definitions(kerfkite-mcp PRIVATE KERFKITE_VERSION="${KERFKITE_VERSION}")
 target_link_libraries(kerfkite-mcp PRIVATE kerfkite_server)
+# UTF-8 is the programs' code page on Windows, whatever its language: their arguments and the paths they open are UTF-8,
+# also in the folder of a user whose name the language's own code page cannot write (windows/kerfkite.manifest).
+if(WIN32)
+  enable_language(RC)
+  function(kerfkite_manifest)
+    foreach(program ${ARGN})
+      if(MSVC)
+        target_sources(${program} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/windows/kerfkite.manifest)
+        target_link_options(${program} PRIVATE /MANIFESTUAC:NO)  # that one says it
+      else()
+        target_sources(${program} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/windows/manifest.rc)
+      endif()
+    endforeach()
+  endfunction()
+  kerfkite_manifest(kerfkite-cam kerfkite-studio kerfkite-web kerfkite-mcp)
+endif()
 # The phone pendant's TLS relay (../packaging/pendant-tls) is Go's standard library and nothing else: built
 # beside kerfkite-studio when Go is installed, without fetching anything. Without it pairing is HTTP only.
 find_program(KERFKITE_GO go)
@@ -128,7 +144,7 @@ if(KERFKITE_DESKTOP)
   set(CMAKE_AUTOMOC ON)
   set(CMAKE_AUTORCC ON)
   add_library(kerfkite_window STATIC desktop/canvas.cpp desktop/canvas.hpp desktop/connect.cpp desktop/editor.hpp desktop/main_window.cpp desktop/main_window.hpp
-    desktop/side_panel.cpp desktop/side_panel.hpp desktop/store.cpp desktop/view3d.cpp desktop/view3d.hpp desktop/workstation.cpp desktop/workstation.hpp
+    desktop/self_check.cpp desktop/self_check.hpp desktop/side_panel.cpp desktop/side_panel.hpp desktop/store.cpp desktop/view3d.cpp desktop/view3d.hpp desktop/workstation.cpp desktop/workstation.hpp
     ${KERFKITE_DESKTOP_UI})
   target_compile_definitions(kerfkite_window PUBLIC KERFKITE_VERSION="${KERFKITE_VERSION}")
   target_link_libraries(kerfkite_window PUBLIC kerfkite_document kerfkite_server Qt6::Widgets Qt6::PrintSupport)
@@ -162,6 +178,7 @@ if(KERFKITE_DESKTOP)
   target_link_libraries(kerfkite_window_selftest PRIVATE kerfkite_window)
   set(CMAKE_AUTOMOC OFF)
   set(CMAKE_AUTORCC OFF)
+  include(desktop/package/install.cmake)
 endif()
 # STEP exchange through Open CASCADE (LGPL 2.1 with the OCCT exception): a program of its own, kerfkite-step, linked
 # to Open CASCADE's shared libraries so that they stay files that can be replaced. Built when Open CASCADE is found
@@ -192,8 +209,22 @@ if(OpenCASCADE_FOUND)
 endif()
 # The programs without Python as a package takes them: cmake --install <build> --prefix <folder> puts the server,
 # the pendant's relay and kerfkite-cam in the folder, and the STEP add-on with the Open CASCADE libraries it loads
-# in step/ (packaging/desktop/build.py --native packages such folders).
+# in step/ (packaging/desktop/build.py --native packages such folders). The desktop editor goes in desktop/ with its Qt
+# (desktop/package/install.cmake).
 install(TARGETS kerfkite-studio kerfkite-web kerfkite-mcp kerfkite-cam RUNTIME DESTINATION .)
+# The compiler's own libraries, which a Windows without its redistributable does not have.
+if(MSVC)
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+  set(CMAKE_INSTALL_UCRT_LIBRARIES OFF)  # part of Windows 10 and 11
+  include(InstallRequiredSystemLibraries)
+elseif(MINGW)
+  foreach(name libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll)
+    execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=${name} OUTPUT_VARIABLE found OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(IS_ABSOLUTE "${found}")
+      install(FILES ${found} DESTINATION .)
+    endif()
+  endforeach()
+endif()
 if(KERFKITE_GO)
   install(PROGRAMS $<TARGET_FILE_DIR:kerfkite-studio>/kerfkite-pendant-tls${CMAKE_EXECUTABLE_SUFFIX} DESTINATION .)
 endif()

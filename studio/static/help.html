@@ -762,7 +762,7 @@ difference() {
 <p>The trace input is downsampled to at most 384 pixels per side. Both models assume a flat work plane. Tangential or decentered lens distortion, fisheye optics, parallax above the measured surface and 3D camera pose require other models or measurements. Test a known target on the actual stock plane before relying on placement accuracy. <a href="https://www.robots.ox.ac.uk/~vgg/publications/2001/Fitzgibbon01b/fitzgibbon01b.pdf">Radial division model</a></p>
 </section><section id="desktop-editor"><h1>Native desktop editor</h1>
 <p><code>kerfkite-desktop</code> is a window of its own for Windows, macOS and Linux, written in C++ with Qt 6. The drawing, the machining core and the machine's driver are one program: it uses no browser, starts no server and opens no network port. It is being built in stages. The web editor stays until this one can do everything it does, and both open and save the same project files.</p>
-<p><strong>This is the first stage, built from source only.</strong> No installer contains it yet. It has been built and tested on Linux with Qt 6.4, without a screen; Windows and macOS builds have not been tried.</p>
+<p><strong>It is not in a release yet.</strong> The <strong>Build and check the desktop editor</strong> workflow makes packages with it for trying out (<a href="#install">installing them</a>, <a href="#installer-builds">how they are made</a>).</p>
 <h2>What it does</h2>
 <table>
 <thead>
@@ -1076,6 +1076,40 @@ python ../kerfkite-reference/validation/server_route_parity.py --server build/na
 </tr>
 </tbody>
 </table>
+<h2>KerfKite Desktop, the native editor</h2>
+<p><strong>It is not in a release yet.</strong> The packages of the <a href="https://github.com/ShaunPrice/KerfKite/releases/latest">latest release</a> do not have it. The packages described here are those the <strong>Build and check the desktop editor</strong> workflow makes, for trying it out: open one of its runs under the repository's <strong>Actions</strong> and download the artifact for your computer (GitHub asks you to sign in).</p>
+<p><a href="#desktop-editor">KerfKite Desktop</a> is a program of its own, without a browser. The packages carry it beside KerfKite Studio, whose editor stays as it is, and both open and save the same project files. Like Studio it starts in simulation; physical controller ports need the program started with <code>--enable-hardware</code>.</p>
+<p>Install a package over the KerfKite you have, as for any update: quit KerfKite first. Your projects, the launcher's settings and what your browser keeps for Studio's editor are left alone. The two editors keep their own lists of saved projects and tools: download a project in one to open it in the other.</p>
+<ul>
+<li><strong>Windows 10 (1809 or later) and 11, Intel/AMD x64.</strong> In Setup, leave <strong>KerfKite Desktop (native editor)</strong> ticked. It is added to Start, and to the desktop if you choose a shortcut there. To open a project from Explorer, use <strong>Open with → KerfKite Desktop</strong>: a project's name ends in <code>.json</code>, and KerfKite does not take over other programs' JSON files. If KerfKite is running, Setup stops before it changes anything.</li>
+<li><strong>macOS 12 or later.</strong> The disk image has two applications, <strong>KerfKite Studio</strong> and <strong>KerfKite Desktop</strong>. Drag each one you want onto Applications and choose <strong>Replace</strong> for the one you have. The signature is ad hoc, so macOS may ask you to allow KerfKite Desktop under <strong>System Settings → Privacy &amp; Security</strong> the first time.</li>
+<li><strong>Ubuntu 24.04, Debian 13, Raspberry Pi OS based on Debian 13, or later.</strong> Open the DEB in your package manager, or <code>sudo apt install ./KerfKite-Linux-amd64.deb</code> (<code>arm64</code> on a Raspberry Pi). It brings your distribution's Qt 6. <strong>KerfKite Desktop</strong> joins the applications menu, and opens <code>.cncstudio.json</code> files. Older distributions have no Qt or C library it can use: their package manager declines the package and leaves the KerfKite you have as it was.</li>
+<li><strong>The Linux archive</strong> has its own Qt in the <code>qt</code> folder. Extract it to a permanent folder and open <code>kerfkite-desktop</code> in it. It needs a distribution as recent as the DEB does, with GTK 3.</li>
+</ul>
+<p>To check an installation, run the program with <code>--self-check</code>. It shows no window, lists each part it needs, and ends with exit code 0 when they all work:</p>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows (PowerShell)</td>
+<td><code>&amp; &quot;$env:LOCALAPPDATA\Programs\KerfKite Studio\kerfkite-desktop.exe&quot; --self-check | Out-String</code></td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>&quot;/Applications/KerfKite Desktop.app/Contents/MacOS/kerfkite-desktop&quot; --self-check</code></td>
+</tr>
+<tr>
+<td>Linux</td>
+<td><code>/opt/kerfkite/kerfkite-desktop --self-check</code></td>
+</tr>
+</tbody>
+</table>
+<p>Removing KerfKite (see <a href="#updates-setup-problems-and-removal">above</a>) removes both editors; on macOS move each application to the Trash. To remove KerfKite Desktop alone on Windows, run Setup again and untick it. What you keep in KerfKite Desktop stays in a folder of your account until you delete it: <code>%APPDATA%\KerfKite</code> on Windows, <code>~/Library/Application Support/KerfKite</code> on macOS and <code>~/.local/share/KerfKite</code> on Linux.</p>
 <h2>Source installation</h2>
 <p>The source build makes the same programs the packages carry: the workstation server <code>kerfkite-studio</code>, the HTTPS editor <code>kerfkite-web</code>, the MCP assistant server <code>kerfkite-mcp</code>, <code>kerfkite-cam</code>, and, where their tools are installed, the TLS relay <code>kerfkite-pendant-tls</code> (Go) and the STEP add-on <code>kerfkite-step</code> (Open CASCADE 7.6 or later). It needs CMake 3.16 or newer and a C++17 compiler, and downloads nothing. It supports the optional services and an explicitly enabled hardware controller.</p>
 <p>See <a href="#platforms">Platforms</a> for installation targets and measured CAD/CAM acceptance on macOS, Windows, Linux and Raspberry Pi.</p>
@@ -1188,6 +1222,48 @@ Include the ZIP in <code>SHA256SUMS.txt</code>. Extracting it produces the <code
 <p>The release builder compiles AppKit with the macOS SDK for both architectures and signs the helper before signing the application bundle. The Linux window is a C program (<code>linux/</code>) on GTK 3 that finds WebKitGTK 4.1, or else 4.0, when it starts, so one build runs with either; building it needs a C compiler, CMake, pkg-config and the GTK 3 headers (<code>libgtk-3-dev</code> on Debian and Ubuntu). Linux packages carry it and declare GTK 3 and WebKitGTK, and no Python. For the widest reach, build them on the oldest distribution you support: the window then needs no newer C library than it. Building Windows requires the .NET SDK with Roslyn. The Windows build script verifies pinned NuGet packages before compiling, bundles the WebView2 managed assemblies and x64 loader, and includes their Microsoft licence and notices. The runtime is supplied separately by Microsoft. Set <code>KERFKITE_NATIVE_BUILD_CACHE</code> to reuse verified downloads.</p>
 <p>From a signed-in desktop on a Windows 10 or 11 x64 client with Python, 7-Zip and the .NET SDK, run <code>validation/windows_client_smoke.ps1 -Installer &lt;setup.exe&gt; -Sha256 &lt;release-digest&gt;</code>. It checks the installer and both executables, exercises the extracted release in a temporary simulator, tests the native controls, and relaunches offline. The check leaves Start menu shortcuts and the installed application directory alone.</p>
 <p>The window sources and platform smoke checks are in <code>packaging/desktop/{macos,windows,linux}/</code>. The shared document adapter lives in <code>studio/static/desktop-workspace.js</code>. Its asynchronous open uses the regular project validator, including simulation of saved machining settings. Export checks that the preview still matches the current design. Run <code>validation/simulate_solid_workspace.py</code> for the shared editor regression checks.</p>
+<h2>The desktop editor</h2>
+<p><code>kerfkite-desktop</code> (<a href="#desktop-editor">native desktop editor</a>) is <strong>not in a release yet</strong>, and <code>native-programs.yml</code> does not build it. The manual workflow <strong>Build and check the desktop editor</strong> (<code>desktop-editor.yml</code>, also run for pull requests that change the editor or its packaging) builds it with every other program on each desktop target, tests it, and makes the same packages as a release with the editor in them. It installs each package over the previous release, works the installed editor, and leaves the packages as the run's artifacts. It publishes nothing.</p>
+<p>The packages are made as Studio's are. <code>cmake --install</code> of a build with <code>-DKERFKITE_DESKTOP=ON</code> adds a <code>desktop</code> folder to the folder of programs (<code>native/desktop/package/install.cmake</code>), and <code>packaging/desktop/build.py</code> packages the editor when that folder is there. Without it the packages are Studio's alone, as before. <code>--trial NUMBER</code> gives the Debian package a version after the last release's and before the next one's, so that it installs over the one and is replaced by the other.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>The editor and its Qt</th>
+<th>Made by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td>A component of Setup, in the same folder as the other programs: <code>kerfkite-desktop.exe</code> with its icon and version, the four Qt libraries, and in <code>plugins</code> the window, picture and style plugins. The Visual C++ runtime libraries go beside the programs, which all need them.</td>
+<td>Qt 6.8.3 from the Qt project by <code>aqtinstall</code>, for Visual Studio 2022</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>KerfKite Desktop.app</code> in the disk image, beside <code>KerfKite Studio.app</code>: Qt's frameworks inside it by <code>macdeployqt</code>, the STEP add-on and the relay beside the program, the page for phones among its resources</td>
+<td>The same Qt; the least macOS is 12</td>
+</tr>
+<tr>
+<td>Debian package</td>
+<td><code>/opt/kerfkite/kerfkite-desktop</code>, with the distribution's Qt as dependencies that <code>dpkg-shlibdeps</code> reads from the program; a menu entry and the file type <code>application/x-kerfkite-project</code> for <code>*.cncstudio.json</code></td>
+<td>Ubuntu 24.04's Qt 6.4</td>
+</tr>
+<tr>
+<td>Linux archive</td>
+<td>The same folder with <code>qt/</code>: that Qt's libraries and plugins, what they use beyond a GTK 3 desktop, and the notice and source of each package they come from</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The Linux packages need the C library of Ubuntu 24.04 or later, where Studio's need glibc 2.28. A release with the editor in its DEB would leave Debian 11 and 12, Ubuntu 22.04 and the Raspberry Pi OS versions on them at the previous release, unless the editor gets a DEB of its own. That is to be decided before it joins a release.</p>
+<p><code>kerfkite-desktop --self-check</code> proves an installation without showing a window: it loads the window system's plugin and the picture formats, reads the typefaces, templates and guides inside the program, builds the window and makes a small preview, asks the STEP add-on for its version, starts the relay, and reads the page for phones. A part that is missing or broken is named and the exit code is 1; a STEP add-on that was not installed is only reported. On Linux without a display it checks itself off screen. A package's checks are:</p>
+<ul>
+<li><code>python validation/desktop_editor_smoke.py PROGRAM --step</code> runs it, then works the installed program's own window as an assistant would: a drawing, a preview, the project saved and opened again, a STEP part written and read. <code>--screen</code> opens a project on a display too.</li>
+<li><code>validation/linux_package_check.sh</code> installs the DEB over the previous release in an empty container or a clean root, checks its libraries, file type and menu entry, works it, removes it, compares the user's files, and then works the archive with no Qt installed.</li>
+<li><code>validation/desktop_setup_check.ps1</code> does the same for Setup on a Windows computer that has no KerfKite, and checks that Setup stops while the program runs. GitHub's Windows runners are Windows Server, which the released Setup turns away, so the script uses a Setup made with <code>build.py --setup-for-checks</code>. That one is never for users.</li>
+</ul>
+<p>Qt is LGPL 3. Each package has the notice, the licence texts and the notices of the code inside Qt in <code>desktop-notices</code>; <code>native/desktop/package/notices/QT-THIRD-PARTY.txt</code> is written from Qt's source by <code>scripts/build_qt_notices.py</code>, again for each new version of Qt. When the editor joins a release, attach Qt's source archive for that version (<code>qtbase-everywhere-src-6.8.3.tar.xz</code>) to it, or keep the notice's link working for as long as the packages are offered. WebP pictures need Qt's separate Image Formats module, which only the Debian package has, as a recommendation.</p>
 <h2>Browser-only SBC packages</h2>
 <p>From the release checkout, use Python 3.12 and dpkg-deb to package the editor's files:</p>
 <pre><code class="language-sh">python packaging/desktop/build_browser.py dist/sbc
@@ -1411,6 +1487,14 @@ Include the ZIP in <code>SHA256SUMS.txt</code>. Extracting it produces the <code
 <h2>Desktop installers</h2>
 <p>KerfKite’s native desktop window code uses the project’s MIT licence. AppKit and WebKit come from macOS. The Linux window links the distribution's GTK 3 and loads its WebKitGTK when it starts; the package ships neither. Windows Setup redistributes Microsoft WebView2 SDK assemblies and the x64 loader from the pinned SDK NuGet package. The installer places the original Microsoft licence and third-party notices beside those files. The Microsoft Evergreen WebView2 Runtime is installed separately and has its own terms. The .NET Framework reference assemblies from the build are excluded from the installer. <a href="https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4314.35">Microsoft WebView2 SDK</a></p>
 <p>The desktop packages contain first-party programs, the editor's files with their bundled vendor notices, and a Go launcher. The launcher ships Go notices under <code>runtime-notices</code>. The C++ programs (<code>native/</code>: the workstation server, the HTTPS editor, the MCP assistant server and <code>kerfkite-cam</code>) are first-party code on the C++ standard library and the operating system; the phone pendant TLS relay (<code>packaging/pendant-tls</code>) is first-party Go on the Go standard library alone, under the same Go notices. The STEP add-on (<code>kerfkite-step</code>) is first-party code linked to Open CASCADE's shared libraries, which the package carries as separate files with their notices (below). Nothing is downloaded or installed on first launch, and no Python runtime or third-party Python package is part of a package. The Android release APK uses a dedicated project signing certificate. <a href="https://go.dev/LICENSE">Go licence</a></p>
+<h3>KerfKite Desktop</h3>
+<p>The native editor <code>kerfkite-desktop</code> is first-party code under MIT, linked dynamically to Qt 6 Core, Gui, Widgets and PrintSupport (© The Qt Company Ltd. and other contributors, GNU LGPL version 3). It is not in a release yet. A package that carries it:</p>
+<ul>
+<li>keeps Qt's libraries and plugins as separate files that the user can replace, unmodified: <code>Qt6*.dll</code> and <code>plugins</code> on Windows, <code>Contents/Frameworks</code> and <code>Contents/PlugIns</code> on macOS, <code>qt</code> in the Linux archive. The Debian package has none and uses the distribution's.</li>
+<li>carries in <code>desktop-notices</code> a written notice that Qt is used and how to replace it, the texts of LGPL 3 and GPL 3, the notices of the third-party code inside Qt, and the SIL Open Font License 1.1 of each typeface inside the program (Cormorant Garamond, Lora and Montserrat). The guides inside the program include this page.</li>
+<li>has to come with Qt's corresponding source or a way to it. The notice links the source archive of the exact version. The Linux archive's libraries are Ubuntu's, and <code>qt/notices/PACKAGES.txt</code> links the source of each.</li>
+</ul>
+<p>No Qt module that is offered under the GPL only is used. The MIT licence of KerfKite's own code places no limit on taking the program apart to debug a changed Qt, as LGPL 3 asks. On Windows the packages also carry Microsoft's Visual C++ runtime libraries, which Visual Studio's terms allow to be distributed with a program built by it. <a href="https://doc.qt.io/qt-6/licensing.html">Qt's licensing</a> · <a href="https://www.qt.io/licensing/open-source-lgpl-obligations">Obligations of the LGPL</a></p>
 <h2>Assets included in the frontend</h2>
 <p>The bundled minified opentype.js matched the upstream 2.0.0 npm distribution byte for byte. That distribution embeds tiny-inflate 1.0.3. The accompanying vendor directory now includes the MIT notices for opentype.js and tiny-inflate and the zlib notice for the tinf decoder from which tiny-inflate was ported. <a href="https://www.npmjs.com/package/opentype.js/v/2.0.0">opentype.js release</a> · <a href="https://www.npmjs.com/package/tiny-inflate/v/1.0.3">tiny-inflate release</a> · <a href="https://github.com/jibsen/tinf/blob/master/LICENSE">tinf licence</a></p>
 <p>All three TTF payloads decoded from <code>studio/static/vendor/fonts.js</code> matched their respective upstream variable fonts byte for byte. Each retains its copyright notice and SIL Open Font License 1.1. The Lora notice reserves the name Lora. Keep these texts when moving the offline editor. Observe the OFL rules for modified fonts and reserved names. Ordinary designs made using the glyphs may use the designer's chosen licence. <a href="https://github.com/google/fonts/tree/main/ofl/lora">Lora</a> · <a href="https://github.com/google/fonts/tree/main/ofl/montserrat">Montserrat</a> · <a href="https://github.com/google/fonts/tree/main/ofl/cormorantgaramond">Cormorant Garamond</a> · <a href="https://openfontlicense.org/ofl-faq/">OFL FAQ</a></p>
@@ -1731,6 +1815,10 @@ curl -i -X POST -H 'Content-Type: application/json' -H 'Accept: application/json
 </table>
 <p>Run it with <code>--help</code> to check the installation. The template and calculation tools run without a browser. The interactive workshop opens its editor in an installed Google Chrome, Chromium or Microsoft Edge. Select another Chromium build with <code>--chromium</code> or the <code>KERFKITE_MCP_CHROMIUM</code> environment variable and its executable path. The browser keeps its sandbox, so on Linux run the server under an ordinary account, not as root. STEP operations use the STEP add-on when it was installed with Studio. To build the programs from source, follow <code>native/README.md</code> in the source tree.</p>
 <p>Create a private working directory for each assistant workspace. The MCP process stores generated files and the workshop's browser storage in the directory chosen with <code>--output-dir</code>. Use one running server per output directory. Each user's normal Studio session keeps its own documents and browser storage. Download a project from Studio to hand it to the assistant. Export the edited result and reopen it in Studio to continue there. Add <code>--show-workshop</code> when launching the local MCP server if you want to see its separate editor window.</p>
+<h2>Use the desktop editor as the workshop</h2>
+<p>The native desktop editor can be the assistant's workshop itself, with no browser. Choose <strong>Help → Use an AI assistant…</strong> in the editor, pick a folder for the assistant's files and copy the command for Claude Code or the settings for another client. The client starts a second KerfKite window with <code>kerfkite-desktop --assistant FOLDER</code> and works it with the same <code>workshop_…</code>, <code>design_…</code> and template tools as below. You can watch it.</p>
+<p>That window is the assistant's own. It has the simulator only: <code>--enable-hardware</code> is refused with <code>--assistant</code>, no serial port is listed and no phone can be paired with it. Its macros, settings and exports stay in the folder you chose, one running workshop for each folder. A file dialog of the editor is answered with an uploaded artifact or a new file in that folder, and links to web pages are not opened. A question from the editor is answered with <strong>Cancel</strong> unless the action carries a <code>confirm</code>.</p>
+<p>Control references are the desktop editor's own, so find them with <code>workshop_controls</code>. <code>openFirst</code> names the tab or section to click before a control that is folded away. <code>workshop_action</code> with <code>action=&quot;upload&quot;</code> and no <code>ref</code> opens an artifact by its kind, as if it were dropped on the window. To run it on a computer without a screen, set the environment variable <code>QT_QPA_PLATFORM</code> to <code>offscreen</code>. The paired pendant and the hosted file library are offered by <code>kerfkite-mcp</code> only.</p>
 <h2>Install the skill and connect the client</h2>
 <p>The release asset is <strong><code>kerfkite-workshop-skill.zip</code></strong>. Its top-level directory is <code>kerfkite-workshop/</code>, containing <code>SKILL.md</code>. The same files are in the repository under <code>skills/kerfkite-workshop/</code>. <a href="https://github.com/ShaunPrice/KerfKite/releases/latest">Release downloads</a></p>
 <h3>Claude Code on the workshop computer</h3>
@@ -6877,6 +6965,47 @@ python ../kerfkite-reference/validation/solid_kernel_check.py --tool build/nativ
 </tbody>
 </table>
 <h2>The editor in the C++ application</h2>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Use</th>
+<th>Plan</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qt 6 Core, Gui, Widgets and PrintSupport with their plugins, from <code>qtbase</code> alone (LGPL 3): 6.8.3 of the Qt project on Windows and macOS, the distribution's 6.4 or later on Linux</td>
+<td>The window, drawing, printing and picture formats of <code>kerfkite-desktop</code></td>
+<td><strong>Keep</strong>, as decided below. The version is pinned in <code>desktop-editor.yml</code>; <code>aqtinstall</code> checks the download against the Qt project's checksums.</td>
+</tr>
+<tr>
+<td>What Qt carries inside those libraries: FreeType, HarfBuzz, libpng, libjpeg-turbo, zlib, PCRE2, double-conversion, MD4C, TinyCBOR and others</td>
+<td>Used by Qt only</td>
+<td>Comes with Qt. Every one with its licence is in <code>native/desktop/package/notices/QT-THIRD-PARTY.txt</code>, written from Qt's own source by <code>scripts/build_qt_notices.py</code>.</td>
+</tr>
+<tr>
+<td>ICU, the XCB utility libraries and others that Ubuntu's Qt uses, in the Linux archive only</td>
+<td>Used by Qt only</td>
+<td>Comes with Ubuntu's Qt, unmodified; <code>qt/notices</code> in the archive names each package, its source and its licence.</td>
+</tr>
+<tr>
+<td>Cormorant Garamond, Lora, Montserrat (OFL)</td>
+<td>Lettering; inside the program</td>
+<td>Keep: data, not code. The same fonts as in Studio's editor.</td>
+</tr>
+<tr>
+<td>Microsoft Visual C++ runtime libraries</td>
+<td>Every native program on Windows</td>
+<td>Keep: the compiler's own libraries, from Visual Studio's redistributable files, beside the programs. Until now the packages relied on the computer having them.</td>
+</tr>
+<tr>
+<td>aqtinstall 3.3.0 (MIT)</td>
+<td>Fetching Qt in the workflow</td>
+<td>Keep: a build tool, not shipped.</td>
+</tr>
+</tbody>
+</table>
 <p><strong>Qt 6 is kept</strong> for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided.</p>
 <h2>Licences by part</h2>
 <p>Where a component cannot be replaced, its licence comes with it. The way to keep that contained is to keep each such component inside one part of the product, behind a clear boundary, and to let each part carry only the licences of what it contains. The core never links a component that belongs to another part.</p>
@@ -6952,7 +7081,7 @@ python ../kerfkite-reference/validation/solid_kernel_check.py --tool build/nativ
 <tr>
 <td>The editor of the C++ application</td>
 <td>The program, and the Qt libraries it uses as separate files beside it, with Qt's notice, licence text and source offer.</td>
-<td>The first stage builds from source with Qt's shared libraries (<a href="#desktop-editor">native desktop editor</a>). The installers, with Qt's files and notices, are still to be built.</td>
+<td>Packaged for trying out, not yet in a release: the <strong>Build and check the desktop editor</strong> workflow makes Studio's packages with the editor in them, installs each and works it (<a href="#installer-builds">the desktop editor</a>).</td>
 </tr>
 <tr>
 <td>STEP add-on</td>

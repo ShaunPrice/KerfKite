@@ -2,7 +2,7 @@
 
 `kerfkite-desktop` is a window of its own for Windows, macOS and Linux, written in C++ with Qt 6. The drawing, the machining core and the machine's driver are one program: it uses no browser, starts no server and opens no network port. It is being built in stages. The web editor stays until this one can do everything it does, and both open and save the same project files.
 
-**This is the first stage, built from source only.** No installer contains it yet. It has been built and tested on Linux with Qt 6.4, without a screen; Windows and macOS builds have not been tried.
+**It is not in a release yet.** The **Build and check the desktop editor** workflow makes packages with it for trying out ([installing them](INSTALL.md#kerfkite-desktop-the-native-editor), [how they are made](INSTALLER-BUILDS.md#the-desktop-editor)).
 
 ## What it does
 

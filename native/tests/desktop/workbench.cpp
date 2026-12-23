@@ -465,9 +465,15 @@ double contrast(const QColor &a, const QColor &b) {
     const double x = brightness(a), y = brightness(b);
     return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
 }
-// The two strongest tones of what is drawn: the ground, and the letters on it.
+// The two strongest tones of what is drawn: the ground, and the letters on it. They are drawn large meanwhile: a small
+// letter's strokes are thinner than a pixel, and how much of their colour is left depends on the computer's fonts.
 double seen_contrast(QWidget *widget) {
+    const QFont usual = widget->font();
+    QFont large = usual;
+    large.setPixelSize(28);
+    widget->setFont(large);
     const QImage image = widget->grab().toImage();
+    widget->setFont(usual);
     const QColor ground = image.pixelColor(widget->width() / 2, 4);
     double best = 1;
     for (int y = 0; y < image.height(); ++y)

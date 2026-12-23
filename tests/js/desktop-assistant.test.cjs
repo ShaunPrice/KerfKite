@@ -2,7 +2,7 @@
 // and output. No screen is needed. The tools themselves are tested in native/tests/desktop/workbench.cpp.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process');
 const build=process.env.KERFKITE_BUILD||path.join(__dirname,'..','..','build','native');
-const program=['','.exe'].flatMap(end=>[path.join(build,'kerfkite-desktop'+end),path.join(build,'Release','kerfkite-desktop'+end)]).find(fs.existsSync);
+const program=['kerfkite-desktop','kerfkite-desktop.exe','kerfkite-desktop.app/Contents/MacOS/kerfkite-desktop'].flatMap(name=>[path.join(build,name),path.join(build,'Release',name)]).find(fs.existsSync);
 
 function start(folder,more=[]){
   const child=spawn(program,['--assistant',folder,...more],{env:{...process.env,QT_QPA_PLATFORM:'offscreen'},stdio:['pipe','pipe','pipe']});

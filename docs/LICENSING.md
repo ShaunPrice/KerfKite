@@ -20,6 +20,16 @@ KerfKite’s native desktop window code uses the project’s MIT licence. AppKit
 
 The desktop packages contain first-party programs, the editor's files with their bundled vendor notices, and a Go launcher. The launcher ships Go notices under `runtime-notices`. The C++ programs (`native/`: the workstation server, the HTTPS editor, the MCP assistant server and `kerfkite-cam`) are first-party code on the C++ standard library and the operating system; the phone pendant TLS relay (`packaging/pendant-tls`) is first-party Go on the Go standard library alone, under the same Go notices. The STEP add-on (`kerfkite-step`) is first-party code linked to Open CASCADE's shared libraries, which the package carries as separate files with their notices (below). Nothing is downloaded or installed on first launch, and no Python runtime or third-party Python package is part of a package. The Android release APK uses a dedicated project signing certificate. [Go licence](https://go.dev/LICENSE)
 
+### KerfKite Desktop
+
+The native editor `kerfkite-desktop` is first-party code under MIT, linked dynamically to Qt 6 Core, Gui, Widgets and PrintSupport (© The Qt Company Ltd. and other contributors, GNU LGPL version 3). It is not in a release yet. A package that carries it:
+
+* keeps Qt's libraries and plugins as separate files that the user can replace, unmodified: `Qt6*.dll` and `plugins` on Windows, `Contents/Frameworks` and `Contents/PlugIns` on macOS, `qt` in the Linux archive. The Debian package has none and uses the distribution's.
+* carries in `desktop-notices` a written notice that Qt is used and how to replace it, the texts of LGPL 3 and GPL 3, the notices of the third-party code inside Qt, and the SIL Open Font License 1.1 of each typeface inside the program (Cormorant Garamond, Lora and Montserrat). The guides inside the program include this page.
+* has to come with Qt's corresponding source or a way to it. The notice links the source archive of the exact version. The Linux archive's libraries are Ubuntu's, and `qt/notices/PACKAGES.txt` links the source of each.
+
+No Qt module that is offered under the GPL only is used. The MIT licence of KerfKite's own code places no limit on taking the program apart to debug a changed Qt, as LGPL 3 asks. On Windows the packages also carry Microsoft's Visual C++ runtime libraries, which Visual Studio's terms allow to be distributed with a program built by it. [Qt's licensing](https://doc.qt.io/qt-6/licensing.html) · [Obligations of the LGPL](https://www.qt.io/licensing/open-source-lgpl-obligations)
+
 ## Assets included in the frontend
 
 The bundled minified opentype.js matched the upstream 2.0.0 npm distribution byte for byte. That distribution embeds tiny-inflate 1.0.3. The accompanying vendor directory now includes the MIT notices for opentype.js and tiny-inflate and the zlib notice for the tinf decoder from which tiny-inflate was ported. [opentype.js release](https://www.npmjs.com/package/opentype.js/v/2.0.0) · [tiny-inflate release](https://www.npmjs.com/package/tiny-inflate/v/1.0.3) · [tinf licence](https://github.com/jibsen/tinf/blob/master/LICENSE)

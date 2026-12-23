@@ -1,0 +1,243 @@
+name: Build and check the desktop editor
+# kerfkite-desktop, the native Qt editor, on every desktop it is for: built, tested, packaged beside Studio, installed
+# and started. Runs on request, and for pull requests that change it or its packaging. It publishes nothing: the packages
+# are the run's artifacts, for trying out. The release packages come from native-programs.yml, which leaves this
+# editor out until it is in a release.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - native/CMakeLists.txt
+      - native/desktop/**
+      - native/tests/desktop/**
+      - native/tests/window_selftest.cpp
+      - native/tests/document_selftest.cpp
+      - tests/js/desktop-*
+      - packaging/**
+      - validation/desktop_editor_smoke.py
+      - validation/desktop_setup_check.ps1
+      - validation/linux_package_check.sh
+      - .github/workflows/desktop-editor.yml
+permissions:
+  contents: read
+env:
+  OCCT_TAG: V7_9_3
+  OCCT_COMMIT: a016080bf6738d6aeae020badee4e888ad1540a5
+  # Windows and macOS: Qt's own build, its Core, Gui, Widgets and PrintSupport only. aqtinstall checks what it downloads
+  # against the checksums of download.qt.io. native/desktop/package/notices/QT-THIRD-PARTY.txt is of the same version.
+  # Linux: Ubuntu's Qt 6.4, the oldest the editor supports.
+  QT: 6.8.3
+  AQTINSTALL: aqtinstall==3.3.0
+  PILLOW: pillow==12.3.0
+  # The release a package has to install over.
+  PREVIOUS: v0.8.1
+jobs:
+  editor:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2022, target: windows-amd64}
+          - {runner: macos-15, target: mac-arm64}
+          - {runner: macos-15-intel, target: mac-amd64}
+          - {runner: ubuntu-24.04, target: linux-amd64}
+          - {runner: ubuntu-24.04-arm, target: linux-arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.7"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Qt
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          python -m pip install --quiet "$AQTINSTALL"
+          if [ "$RUNNER_OS" = Windows ]; then set -- windows desktop "$QT" win64_msvc2022_64; else set -- mac desktop "$QT" clang_64; fi
+          python -m aqt install-qt "$@" --archives qtbase --outputdir "$RUNNER_TEMP/qt"
+          config=$(find "$RUNNER_TEMP/qt/$QT" -name Qt6Config.cmake | head -1)
+          prefix=$(dirname "$(dirname "$(dirname "$(dirname "$config")")")")
+          if [ "$RUNNER_OS" = Windows ]; then prefix=$(cygpath -m "$prefix"); fi
+          echo "CMAKE_PREFIX_PATH=$prefix" >> "$GITHUB_ENV"
+      - name: Install Qt, and GTK 3 for Studio's window
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qt6-base-dev libgl-dev libgtk-3-dev dpkg-dev
+      - name: Fetch Open CASCADE's source at the pinned commit
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 --branch "$OCCT_TAG" https://github.com/Open-Cascade-SAS/OCCT.git "$RUNNER_TEMP/occt-src"
+          test "$(git -C "$RUNNER_TEMP/occt-src" rev-parse HEAD)" = "$OCCT_COMMIT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: occt
+        with:
+          path: ${{ runner.temp }}/occt
+          # The Linux builds of native-programs.yml are for another C library, and keep their own.
+          key: open-cascade-${{ env.OCCT_COMMIT }}-${{ matrix.target }}${{ runner.os == 'Linux' && '-ubuntu-24.04' || '' }}-${{ hashFiles('native/step/open-cascade.cmake') }}
+      - name: Build Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        shell: bash
+        run: cmake -DSOURCE="$RUNNER_TEMP/occt-src" -DBUILD="$RUNNER_TEMP/occt-build" -DPREFIX="$RUNNER_TEMP/occt" -P native/step/open-cascade.cmake
+      - name: Build
+        shell: bash
+        run: |
+          config=$(dirname "$(find "$RUNNER_TEMP/occt" -name OpenCASCADEConfig.cmake | head -1)")
+          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DKERFKITE_DESKTOP=ON -DOpenCASCADE_DIR="$config"
+          cmake --build build/native --config Release --parallel 4
+      - name: Test the document, the window and the programs
+        shell: bash
+        run: |
+          libraries=$(dirname "$(find "$RUNNER_TEMP/occt" \( -name TKernel.dll -o -name 'libTKernel*' \) | head -1)")
+          if [ "$RUNNER_OS" = Windows ]; then PATH="$(cygpath -u "$libraries"):$(cygpath -u "$CMAKE_PREFIX_PATH")/bin:$PATH"; fi
+          ctest --test-dir build/native -C Release --output-on-failure
+          # Its calculations and its assistant's window against the web editor's modules.
+          node --version
+          if [ -d build/native/Release ]; then export KERFKITE_BUILD="$PWD/build/native/Release"; fi
+          node --test --test-reporter=tap tests/js/*.test.cjs | tee "$RUNNER_TEMP/js.txt"
+          if grep -E '# SKIP .*is not built' "$RUNNER_TEMP/js.txt"; then echo "A comparison did not run"; exit 1; fi
+      - name: Install the programs into a folder
+        shell: bash
+        run: |
+          cmake --install build/native --config Release --prefix "dist/native/$TARGET"
+          notes="dist/native/$TARGET/step/open-cascade"
+          mkdir -p "$notes"
+          cp "$RUNNER_TEMP/occt-src/LICENSE_LGPL_21.txt" "$RUNNER_TEMP/occt-src/OCCT_LGPL_EXCEPTION.txt" "$notes/"
+          printf 'Open CASCADE Technology %s (commit %s), unmodified, from https://github.com/Open-Cascade-SAS/OCCT\nBuilt for %s by native/step/open-cascade.cmake in the KerfKite source of commit %s.\n' \
+            "$OCCT_TAG" "$OCCT_COMMIT" "$TARGET" "$GITHUB_SHA" > "$notes/BUILD.txt"
+          find "dist/native/$TARGET" -maxdepth 3 | sort
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Windows Setup is made on Linux, as for a release.
+        if: runner.os == 'Windows'
+        with:
+          name: desktop-editor-programs-${{ matrix.target }}
+          path: dist/native/${{ matrix.target }}
+          if-no-files-found: error
+      - name: Package
+        if: runner.os != 'Windows'
+        run: |
+          python -m pip install --quiet "$PILLOW"
+          python packaging/desktop/build.py dist/native dist/installers "$TARGET" --trial "$GITHUB_RUN_NUMBER"
+          ls -l dist/installers
+      - name: Install over the previous release and work it on a clean Ubuntu 24.04 and Debian 13
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          arch=${TARGET#linux-}
+          gh release download "$PREVIOUS" --pattern "KerfKite-Linux-$arch.deb" --dir dist/previous
+          for system in ubuntu:24.04 debian:13; do
+            echo "== $system"
+            docker run --rm -v "$PWD:/src:ro" "$system" sh /src/validation/linux_package_check.sh "/src/dist/installers/KerfKite-Linux-$arch.deb" \
+              "/src/dist/installers/KerfKite-Linux-$arch.tar.gz" "/src/dist/previous/KerfKite-Linux-$arch.deb" /src
+          done
+      - name: Install over the previous release and work it
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case $TARGET in mac-arm64) image=KerfKite-macOS-Apple-Silicon.dmg ;; *) image=KerfKite-macOS-Intel.dmg ;; esac
+          gh release download "$PREVIOUS" --pattern "$image" --dir dist/previous
+          mkdir -p dist/Applications dist/Replaced
+          for from in dist/previous dist/installers; do
+            hdiutil attach "$from/$image" -mountpoint dist/image -nobrowse
+            for app in dist/image/*.app; do
+              name=$(basename "$app")
+              # As the Finder's Replace: the old application makes way for the new one.
+              if [ -d "dist/Applications/$name" ]; then mv "dist/Applications/$name" dist/Replaced/; fi
+              ditto "$app" "dist/Applications/$name"
+            done
+            hdiutil detach dist/image
+          done
+          test -d "dist/Replaced/KerfKite Studio.app"
+          editor="dist/Applications/KerfKite Desktop.app"
+          plutil -lint "$editor/Contents/Info.plist"
+          for app in dist/Applications/*.app; do codesign --verify --deep --strict "$app"; done
+          # Nothing is taken from where Qt and Open CASCADE were built: they are out of the way meanwhile.
+          mv "$RUNNER_TEMP/qt" "$RUNNER_TEMP/qt-away"
+          mv "$RUNNER_TEMP/occt" "$RUNNER_TEMP/occt-away"
+          python validation/desktop_editor_smoke.py "$editor/Contents/MacOS/kerfkite-desktop" --step
+          python validation/installer_smoke.py "dist/Applications/KerfKite Studio.app/Contents/MacOS/KerfKite" --step
+          mv "$RUNNER_TEMP/occt-away" "$RUNNER_TEMP/occt"  # for the cache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os != 'Windows'
+        with:
+          name: desktop-editor-${{ matrix.target }}
+          path: dist/installers
+          if-no-files-found: error
+  windows-setup:
+    # Windows Setup, and one like it for the check below that also installs on Windows Server.
+    needs: editor
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.7"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-editor-programs-windows-amd64
+          path: dist/native/windows-amd64
+      - name: Install NSIS and the .NET SDK
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q nsis
+          dotnet --list-sdks | grep -q . || sudo apt-get install -y -q dotnet-sdk-8.0
+      - name: Package
+        run: |
+          python -m pip install --quiet "$PILLOW"
+          python packaging/desktop/build.py dist/native dist/installers windows-amd64
+          python packaging/desktop/build.py dist/native dist/for-checks windows-amd64 --setup-for-checks
+          ls -l dist/installers dist/for-checks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-editor-windows-amd64
+          path: dist/installers
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-editor-setup-for-checks
+          path: dist/for-checks
+          if-no-files-found: error
+          retention-days: 1
+  windows-install:
+    needs: windows-setup
+    if: ${{ !cancelled() }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-editor-windows-amd64
+          path: dist/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-editor-setup-for-checks
+          path: dist/setup
+      - name: Install over the previous release, work it and remove it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:PREVIOUS --pattern KerfKite-Windows-x64-Setup.exe --dir dist/previous
+          if ($LASTEXITCODE -ne 0) { throw "The previous release could not be downloaded" }
+          ./validation/desktop_setup_check.ps1 -Setup (Resolve-Path dist/setup/KerfKite-Setup-for-checks.exe) `
+            -Previous (Resolve-Path dist/previous/KerfKite-Windows-x64-Setup.exe) `
+            -Released (Resolve-Path dist/setup/KerfKite-Windows-x64-Setup.exe)

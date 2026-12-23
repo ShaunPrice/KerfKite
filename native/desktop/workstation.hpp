@@ -28,6 +28,7 @@ public:
     bool hardware() const { return hardware_; }
     // The TLS program beside this one (kerfkite-pendant-tls), or empty: phone pairing encrypted, and web addresses.
     const std::string &tls_program() const { return studio_.options().pendant_tls; }
+    const server::Options &options() const { return studio_.options(); }
     // Asks on another thread, so that the window never waits; the answer comes back on the window's. An answer has
     // "error" when it was refused.
     using Answer = std::function<void(const Json &)>;
