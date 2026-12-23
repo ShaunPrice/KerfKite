@@ -13,7 +13,7 @@ test('a machine that starts locked can be homed or unlocked and nothing else',()
   assert.match(notice(status).text,/locked.*Use Home/);assert.equal(notice(status).level,'warning');
   const can=allowed(status);
   assert.ok(can.home&&can.unlock&&can.reset);
-  assert.ok(!can.jog&&!can.zero&&!can.run&&!can.resume);
+  assert.ok(!can.jog&&!can.zero&&!can.run&&!can.hold&&!can.resume);
 });
 test('a stop names its reason and the way on',()=>{
   const status={...idle,state:'Fault',error:'ALARM:1 (a limit switch was hit; the position may be lost)'};
@@ -30,11 +30,12 @@ test('a job waits for a work zero, and jogging and zeroing do not',()=>{
   assert.match(notice(status).text,/Work zero is not set/);
   assert.ok(!allowed(status).run&&allowed(status).jog&&allowed(status).zero&&allowed(status).home);
   assert.equal(notice({...status,active:true,state:'Run'}).text,'');
-  assert.ok(allowed(idle).run);assert.equal(notice(idle).text,'');
+  assert.ok(allowed(idle).run&&!allowed(idle).hold);assert.equal(notice(idle).text,'');
 });
 test('a running or held job',()=>{
   const run={...idle,state:'Run',active:true,recoverable:false},held={...run,state:'Hold'},door={...run,state:'Door open'};
   assert.ok(allowed(run).hold&&!allowed(run).resume&&!allowed(run).home&&!allowed(run).run);
+  for(const state of ['Jog','Home'])assert.ok(allowed({...idle,state}).hold);  // moving without a job
   assert.ok(!allowed(held).hold&&allowed(held).resume);
   assert.ok(!allowed(door).resume&&!allowed(door).hold);assert.match(notice(door).text,/door is open/);
 });

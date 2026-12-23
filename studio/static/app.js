@@ -111,7 +111,7 @@ async function poll(){
     $('log').textContent=(latest.log||[]).join('\n');
     const can=KerfKiteMachineStatus.allowed(latest),live=CNCProtocols.get($('protocol').value).live_transport;
     $('position').textContent=KerfKiteMachineStatus.position(latest);
-    $('run').disabled=!latest.connected||!live||latest.protocol!==$('protocol').value;
+    $('run').disabled=!live||!can.run||latest.protocol!==$('protocol').value;
     for(const button of document.querySelectorAll('[data-command]'))button.disabled=!live||!can[button.dataset.command];
     for(const button of document.querySelectorAll('[data-jog]'))button.disabled=!live||!can.jog;
     showMachineNotice();

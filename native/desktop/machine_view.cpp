@@ -74,7 +74,8 @@ Allowed allowed(const Json &status) {
     can.unlock = recover || (idle && flag(status, "simulated"));
     can.zero = can.jog = idle;
     can.run = idle && !flag(status, "position_lost");
-    can.hold = !faulted && state != "Hold requested" && state != "Decelerating" && state != "Hold" && state != "Door open";
+    // Something has to be moving: a job, or a jog or homing the controller reports.
+    can.hold = !faulted && (active || (state != "Idle" && state != "Alarm")) && state != "Hold requested" && state != "Decelerating" && state != "Hold" && state != "Door open";
     can.resume = !faulted && state == "Hold";
     can.reset = true;
     return can;
