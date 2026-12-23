@@ -153,6 +153,10 @@ void nothing_after_a_stop() {
             Bench b(true, m.options);
             ready(b);
             draw(b);
+            CHECK(b.until([&] {  // a job is refused before the controller has said what it is set to
+                const Json *settings = kerfkite::server::member(b.editor().status(), "settings");
+                return settings && settings->is_object() && settings->contains("30") && settings->contains("32");
+            }));
             std::vector<std::string> said;
             const auto answer = [&](const Json &a) { said.push_back(string_of(a, "error")); };
             QElapsedTimer clock;
