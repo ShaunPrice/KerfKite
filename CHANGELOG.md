@@ -31,6 +31,7 @@ None of this has been run on a physical machine. The machine driver was checked 
 - Packages with it beside Studio, for Windows, macOS and Linux, can be made and tried out from the **Build and check the desktop editor** workflow. They install over the present release. `kerfkite-desktop --self-check` says whether an installation works. See [Install](docs/INSTALL.md#kerfkite-desktop-the-native-editor).
 - The Windows package carries the Visual C++ runtime libraries that its programs need. Until now a computer without them could not start the workshop.
 - Windows Setup stops before it changes anything while KerfKite is running.
+- The Windows programs work for a user whose name the computer's own language cannot write, such as Łukasz on an English Windows (Windows 10 version 1903 or later). Serial ports are listed by their names in any language.
 
 ### Pocket 0.6.0
 - **Stop** acts at the first tap, without a question, and is never disabled while the phone is paired. It was unavailable while the status was out of date or another action was waiting. The browser monitor's Stop is the same.

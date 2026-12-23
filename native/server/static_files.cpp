@@ -74,11 +74,15 @@ const char *mime(const std::string &path) {
     return "application/octet-stream";
 }
 
-// Windows: a path found from the program's own place is UTF-8, one from the command line is in the user's code page.
+// UTF-8, or on a Windows before version 1903, which knows only its language's code page, perhaps in that one.
 std::filesystem::path native(const std::string &path) {
 #ifdef _WIN32
     const int size = static_cast<int>(path.size());
-    if (size && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(), size, nullptr, 0)) return std::filesystem::path(path);
+    if (size && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(), size, nullptr, 0)) {
+        std::wstring wide(path.size(), L'\0');  // never more than one for a byte
+        wide.resize(static_cast<size_t>(MultiByteToWideChar(CP_ACP, 0, path.data(), size, &wide[0], size)));
+        return wide;
+    }
 #endif
     return std::filesystem::u8path(path);
 }

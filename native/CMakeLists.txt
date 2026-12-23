@@ -95,6 +95,22 @@ add_executable(kerfkite-mcp server/mcp_main.cpp)
 target_include_directories(kerfkite-mcp PRIVATE core/src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_definitions(kerfkite-mcp PRIVATE KERFKITE_VERSION="${KERFKITE_VERSION}")
 target_link_libraries(kerfkite-mcp PRIVATE kerfkite_server)
+# UTF-8 is the programs' code page on Windows, whatever its language: their arguments and the paths they open are UTF-8,
+# also in the folder of a user whose name the language's own code page cannot write (windows/kerfkite.manifest).
+if(WIN32)
+  enable_language(RC)
+  function(kerfkite_manifest)
+    foreach(program ${ARGN})
+      if(MSVC)
+        target_sources(${program} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/windows/kerfkite.manifest)
+        target_link_options(${program} PRIVATE /MANIFESTUAC:NO)  # that one says it
+      else()
+        target_sources(${program} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/windows/manifest.rc)
+      endif()
+    endforeach()
+  endfunction()
+  kerfkite_manifest(kerfkite-cam kerfkite-studio kerfkite-web kerfkite-mcp)
+endif()
 # The phone pendant's TLS relay (../packaging/pendant-tls) is Go's standard library and nothing else: built
 # beside kerfkite-studio when Go is installed, without fetching anything. Without it pairing is HTTP only.
 find_program(KERFKITE_GO go)
