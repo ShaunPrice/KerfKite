@@ -47,7 +47,7 @@ function dogbone(path,radius,options={}){
      let delta=angle(to)-angle(from);
      while(delta>Math.PI)delta-=2*Math.PI;
      while(delta<-Math.PI)delta+=2*Math.PI;
-     const count=Math.max(2,Math.ceil(Math.abs(delta)/(Math.PI/2)*steps)),a0=angle(from),list=[];
+     const count=Math.max(2,Math.ceil(Math.abs(delta)/(Math.PI/2)*steps-1e-9)),a0=angle(from),list=[];
      for(let k=1;k<count;k++)list.push([c[0]+radius*Math.cos(a0+delta*k/count),c[1]+radius*Math.sin(a0+delta*k/count)]);
      return list;
    };
