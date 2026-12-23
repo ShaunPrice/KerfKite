@@ -1,5 +1,6 @@
 #include "../core/relief.hpp"
 
+#include <QAbstractItemView>
 #include <QBoxLayout>
 #include <QBuffer>
 #include <QColorSpace>
@@ -194,6 +195,7 @@ public:
                     strategy_ = choice_field("roughStrategy", {{"raster", "Level passes along the rasters · follows the surface closely"},
                                                                {"adaptive", "Adaptive clearing · keeps the width of cut even"}}),
                     true);
+        strategy_->view()->setMinimumWidth(strategy_->view()->sizeHintForColumn(0) + 30);  // the choices in full, wider than the panel
         fields->add("Roughing cutter diameter", tool_ = number_field("roughTool", .1, 50, 6.35, 3, .5, "mm"));
         fields->add("Step down for each level", step_ = number_field("roughStep", .05, 100, 2, 2, .25, "mm"));
         fields->add("Allowance left for finishing", allowance_ = number_field("roughAllowance", 0, 10, .5, 2, .05, "mm"));
