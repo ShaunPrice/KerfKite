@@ -124,7 +124,8 @@ std::array<int, 2> scan_size(const Json &options) {
 }
 
 PowerMap power_map(const std::vector<uint8_t> &rgba, const Json &options) {
-    const auto [columns, rows] = scan_size(options);
+    const std::array<int, 2> grid = scan_size(options);
+    const int columns = grid[0], rows = grid[1];
     const double width = number(options, "width"), height = number(options, "height"), x = number(options, "x"), y = number(options, "y");
     const size_t count = static_cast<size_t>(columns) * static_cast<size_t>(rows);
     if (rgba.size() != count * 4) throw ValueError("Image samples do not match the scan resolution.");
