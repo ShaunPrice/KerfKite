@@ -228,9 +228,123 @@ void any_file_name() {
     b.document().mark_saved();
 }
 
+void pressed(Bench &b, const char *name) {
+    auto *button = b.find<QAbstractButton>(name);
+    CHECK(button && button->isEnabled());
+    if (button) button->click();
+    settle(b, 10);
+}
+void chosen(Bench &b, const char *name, const QString &data) {
+    auto *box = b.find<QComboBox>(name);
+    CHECK(box->findData(data) >= 0);
+    box->setCurrentIndex(box->findData(data));
+    emit box->activated(box->currentIndex());
+}
+bool ready(Bench &b) {
+    return b.until([&] { return b.find<QLabel>("solid-status")->text() == "Solid ready."; });
+}
+double wide(const Bench &b, size_t index) {
+    const Box box = const_cast<Bench &>(b).document().bounds(index);
+    return box[2] - box[0];
+}
+
+void begin(Bench &b) {
+    b.document().mark_saved();
+    b.act("new");
+}
+
+// What one part makes, another takes further.
+void between_parts() {
+    Bench b(false);
+    const auto &objects = b.document().objects();
+    // Everything that is made goes on the chosen layer: a template, lettering, a wizard's parts, a typed shape.
+    b.find<QLineEdit>("designLayerName")->setText("Second");
+    b.press("designLayerCreate");
+    const std::string layer = b.document().active_layer();
+    CHECK(layer != "default");
+    b.act("template_library");
+    auto *grid = b.find<QListWidget>("libraryGrid");
+    CHECK(b.until([&] { return grid->count() > 0; }));
+    grid->setCurrentRow(0);
+    b.press("libraryInsert");
+    b.press("addText");
+    b.press("wizardAdd");
+    CHECK(b.says("Box added"));
+    b.find<QLineEdit>("cad-command")->setText("circle 5 30 30");
+    b.press("cad-command-run");
+    CHECK(b.until([&] { return string_of(objects.at(objects.size() - 1), "name") == "Circle"; }));
+    CHECK(objects.size() == 8);
+    for (const Json &object : objects) CHECK(string_of(object, "designLayerId") == layer);
+    // Lettering made a relief is cut as one, and one step takes it back to lettering that can be edited.
+    begin(b);
+    b.press("addText");
+    b.press("raisedText");
+    CHECK(b.until([&] { return objects.at(0).contains("surface"); }));
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
+    b.act("undo");
+    CHECK(objects.size() == 1 && objects.at(0).contains("textOptions") && !objects.at(0).contains("surface"));
+    b.editor().select({0});
+    b.press("editText");
+    CHECK(!b.said().contains("Select a text object"));
+
+    // A script typed at the drawing is a feature of the part, is edited from the part's own panel, and what is cut
+    // from it follows.
+    begin(b);
+    b.find<QToolButton>("tab_3d_cad")->click();
+    b.find<QLineEdit>("cad-command")->setText("cube([40,25,5]);");
+    b.press("cad-command-run");
+    CHECK(ready(b));
+    chosen(b, "solid-source", "section");
+    pressed(b, "solid-transfer");
+    CHECK(b.until([&] { return objects.size() == 1; }) && std::fabs(wide(b, 0) - 40) < 1e-6);
+    pressed(b, "tab_3d_cad");
+    b.find<QListWidget>("solid-tree")->setCurrentRow(0);
+    pressed(b, "solid-edit-script");
+    auto *source = b.find<QPlainTextEdit>("cad-script-source");
+    CHECK(source->isVisible() && source->toPlainText().contains("cube([40,25,5])"));
+    source->setPlainText("cube([44,25,5]);");
+    pressed(b, "cad-script-apply");
+    CHECK(b.until([&] { return std::fabs(wide(b, 0) - 44) < 1e-6; }));
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
+    b.act("undo");  // the script; what is cut follows back
+    CHECK(b.until([&] { return std::fabs(wide(b, 0) - 40) < 1e-6; }));
+    b.act("redo");
+    CHECK(b.until([&] { return std::fabs(wide(b, 0) - 44) < 1e-6; }));
+
+    // A trace goes to the bed through the camera's registration.
+    begin(b);
+    b.press("camera-reg-demo");
+    CHECK(b.until([&] { return b.button("tracePreview")->isEnabled(); }));
+    b.press("tracePreview");
+    CHECK(b.until([&] { return b.button("traceAdd")->isEnabled(); }));
+    b.press("camera-reg-fit");
+    CHECK(b.until([&] { return b.button("camera-reg-add")->isEnabled(); }));
+    b.press("camera-reg-add");
+    CHECK(objects.size() == 1);
+
+    QTemporaryDir folder;
+    // An imported drawing is output only once its layers are turned on, and then previews.
+    begin(b);
+    const QString drawing = folder.filePath("part.dxf");
+    write_file(drawing, "0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\nHoles\n10\n40\n20\n40\n40\n8\n0\nENDSEC\n0\nEOF\n");
+    CHECK(b.editor().open_file(drawing) && b.says("Review ready"));
+    b.press("import-commit");
+    CHECK(objects.size() == 1 && !b.document().output(0));
+    b.document().edit([](Document::Parts &parts) {
+        for (Json &row : parts.extras["designLayers"]) row["output"] = true;
+    });
+    b.editor().act([] {});
+    b.press("preview");
+    CHECK(b.says("Preview ready") && b.document().output(0));
+    b.document().mark_saved();
+}
+
 }  // namespace
 
 void test_whole() {
+    between_parts();
     small_screen();
     sections_in_view();
     contrast();

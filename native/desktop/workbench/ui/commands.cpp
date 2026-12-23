@@ -16,6 +16,7 @@
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QToolButton>
+#include <QUuid>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
@@ -377,7 +378,11 @@ private:
             try {
                 if (target.epoch != epoch_ || part() != target.model) throw ValueError("The part changed during the build. Reopen the script before applying.");
                 if (const CadLinks &links = cad_links(editor_); links.set_part) links.set_part(model, id);
-                else change([&](Document::Parts &parts) { parts.extras["solidCAD"] = model; });
+                else
+                    change([&](Document::Parts &parts) {
+                        parts.extras["solidCAD"] = model;
+                        parts.extras["solidRevision"] = text(QUuid::createUuid().toString(QUuid::WithoutBraces));  // what was made from it is out of date
+                    });
                 inside(editor_).views->open(true);
                 told(text("Applied " + id + " · " + sizes(result)), false);
             } catch (const std::exception &e) {

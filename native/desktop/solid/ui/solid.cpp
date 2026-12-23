@@ -60,6 +60,14 @@ View3D &view_of(Editor &editor) {
 
 Json model(Editor &editor) { return Modeller::of(editor).model(); }
 
+void set_model(Editor &editor, const Json &model, const std::string &chosen) {
+    const Json &features = model.at("features");
+    int index = 0;
+    for (size_t i = 0; i < features.size(); ++i)
+        if (string_of(features.at(i), "id") == chosen) index = static_cast<int>(i);
+    Modeller::of(editor).replace(model, index);
+}
+
 Json selected_script(Editor &editor) {
     Modeller &m = Modeller::of(editor);
     const Json &features = m.model().at("features");

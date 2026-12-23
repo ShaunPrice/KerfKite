@@ -56,6 +56,7 @@ public:
     void redo() { step(future_, history_); }
     void rebuild();
     void show(bool on);  // the model view is open
+    void replace(const Json &model, int index);  // one CAD edit; the model has been built and is sound
     void propose(const Json &model, int index, const char *changed_meanwhile, const std::function<void()> &applied, const Done &refused);
 
     void stl(const std::function<void(const std::string &)> &done, const Done &refused);

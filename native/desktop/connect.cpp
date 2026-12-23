@@ -33,6 +33,7 @@ void commands_to_parts(Editor &editor) {
     solid::set_script_opener(editor, [&editor] { open_cad_script(editor, true); });
     CadLinks &links = cad_links(editor);
     links.part = [&editor] { return solid::model(editor); };
+    links.set_part = [&editor](const Json &model, const std::string &id) { solid::set_model(editor, model, id); };
     links.selected_script = [&editor] { return solid::selected_script(editor); };
     links.camera = [&editor](const std::string &name, const std::vector<double> &arguments) { solid::camera(editor, name, arguments); };
     links.camera_state = [&editor] { return solid::camera_state(editor); };
