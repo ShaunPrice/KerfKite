@@ -42,7 +42,7 @@ The window sources and platform smoke checks are in `packaging/desktop/{macos,wi
 
 `kerfkite-desktop` ([native desktop editor](DESKTOP-EDITOR.md)) is **not in a release yet**, and `native-programs.yml` does not build it. The manual workflow **Build and check the desktop editor** (`desktop-editor.yml`, also run for pull requests that change the editor or its packaging) builds it with every other program on each desktop target, tests it, and makes the same packages as a release with the editor in them. It installs each package over the previous release, works the installed editor, and leaves the packages as the run's artifacts. It publishes nothing.
 
-The packages are made as Studio's are. `cmake --install` of a build with `-DKERFKITE_DESKTOP=ON` adds a `desktop` folder to the folder of programs (`native/desktop/package/install.cmake`), and `packaging/desktop/build.py` packages the editor when that folder is there. Without it the packages are Studio's alone, as before.
+The packages are made as Studio's are. `cmake --install` of a build with `-DKERFKITE_DESKTOP=ON` adds a `desktop` folder to the folder of programs (`native/desktop/package/install.cmake`), and `packaging/desktop/build.py` packages the editor when that folder is there. Without it the packages are Studio's alone, as before. `--trial NUMBER` gives the Debian package a version after the last release's and before the next one's, so that it installs over the one and is replaced by the other.
 
 | | The editor and its Qt | Made by |
 | --- | --- | --- |
