@@ -192,7 +192,7 @@ class MacApplicationTests(unittest.TestCase):
                 "LICENSE",
             ):
                 self.assertTrue((app / "Contents/Resources" / name).is_file(), name)
-            signed = [str(call.args[-1].relative_to(app)) for call in run.call_args_list if "--sign" in call.args]
+            signed = [call.args[-1].relative_to(app).as_posix() for call in run.call_args_list if "--sign" in call.args]
             self.assertEqual(signed[-1], ".")
             self.assertEqual(
                 sorted(signed[:-1]),
