@@ -109,7 +109,7 @@ if(KERFKITE_GO)
 endif()
 # The desktop editor (desktop/): a window over the core and the workstation's routes, in one program. Built with
 # -DKERFKITE_DESKTOP=ON where Qt 6 is installed, and linked to Qt's shared libraries, so that they stay files that
-# can be replaced (LGPL 3). Only Qt Core, Gui and Widgets. Its document has no Qt in it and is tested everywhere.
+# can be replaced (LGPL 3). Only Qt Core, Gui, Widgets and PrintSupport. Its document has no Qt in it and is tested everywhere.
 option(KERFKITE_DESKTOP "Build the native desktop editor (needs Qt 6)" OFF)
 # Each part of the editor has its calculations in desktop/<part>/core (no Qt) and its panels in desktop/<part>/ui.
 file(GLOB KERFKITE_DESKTOP_CORE CONFIGURE_DEPENDS desktop/*/core/*.cpp)
@@ -124,13 +124,13 @@ target_link_libraries(kerfkite_functions PRIVATE kerfkite_document)
 add_executable(kerfkite_document_selftest tests/document_selftest.cpp)
 target_link_libraries(kerfkite_document_selftest PRIVATE kerfkite_document)
 if(KERFKITE_DESKTOP)
-  find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets PrintSupport)
   set(CMAKE_AUTOMOC ON)
   add_library(kerfkite_window STATIC desktop/canvas.cpp desktop/canvas.hpp desktop/editor.hpp desktop/main_window.cpp desktop/main_window.hpp
     desktop/side_panel.cpp desktop/side_panel.hpp desktop/store.cpp desktop/view3d.cpp desktop/view3d.hpp desktop/workstation.cpp desktop/workstation.hpp
     ${KERFKITE_DESKTOP_UI})
   target_compile_definitions(kerfkite_window PUBLIC KERFKITE_VERSION="${KERFKITE_VERSION}")
-  target_link_libraries(kerfkite_window PUBLIC kerfkite_document kerfkite_server Qt6::Widgets)
+  target_link_libraries(kerfkite_window PUBLIC kerfkite_document kerfkite_server Qt6::Widgets Qt6::PrintSupport)
   add_executable(kerfkite-desktop WIN32 desktop/main.cpp)
   target_link_libraries(kerfkite-desktop PRIVATE kerfkite_window)
   add_executable(kerfkite_window_selftest tests/window_selftest.cpp ${KERFKITE_DESKTOP_TESTS})
