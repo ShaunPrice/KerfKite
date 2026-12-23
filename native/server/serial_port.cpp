@@ -80,18 +80,19 @@ class PosixLink : public Link {
 public:
     explicit PosixLink(const std::string &port) {
         fd_ = ::open(port.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+        if (fd_ < 0 && errno == EBUSY) throw std::runtime_error(taken(port));
         if (fd_ < 0) throw std::runtime_error("[Errno " + std::to_string(errno) + "] could not open port " + port + ": " + std::strerror(errno));
         // One program at a time. Two that send to one controller would each count the other's answers as its own, and a
         // stop in one would not stop the other. The lock is for programs that ask, TIOCEXCL refuses the rest.
         if (::flock(fd_, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK) {
-            ::close(fd_);
-            throw std::runtime_error("port " + port + " is in use by another program, or by a second copy of this one");
+            ::close(fd_);  // the other's claim stays
+            throw std::runtime_error(taken(port));
         }
         ::ioctl(fd_, TIOCEXCL);
         termios t{};
         if (tcgetattr(fd_, &t) != 0) {
             const int e = errno;
-            ::close(fd_);
+            give_back();
             throw std::runtime_error("Could not configure port " + port + ": " + std::strerror(e));
         }
         t.c_iflag &= static_cast<tcflag_t>(~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON | IXOFF | IXANY));
@@ -108,7 +109,7 @@ public:
         cfsetospeed(&t, B115200);
         if (tcsetattr(fd_, TCSANOW, &t) != 0) {
             const int e = errno;
-            ::close(fd_);
+            give_back();
             throw std::runtime_error("Could not configure port " + port + ": " + std::strerror(e));
         }
     }
@@ -156,13 +157,17 @@ public:
     }
 
     void close() override {
-        if (fd_ >= 0) {
-            ::close(fd_);
-            fd_ = -1;
-        }
+        if (fd_ >= 0) give_back();
     }
 
 private:
+    static std::string taken(const std::string &port) { return "port " + port + " is in use by another program, or by a second copy of this one"; }
+    // The claim is on the device and can outlast this program's use of it, so it is taken back by name.
+    void give_back() {
+        ::ioctl(fd_, TIOCNXCL);
+        ::close(fd_);
+        fd_ = -1;
+    }
     std::string take(size_t count) {
         std::string out = buffer_.substr(0, count);
         buffer_.erase(0, count);
