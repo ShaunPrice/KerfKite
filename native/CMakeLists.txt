@@ -113,7 +113,7 @@ endif()
 option(KERFKITE_DESKTOP "Build the native desktop editor (needs Qt 6)" OFF)
 # Each part of the editor has its calculations in desktop/<part>/core (no Qt) and its panels in desktop/<part>/ui.
 file(GLOB KERFKITE_DESKTOP_CORE CONFIGURE_DEPENDS desktop/*/core/*.cpp)
-file(GLOB KERFKITE_DESKTOP_UI CONFIGURE_DEPENDS desktop/*/ui/*.cpp desktop/*/ui/*.hpp)
+file(GLOB KERFKITE_DESKTOP_UI CONFIGURE_DEPENDS desktop/*/ui/*.cpp desktop/*/ui/*.hpp desktop/*/ui/*.qrc)
 file(GLOB KERFKITE_DESKTOP_TESTS CONFIGURE_DEPENDS tests/desktop/*.cpp)
 add_library(kerfkite_document STATIC desktop/document.cpp desktop/functions.cpp desktop/machine_view.cpp ${KERFKITE_DESKTOP_CORE})
 target_link_libraries(kerfkite_document PUBLIC kerfkite_core)
@@ -126,6 +126,7 @@ target_link_libraries(kerfkite_document_selftest PRIVATE kerfkite_document)
 if(KERFKITE_DESKTOP)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets PrintSupport)
   set(CMAKE_AUTOMOC ON)
+  set(CMAKE_AUTORCC ON)
   add_library(kerfkite_window STATIC desktop/canvas.cpp desktop/canvas.hpp desktop/editor.hpp desktop/main_window.cpp desktop/main_window.hpp
     desktop/side_panel.cpp desktop/side_panel.hpp desktop/store.cpp desktop/view3d.cpp desktop/view3d.hpp desktop/workstation.cpp desktop/workstation.hpp
     ${KERFKITE_DESKTOP_UI})
@@ -136,6 +137,7 @@ if(KERFKITE_DESKTOP)
   add_executable(kerfkite_window_selftest tests/window_selftest.cpp ${KERFKITE_DESKTOP_TESTS})
   target_link_libraries(kerfkite_window_selftest PRIVATE kerfkite_window)
   set(CMAKE_AUTOMOC OFF)
+  set(CMAKE_AUTORCC OFF)
 endif()
 # STEP exchange through Open CASCADE (LGPL 2.1 with the OCCT exception): a program of its own, kerfkite-step, linked
 # to Open CASCADE's shared libraries so that they stay files that can be replaced. Built when Open CASCADE is found

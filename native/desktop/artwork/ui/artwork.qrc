@@ -1,0 +1,11 @@
+<RCC>
+  <qresource prefix="/artwork">
+    <file alias="templates.bin">../data/templates.bin</file>
+    <file alias="Lora.ttf">../fonts/Lora.ttf</file>
+    <file alias="Lora-OFL.txt">../fonts/Lora-OFL.txt</file>
+    <file alias="Montserrat.ttf">../fonts/Montserrat.ttf</file>
+    <file alias="Montserrat-OFL.txt">../fonts/Montserrat-OFL.txt</file>
+    <file alias="CormorantGaramond.ttf">../fonts/CormorantGaramond.ttf</file>
+    <file alias="CormorantGaramond-OFL.txt">../fonts/CormorantGaramond-OFL.txt</file>
+  </qresource>
+</RCC>
