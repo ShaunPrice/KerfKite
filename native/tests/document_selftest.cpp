@@ -133,7 +133,11 @@ void files() {
 
     // A job this editor would make differently is named, not made.
     d.load(R"({"format": "pi-cnc-studio/1", "objects": [], "extras": {"laserOrder": {"enabled": true}, "solidCAD": {"features": [{}]}}})");
-    CHECK(d.limits().size() == 2);
+    CHECK(d.limits().size() == 1);  // the solid model is the editor's own; the laser order is not yet
+    // What is linked to the solid is moved without rounding its points: that would count as an edit of it.
+    d.load(R"({"format": "pi-cnc-studio/1", "objects": [{"name": "a", "paths": [[[0, 0], [1.23456789, 0], [0, 1]]], "solidLink": {}}]})");
+    d.move(0, 5, 0);
+    CHECK(std::fabs(d.objects().at(0).at("paths").at(0).at(1).at(0).get<double>() - 6.23456789) < 1e-12);
 }
 
 }  // namespace

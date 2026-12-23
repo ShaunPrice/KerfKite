@@ -214,9 +214,13 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     connect(canvas_, &Canvas::moved, this, [this](double dx, double dy) {
         act([&] {
             document_.edit([&](Document::Parts &parts) {
-                for (const size_t index : canvas_->selection())
+                for (const size_t index : canvas_->selection()) {
+                    // What is linked to the solid keeps its exact shape: rounded points would count as an edit of it.
+                    const bool exact = parts.objects.at(index).contains("solidLink");
+                    const auto rounded = [exact](double v) { return Json(exact ? v : std::round(v * 1e4) / 1e4); };
                     for (Json &path : parts.objects.at(index).at("paths"))
-                        for (Json &p : path) p = Json::array({Json(std::round((p.at(0).get<double>() + dx) * 1e4) / 1e4), Json(std::round((p.at(1).get<double>() + dy) * 1e4) / 1e4)});
+                        for (Json &p : path) p = Json::array({rounded(p.at(0).get<double>() + dx), rounded(p.at(1).get<double>() + dy)});
+                }
             });
         });
     });

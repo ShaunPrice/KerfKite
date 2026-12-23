@@ -332,8 +332,6 @@ std::vector<std::string> Document::limits() const {
     std::vector<std::string> out;
     const Json *order = member(state_.extras, "laserOrder");
     if (order && is(member(*order, "enabled"), true)) out.push_back("its planned laser cut order");
-    const Json *solid = member(state_.extras, "solidCAD"), *features = solid ? member(*solid, "features") : nullptr;
-    if (features && features->is_array() && !features->empty()) out.push_back("its solid model");
     return out;
 }
 
@@ -452,6 +450,16 @@ void Document::place(size_t index, const Box &to) {
     if ((std::fabs(sx - 1) > 1e-9 || std::fabs(sy - 1) > 1e-9) && state_.objects.at(index).contains("gear"))
         refuse("Change a gear's module in the web editor to resize it.");
     Json next = state_.objects;
+    if (next.at(index).contains("solidLink") && std::fabs(sx - 1) <= 1e-9 && std::fabs(sy - 1) <= 1e-9) {
+        // Moved, what is linked to the solid keeps its exact shape: rounded points would count as an edit of it.
+        for (Json &path : next.at(index).at("paths"))
+            for (Json &p : path) p = Json::array({Json(p.at(0).get<double>() + to[0] - from[0]), Json(p.at(1).get<double>() + to[1] - from[1])});
+        check_objects(next);
+        if (next == state_.objects) return;
+        changing();
+        state_.objects = std::move(next);
+        return;
+    }
     for (Json &path : next.at(index).at("paths"))
         for (Json &p : path)
             p = point(to[0] + (p.at(0).get<double>() - from[0]) * sx, to[1] + (p.at(1).get<double>() - from[1]) * sy);
