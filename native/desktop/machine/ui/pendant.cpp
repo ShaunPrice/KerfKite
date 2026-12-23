@@ -75,7 +75,10 @@ Pendant::Pendant(Editor &editor) : editor_(editor) {
         editor_.command("/api/command", std::move(data));
     });
     auto *reset = push("pendantReset", "Reset / abort", &editor, [this] {
-        if (!editor_.ask_yes("Abort/reset the connected controller? Reconnection and re-establishing the work origin may be required.")) return;
+        // No question while the machine moves: it would only hold up the stop.
+        const Allowed can = allowed(editor_.status());
+        const bool moves = bool_of(editor_.status(), "active") || bool_of(editor_.status(), "commanding") || can.hold || can.resume;
+        if (!moves && !editor_.ask_yes("Abort/reset the connected controller? Reconnection and re-establishing the work origin may be required.")) return;
         disable("Reset requested");
         editor_.workstation().stop([this](const Json &answer) {
             if (answer.contains("error")) editor_.say(text(string_of(answer, "error")) + " Use the machine's own stop.", true);

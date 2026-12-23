@@ -465,8 +465,9 @@ void keyboard_pendant() {
     tick(b, "pendantEnabled");
     b.press("pendant_Y+");
     CHECK(b.until([&] { return b.state() == "Jog"; }));
+    const int asked = questions;
     b.press("pendantReset");
-    CHECK(b.until([&] { return b.state() == "Stopped"; }) && m.firmware.resets == 1);
+    CHECK(b.until([&] { return b.state() == "Stopped"; }) && m.firmware.resets == 1 && questions == asked);  // no question while it moves
     press(canvas, Qt::Key_Right);
     rest(b, 200);
     CHECK(refusal(b, "/api/command", Json{{"action", "jog"}, {"axis", "X"}, {"distance", 1}, {"feed", 300}}).find("Unlock or Home") != std::string::npos);

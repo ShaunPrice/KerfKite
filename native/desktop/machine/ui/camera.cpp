@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QSlider>
+#include <QCoreApplication>
 #include <QThreadPool>
 #include <QUrl>
 #include <algorithm>
@@ -222,10 +223,10 @@ void CameraRegistration::fetch(const QString &address) {
         fetch_->setEnabled(false);
         info_->setText("Waiting for the camera…");
         // Off the window's thread, and off the machine's.
-        QThreadPool::globalInstance()->start([panel = QPointer<CameraRegistration>(this), window = QPointer<Editor>(&editor_), program, asked = text(url.toString(QUrl::FullyEncoded))] {
+        QThreadPool::globalInstance()->start([panel = QPointer<CameraRegistration>(this), program, asked = text(url.toString(QUrl::FullyEncoded))] {
             const Json answer = fetched(program, asked);
-            if (!window) return;
-            QMetaObject::invokeMethod(window, [panel, answer] {
+            // To the application, which waits for this thread before it goes; the window may be closed meanwhile.
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [panel, answer] {
                 if (!panel) return;
                 panel->fetch_->setEnabled(true);
                 panel->guarded([&] {
