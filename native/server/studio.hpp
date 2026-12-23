@@ -114,6 +114,10 @@ double number(const Json *value, const std::string &name, double low, double hig
 void add_design_routes(RouteTable &routes);
 void add_cam_routes(RouteTable &routes, bool strict);
 void add_machine_routes(Studio &studio);
+// The stops counted when a request was asked for: X-KerfKite-Stops, from a window that keeps its commands in a
+// queue, or else now. still_wanted refuses, with the controller held, what was asked for before a stop.
+unsigned stops_before(Studio &studio, const http::Request &request);
+void still_wanted(Studio &studio, unsigned stops);
 // Solid features of kind step: tessellated through the add-on, after cad_exchange.step_manifold's checks.
 void use_step_mesher(const std::shared_ptr<StepExchange> &step);
 

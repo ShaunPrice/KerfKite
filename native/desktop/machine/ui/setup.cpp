@@ -222,8 +222,8 @@ void ControllerSettings::show_settings() {
 
 void ControllerSettings::write(const std::string &key, const QString &value, const std::function<void()> &done) {
     bool sound = false;
-    const double next = QLocale::c().toDouble(value.trimmed(), &sound);
-    if (!sound || !std::isfinite(next)) return editor_.say("Enter a number for the setting", true);
+    const double next = typed_number(value, &sound);
+    if (!sound) return editor_.say("Enter a number for the setting", true);
     const bool other = marlin();
     const std::string code = key.substr(0, key.find(' ')), axis = other ? key.substr(key.size() - 1) : std::string();
     const std::string line = other ? key + machine::words(next) : "$" + key + "=" + machine::words(next);

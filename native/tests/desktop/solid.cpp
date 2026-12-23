@@ -636,7 +636,7 @@ void loft() {
 }
 
 void surfaces() {
-    qputenv("KERFKITE_STEP", "none");  // the add-on may be built beside this test
+    qputenv("KERFKITE_STEP", "none");  // without the add-on, also where one was built beside this program
     Shop b;
     qunsetenv("KERFKITE_STEP");
     const auto held = [&] { return b.document().extra("cadExchange"); };

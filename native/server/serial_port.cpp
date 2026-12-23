@@ -18,6 +18,8 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
@@ -79,6 +81,13 @@ public:
     explicit PosixLink(const std::string &port) {
         fd_ = ::open(port.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
         if (fd_ < 0) throw std::runtime_error("[Errno " + std::to_string(errno) + "] could not open port " + port + ": " + std::strerror(errno));
+        // One program at a time. Two that send to one controller would each count the other's answers as its own, and a
+        // stop in one would not stop the other. The lock is for programs that ask, TIOCEXCL refuses the rest.
+        if (::flock(fd_, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK) {
+            ::close(fd_);
+            throw std::runtime_error("port " + port + " is in use by another program, or by a second copy of this one");
+        }
+        ::ioctl(fd_, TIOCEXCL);
         termios t{};
         if (tcgetattr(fd_, &t) != 0) {
             const int e = errno;

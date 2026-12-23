@@ -55,6 +55,19 @@ private:
 };
 
 // What both firmwares share: the clock, the wires, and a planner of moves that take time.
+// A number that the transport's thread changes and a test's thread looks at meanwhile.
+template <class T> class Seen {
+public:
+    Seen(T value = 0) : value_(value) {}
+    operator T() const { return value_; }
+    Seen &operator=(T value) { return value_ = value, *this; }
+    Seen &operator+=(T more) { return *this = *this + more; }
+    Seen &operator++() { return *this += 1; }
+
+private:
+    std::atomic<T> value_;
+};
+
 class Firmware {
 public:
     Firmware(Clock &clock, double latency, size_t blocks) : clock_(clock), in_(latency), out_(latency), blocks_(blocks) {}
@@ -80,6 +93,10 @@ public:
             clock_.now = clock_.now + kStep;
         }
     }
+    double where(int axis) {
+        std::lock_guard<std::mutex> hold(m_);
+        return at[axis];
+    }
     void pause(double seconds) {
         std::lock_guard<std::mutex> hold(m_);
         clock_.now = clock_.now + seconds;
@@ -88,14 +105,14 @@ public:
 
     // What happened, for the tests.
     std::vector<std::string> executed;  // the lines carried out, in order
-    int resets = 0;                     // soft resets, or M112
+    Seen<int> resets;                   // soft resets, or M112
     long overflow = 0;                  // characters that arrived with the receive buffer full
     long lost = 0;                      // characters that arrived while a setting was being written
     int starved = 0;                    // times the planner ran out of moves in the middle of a run of them
     double starved_for = 0;             // seconds the machine stood still for that
     size_t fullest = 0;                 // most characters the receive buffer held
-    double at[3] = {0, 0, 0};           // machine position
-    double moved = 0;                   // millimetres travelled
+    double at[3] = {0, 0, 0};           // machine position; where() while it moves
+    Seen<double> moved;                 // millimetres travelled
 
 protected:
     static constexpr double kStep = 0.0005;
@@ -595,8 +612,12 @@ private:
                 refuse(8);
                 return;
             }
-            if (line.compare(0, 4, "$32=") == 0) laser = std::atof(line.c_str() + 4);
-            else written[std::atoi(line.c_str() + 1)] = std::atof(line.c_str() + line.find('=') + 1);
+            const int number = std::atoi(line.c_str() + 1);
+            const double value = std::atof(line.c_str() + line.find('=') + 1);
+            // The position is kept in steps: with another size of step it reads otherwise, though nothing has moved.
+            if (number >= 100 && number <= 102) at[number - 100] *= (written.count(number) ? written.at(number) : number == 102 ? 400 : 80) / value;
+            if (number == 32) laser = value;
+            else written[number] = value;
             writing_until_ = until_ = time_ + setup_.write_seconds;
             wait_ = Wait::Dwell;
         } else {

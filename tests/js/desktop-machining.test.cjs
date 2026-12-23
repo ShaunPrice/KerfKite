@@ -2,7 +2,7 @@
 // and G-code against the web editor's own scripts, run over a page of stand-ins and worked by the same fields and buttons.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path'),vm=require('vm');
 const {spawnSync}=require('child_process');
-const {ask,near,same,skip}=require('./desktop-functions.cjs');
+const {ask,near,same,skip}=require('./desktop-functions.cjs'),{Page}=require('./web-page.cjs');
 const root=path.join(__dirname,'..','..'),web=path.join(root,'studio','static'),read=name=>fs.readFileSync(path.join(web,name),'utf8');
 const build=process.env.KERFKITE_BUILD||path.join(root,'build','native');
 const cam=['','.exe'].flatMap(end=>[path.join(build,'kerfkite-cam'+end),path.join(build,'Release','kerfkite-cam'+end)]).find(fs.existsSync);
@@ -96,53 +96,7 @@ test('the materials catalogue is the web editor’s, and the notebook takes the 
   same('materials-notebook.validate',[...wrong,[null],[{...row,thickness:undefined}]],validate);
 });
 
-// ---- the web editor's own scripts, over stand-ins ----
-class Element{
-  constructor(page,tag,attributes={}){this.page=page;this.localName=tag;this.attributes=attributes;this.children=[];this.style={};this.dataset={};this.listeners={};this.hidden='hidden' in attributes;this.disabled='disabled' in attributes;
-    this.value=attributes.value??'';this.type=attributes.type??'';this.checked='checked' in attributes;this.textContent='';this.firstChild={textContent:''};this.isConnected=true;this.classList={add(){},remove(){}};}
-  get valueAsNumber(){return this.value===''?NaN:Number(this.value);}
-  set innerHTML(html){this.page.parse(html);}
-  append(...n){this.children.push(...n);if(this.localName==='select'&&this.value==='')this.value=n[0]?.value??'';} prepend(...n){this.children.unshift(...n);} before(){} after(){} replaceChildren(...n){this.children=n;} setAttribute(k,v){this.attributes[k]=v;} getAttribute(k){return this.attributes[k];} removeAttribute(){}
-  addEventListener(type,run){(this.listeners[type]??=[]).push(run);} dispatchEvent(event){this['on'+event.type]?.(event);for(const run of this.listeners[event.type]??[])run(event);}
-  querySelector(){return new Element(this.page,'x');} querySelectorAll(){return [];} getScreenCTM(){return null;} getContext(){return new Proxy({},{get:()=>()=>{},set:()=>true});} closest(){return this;} click(){this.onclick?.();} showModal(){} close(){} focus(){}
-}
-class Page{
-  constructor(){
-    this.byId=new Map();this.parse(read('index.html'));
-    const $=id=>this.byId.get(id)??(this.byId.set(id,new Element(this,'x')),this.byId.get(id)),listeners={};
-    this.$=$;
-    this.context=vm.createContext({console,structuredClone,crypto,URL,setTimeout(){},clearTimeout(){},requestAnimationFrame(){},cancelAnimationFrame(){},localStorage:{getItem:()=>null,setItem(){}},
-      location:{protocol:'file:',href:'file:///index.html'},Event:class{constructor(type){this.type=type;}},Option:function(label,value){return {label,value};},confirm:()=>true,prompt:()=>null,fetch:async()=>{throw Error('no server');},
-      addEventListener(type,run){(listeners[type]??=[]).push(run);},dispatchEvent(event){for(const run of listeners[event.type]??[])run(event);},
-      ResizeObserver:class{observe(){}},document:{getElementById:$,createElement:tag=>new Element(this,tag),createElementNS:(_,tag)=>new Element(this,tag),createTextNode:text=>text,querySelector:()=>new Element(this,'x'),querySelectorAll:()=>[],body:new Element(this,'body')}});
-    this.get('globalThis.window=globalThis');
-    for(const name of ['protocols.js','router-entry.js','drill-cam.js','offline-cam.js','machine-status.js','app.js','advanced-editor.js','layers.js','pen.js','tool-changes.js','tool-library.js','holding-tabs.js','design-layers.js',
-      'laser-order.js','drill-editor.js','tab-placement.js'])vm.runInContext(read(name),this.context,{filename:name});
-  }
-  // The elements with a name, with their first values; a label's words are its first child's.
-  parse(html){
-    let select=null,label=null;
-    for(const [,close,tag,rest,words] of html.matchAll(/<(\/?)([a-z0-9]+)((?:\s+[a-zA-Z-]+(?:="[^"]*")?)*)\s*\/?>([^<]*)/g)){
-      if(close){if(tag==='select')select=null;continue;}
-      const attributes=Object.fromEntries([...rest.matchAll(/([a-zA-Z-]+)(?:="([^"]*)")?/g)].map(([,k,v])=>[k,v??'']));
-      if(tag==='option'&&select){if(!select.filled||'selected' in attributes)select.value=attributes.value??words;select.filled=true;continue;}
-      const element=new Element(this,tag,attributes);element.firstChild={textContent:words};element.textContent=words;
-      if(tag==='select')select=element;
-      if(attributes.id)this.byId.set(attributes.id,element);
-    }
-  }
-  get(code){return vm.runInContext(code,this.context);}
-  json(code){return JSON.parse(this.get(`JSON.stringify(${code})??'null'`));}
-  open(project,selected=0){
-    this.context.projectExtras=clone(project.extras??{});
-    for(const [k,v] of Object.entries(project.settings))if(this.byId.has(k))this.$(k).value=String(v);
-    this.context.__objects=clone(project.objects);this.get(`objects=__objects;selected=${selected};modeUI();invalidate();`);
-    this.context.dispatchEvent({type:'cnc-project-loaded'});
-    return this;
-  }
-  async press(id){this.$('message').className='';await this.$(id).onclick();if(this.$('message').className==='error')throw Error(this.$('message').textContent);}
-  set(values){for(const [k,v] of Object.entries(values))this.$(k).value=String(v);}
-}
+// ---- the web editor's own scripts, over stand-ins (web-page.cjs) ----
 let page,first;
 async function editor(){
   if(!page){page=new Page();await page.get('studioReady');first=page.json('editorSettings()');}
@@ -261,8 +215,6 @@ test('the same project and G-code after the panels’ own steps',{skip:skip||(ca
     if(refused!==null){refusals++;assert.ok(answer.error,`${i} ${step}: the web editor refuses (${refused})`);assert.equal(answer.error,refused.replace('–',' to ').replace('–',' to '),`${i} ${step}`);continue;}
     assert.ok(answer.value,`${i} ${step}: ${answer.error}`);
     const state=p.json("({settings:editorSettings(),objects})");
-    // layers.js reads this choice as a number and leaves an object of a pen job with none; the desktop editor keeps it.
-    for(const [k,o] of state.objects.entries())if(o.operationSettings&&'pen_lift' in o.operationSettings&&o.operationSettings.pen_lift===null)o.operationSettings.pen_lift=answer.value.objects[k].operationSettings.pen_lift;
     near(answer.value.objects,state.objects,1e-12,`${i} ${step} objects`);
     for(const [k,v] of Object.entries(state.settings))near(answer.value.settings[k],v,1e-12,`${i} ${step} ${k}`);
     done[step]=(done[step]??0)+1;

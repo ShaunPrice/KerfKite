@@ -35,6 +35,7 @@ using kerfkite::server::PortInfo;
 
 
 inline int checks = 0, failed = 0;
+inline int questions = 0;  // that the tests answered with yes
 inline QString pictures;
 inline std::function<QString()> message;  // the window's message line, for a failed check
 
@@ -124,5 +125,6 @@ void test_surfaces();
 void test_solid();
 void test_machine();
 void test_workbench();
+void test_safety();
 
 #endif

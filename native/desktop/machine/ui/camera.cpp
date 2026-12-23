@@ -1,6 +1,5 @@
 // Camera bed registration (studio/static/camera-register.js).
 #include <QBoxLayout>
-#include <QDoubleValidator>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -10,6 +9,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QSlider>
+#include <QCoreApplication>
 #include <QThreadPool>
 #include <QUrl>
 #include <algorithm>
@@ -137,9 +137,7 @@ CameraRegistration::CameraRegistration(Editor &editor, const Profiles &profiles)
         auto *box = new QLineEdit;
         box->setObjectName(name);
         box->setAccessibleName(label);
-        auto *validator = new QDoubleValidator(box);
-        validator->setLocale(QLocale::c());
-        box->setValidator(validator);
+        box->setValidator(new NumberValidator(-1e6, 1e6, 1000, box));
         grid->addWidget(new QLabel(label), row, at);
         grid->addWidget(box, row + 1, at);
         connect(box, &QLineEdit::textEdited, this, [this, work] { typed(work); });
@@ -225,10 +223,10 @@ void CameraRegistration::fetch(const QString &address) {
         fetch_->setEnabled(false);
         info_->setText("Waiting for the camera…");
         // Off the window's thread, and off the machine's.
-        QThreadPool::globalInstance()->start([panel = QPointer<CameraRegistration>(this), window = QPointer<Editor>(&editor_), program, asked = text(url.toString(QUrl::FullyEncoded))] {
+        QThreadPool::globalInstance()->start([panel = QPointer<CameraRegistration>(this), program, asked = text(url.toString(QUrl::FullyEncoded))] {
             const Json answer = fetched(program, asked);
-            if (!window) return;
-            QMetaObject::invokeMethod(window, [panel, answer] {
+            // To the application, which waits for this thread before it goes; the window may be closed meanwhile.
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [panel, answer] {
                 if (!panel) return;
                 panel->fetch_->setEnabled(true);
                 panel->guarded([&] {
@@ -311,7 +309,7 @@ void CameraRegistration::show_fields() {
 void CameraRegistration::typed(bool work) {
     const auto value = [](const QLineEdit *box) {
         bool sound = false;
-        const double number = QLocale::c().toDouble(box->text(), &sound);
+        const double number = typed_number(box->text(), &sound);
         return sound ? number : std::nan("");
     };
     Mark &mark = marks_[static_cast<size_t>(marker())];

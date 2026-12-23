@@ -4,6 +4,7 @@
 #include <chrono>
 #include <utility>
 
+#include "clock.hpp"
 #include "kerfkite/errors.hpp"
 #include "os_random.hpp"
 
@@ -11,10 +12,6 @@ namespace kerfkite {
 namespace server {
 
 namespace {
-
-double steady() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 bool flag(const Json &state, const char *name) {
     const auto found = state.find(name);
@@ -24,7 +21,7 @@ bool flag(const Json &state, const char *name) {
 }  // namespace
 
 PhoneJobs::PhoneJobs(Device &device, bool allow_physical, double confirmation_timeout, std::function<double()> clock)
-    : device_(device), allow_physical_(allow_physical), confirmation_timeout_(confirmation_timeout), clock_(clock ? clock : steady) {
+    : device_(device), allow_physical_(allow_physical), confirmation_timeout_(confirmation_timeout), clock_(clock ? clock : monotonic_seconds) {
     control_epoch_ = token_urlsafe(18);
 }
 

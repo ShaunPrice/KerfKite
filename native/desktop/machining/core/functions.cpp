@@ -122,6 +122,12 @@ void add_machining_functions(Functions &all) {
     all["laser-order.plan"] = order;
     all["machining.step"] = step;
     all["machining.request"] = request;
+    // The file the desktop editor writes for a project it has opened.
+    all["document.saved"] = [](const Json &arguments) {
+        Document document;
+        document.load(given(arguments, 0).dump());
+        return Json::parse(document.save());
+    };
     all["machining.panel"] = panel;
     all["machining.fields"] = [](const Json &) {
         Json out = Json::array();

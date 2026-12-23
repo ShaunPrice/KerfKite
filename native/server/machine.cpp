@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <regex>
@@ -18,6 +19,7 @@
 #include <iterator>
 #include <utility>
 
+#include "clock.hpp"
 #include "kerfkite/errors.hpp"
 #include "kerfkite/number_text.hpp"
 
@@ -27,10 +29,6 @@ namespace server {
 namespace {
 
 using json = Json;
-
-double steady() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 // f'{value:.{places}f}'.
 std::string fixed(double value, int places) {
@@ -234,6 +232,27 @@ int zeroed_axes(const std::string &line) {
     return axes;
 }
 
+// The axes on which a setting that has just been written changes how far or which way the machine goes for a distance
+// ($100 to $102 and $3 in the Grbl family, M92 in Marlin), as bits. The controller counts its position in steps, so work
+// zero is then somewhere else. `held` gives the value the controller reported before, or null.
+int remeasured_axes(const std::string &line, const std::function<const json *(const std::string &setting, char axis)> &held) {
+    const auto differs = [](const json *before, const std::string &value) {
+        double was = 0, now = 0;
+        return !python_float(before, was) || !python_float(value, now) || was != now;
+    };
+    const size_t equals = line.find('=');
+    if (!line.empty() && line[0] == '$' && equals != std::string::npos) {
+        const std::string setting = line.substr(1, equals - 1), value = line.substr(equals + 1);
+        const int axes = setting == "3" ? 7 : setting == "100" ? 1 : setting == "101" ? 2 : setting == "102" ? 4 : 0;
+        return axes && differs(held(setting, 0), value) ? axes : 0;
+    }
+    int axes = 0;
+    if (starts(line, "M92 "))
+        for (const std::string &word : split_space(line))
+            if (word[0] >= 'X' && word[0] <= 'Z' && differs(held("M92", word[0]), word.substr(1))) axes |= 1 << (word[0] - 'X');
+    return axes;
+}
+
 // Whether a line may be sent while earlier ones are still unanswered. Only motion, units, planes, dwells and the
 // outputs may: a line that writes the controller's memory ($n=, G10) makes it deaf to its serial port for some
 // milliseconds, and what follows a probe or a $ command depends on how it went. Those are sent alone.
@@ -271,7 +290,7 @@ double dwell_of(const std::string &line) {
 class Grbl : public Machine {
 public:
     Grbl(const MachineOptions &options, std::vector<std::string> queries) : options_(options), queries_(std::move(queries)) {
-        if (!options_.clock) options_.clock = steady;
+        if (!options_.clock) options_.clock = monotonic_seconds;
     }
     ~Grbl() override { disconnect(); }
 
@@ -298,7 +317,7 @@ public:
         out["notices"] = notices_;
         // Whether Home and Unlock may be sent: the link is alive and the settings are read, whatever stopped it.
         out["recoverable"] = !simulated_ && recoverable();
-        out["position_lost"] = !simulated_ && lost_ != 0;
+        out["position_lost"] = !simulated_ && (lost_ | remeasured_) != 0;
         out["position"] = position_.is_null() ? json() : position_;
         out["work_position"] = work_position();
         out["settings"] = settings_;
@@ -897,6 +916,8 @@ private:
         in_flight_ -= std::min(in_flight_, answered.size() + 1);
         sent_at_ = now;
         lost_ &= answered == "$H" ? 0 : ~zeroed_axes(answered);
+        remeasured_ &= ~zeroed_axes(answered);
+        remeasured_ |= remeasured_axes(answered, [this](const std::string &setting, char) { return settings_.contains(setting) ? &settings_.at(setting) : nullptr; });
         if (active_ && (answered == "$H" || answered == "$X") && recovering()) {
             // The operator has seen to what stopped the machine.
             stopped_by_.reset();
@@ -1139,7 +1160,8 @@ private:
     size_t in_flight_ = 0, window_ = kWindow;
     std::string partial_, reported_, single_;  // single_: the command that is running on its own ($H, a jog)
     bool strict_ = false, idle_seen_ = false;
-    int lost_ = 0;  // axes whose work zero is not known, as bits
+    int lost_ = 0;        // axes whose work zero is not known, as bits
+    int remeasured_ = 0;  // axes whose steps were changed since: homing does not bring their work zero back
     json work_offset_;
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;
@@ -1173,7 +1195,7 @@ public:
     static constexpr double kQueryTimeout = 3;
 
     Marlin(const MachineOptions &options, double boot_delay) : options_(options), boot_delay_(boot_delay) {
-        if (!options_.clock) options_.clock = steady;
+        if (!options_.clock) options_.clock = monotonic_seconds;
     }
     ~Marlin() override { disconnect(); }
 
@@ -1195,7 +1217,7 @@ public:
         out["simulated"] = simulated_;
         out["state"] = state_;
         out["error"] = opt(error_);
-        out["position_lost"] = !simulated_ && lost_ != 0;
+        out["position_lost"] = !simulated_ && (lost_ | remeasured_) != 0;
         out["position"] = json();
         out["settings"] = json::object();
         out["readback"] = readback_;
@@ -1628,6 +1650,11 @@ private:
         }
         const std::string kind = pending_->kind;
         lost_ &= pending_->line == "G28" ? 0 : ~zeroed_axes(pending_->line);
+        remeasured_ &= ~zeroed_axes(pending_->line);
+        remeasured_ |= remeasured_axes(pending_->line, [this](const std::string &setting, char axis) -> const json * {
+            const std::string letter(1, axis);
+            return report_.contains(setting) && report_.at(setting).contains(letter) ? &report_.at(setting).at(letter) : nullptr;
+        });
         pending_.reset();
         if (kind == "init" || kind == "query") {
             if (!queries_.empty()) {
@@ -1723,7 +1750,8 @@ private:
     double boot_delay_;
     std::recursive_mutex m_;
     std::atomic<int> waiting_{0};
-    int lost_ = 0;  // axes whose work zero is not known, as bits
+    int lost_ = 0;        // axes whose work zero is not known, as bits
+    int remeasured_ = 0;  // axes whose steps were changed since: homing does not bring their work zero back
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::unique_ptr<Link> link_;

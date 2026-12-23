@@ -149,7 +149,7 @@ void controller() {
 
     // Stop acts when it is pressed, the machine stands still, and the panel says what comes next.
     start();
-    CHECK(b.until([&] { return firmware.moved > 450 && firmware.at[0] > 20; }));  // under way
+    CHECK(b.until([&] { return firmware.moved > 450 && firmware.where(0) > 20; }));  // under way
     emit b.button("stop")->pressed();
     CHECK(b.until([&] { return b.state() == "Stopped"; }));
     CHECK(firmware.resets == 1 && !firmware.spindle);
@@ -182,7 +182,7 @@ int main(int argc, char **argv) {
     QTimer yes;
     QObject::connect(&yes, &QTimer::timeout, [] {
         if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
-            if (QAbstractButton *button = box->button(QMessageBox::Yes)) button->click();
+            if (QAbstractButton *button = box->button(QMessageBox::Yes)) ++questions, button->click();
     });
     yes.start(5);
     // With a second argument, only the part of that name.
@@ -190,7 +190,7 @@ int main(int argc, char **argv) {
     const std::pair<const char *, void (*)()> parts[] = {{"window", drawing},          {"window", simulator},         {"window", controller},
                                                          {"drawing", test_drawing},   {"artwork", test_artwork},   {"files", test_files},
                                                          {"machining", test_machining}, {"surfaces", test_surfaces}, {"solid", test_solid},
-                                                         {"machine", test_machine}, {"workbench", test_workbench}};
+                                                         {"machine", test_machine}, {"workbench", test_workbench}, {"safety", test_safety}};
     for (const auto &part : parts)
         if (only.isEmpty() || only == part.first) part.second();
     std::printf("%d checks, %d failed\n", checks, failed);

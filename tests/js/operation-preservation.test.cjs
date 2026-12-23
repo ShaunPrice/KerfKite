@@ -7,7 +7,7 @@ const path=require('node:path');
 function setup(){
  const elements=new Map(),calls=[];
  const $=id=>{if(!elements.has(id))elements.set(id,{value:'',disabled:false,replaceChildren(){},append(){}});return elements.get(id);};
- const values={mode:'router',protocol:'grbl',operation:'outside',dwell_units:'milliseconds',width:'100',height:'100',feed:'600',power:'1000',depth:'10',stock_thickness:'10',tool_diameter:'2'};
+ const values={pen_lift:'servo',mode:'router',protocol:'grbl',operation:'outside',dwell_units:'milliseconds',width:'100',height:'100',feed:'600',power:'1000',depth:'10',stock_thickness:'10',tool_diameter:'2'};
  for(const[k,v]of Object.entries(values))$(k).value=v;
  for(const[k,v]of Object.entries({manualToolNumber:'1',manualToolName:'Cutter',manualToolShape:'flat'}))$(k).value=v;
  const obj={name:'Tabbed cutout',paths:[[[10,10],[30,10],[30,30],[10,30],[10,10]]],operationSettings:{tabs:{width:4,height:2,count:4},stock_thickness:10,tool_id:1,tool_name:'Original cutter',tool_shape:'flat',tool_diameter:2}};
@@ -15,12 +15,14 @@ function setup(){
   project:()=>({...Object.fromEntries(Object.keys(values).map(k=>[k,['mode','protocol','operation','dwell_units'].includes(k)?$(k).value:Number($(k).value)])),paths:obj.paths}),
   machiningProject:()=>context.project(),
   task:fn=>fn,invalidate(){},draw(){},message(){},download(){},prompt(){return null;},
-  window:{studioReady:{then(){}}},localStorage:{getItem(){return null;},setItem(){}},
-  document:{createElement(){return {innerHTML:'',append(){}};},querySelector(){return {append(){}};}},
+  window:{studioReady:{then(){}},addEventListener(){}},localStorage:{getItem(){return null;},setItem(){}},
+  document:{createElement(){return {innerHTML:'',append(){}};},querySelector(){return {append(){}};}},addEventListener(){},
   Option:function(label,value){this.label=label;this.value=value;},
   api:async(route,payload)=>{calls.push({route,payload});return {manual_only:true,stages:[],tool_changes:0};}
  });
- for(const file of ['layers.js','tool-changes.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../../studio/static',file),'utf8'),context,{filename:file});
+ // The editor's own way to read its fields.
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../../studio/static/app.js'),'utf8').match(/^function editorSettings.*$/m)[0],context);
+ for(const file of ['layers.js','tool-changes.js','holding-tabs.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../../studio/static',file),'utf8'),context,{filename:file});
  return {$,obj,context,calls,project:()=>JSON.parse(vm.runInContext('JSON.stringify(project())',context))};
 }
 
@@ -58,3 +60,13 @@ test('explicitly disabled tabs do not block clearing operation settings',()=>{
 });
 
 test('dwell units survive operation and tool assignment',()=>{const f=setup();f.$('assignOperation').onclick();assert.equal(f.obj.operationSettings.dwell_units,'milliseconds');f.$('assignManualTool').onclick();assert.equal(f.obj.operationSettings.dwell_units,'milliseconds');});
+
+test('an assignment keeps how the pen is lifted',()=>{
+ // Read as a number it was none, and the job was refused.
+ for(const button of ['assignOperation','assignManualTool','assignHoldingTabs']){
+  const f=setup();
+  for(const[k,v]of Object.entries({tabStockThickness:'10',tabWidth:'5',tabHeight:'2',tabPlacement:'count',tabCount:'4'}))f.$(k).value=v;
+  f.$(button).onclick();
+  assert.equal(f.obj.operationSettings.pen_lift,'servo',button);
+ }
+});

@@ -6,3 +6,14 @@ test('standard gamepad requires deadman, deadzone and explicit axis mapping',()=
 test('only one request is outstanding; disabling while status is pending sends no motion',async()=>{let resolve,enabled=true,sends=0;const q=createJogger({status:()=>new Promise(r=>resolve=r),enabled:()=>enabled,send:async()=>sends++});const first=q.jog(command(['X',1],1,300));assert.equal(await q.jog(command(['Y',1],1,300)),false);enabled=false;resolve({connected:true,state:'Idle'});assert.equal(await first,false);assert.equal(sends,0);assert.equal(q.pending,false);});
 test('deadman release during awaited status prevents dispatch and busy state rejects jog',async()=>{let resolve,held=true,sends=0;const q=createJogger({status:()=>new Promise(r=>resolve=r),enabled:()=>true,send:async()=>sends++});const request=q.jog(command(['X',1],1,300),()=>held);held=false;resolve({connected:true,state:'Idle'});assert.equal(await request,false);assert.equal(sends,0);const busy=createJogger({status:async()=>({connected:true,state:'Run',active:true}),enabled:()=>true,send:async()=>sends++});assert.equal(await busy.jog(command(['X',1],1,300)),false);assert.equal(sends,0);});
 test('idle authorized jog dispatches exactly one bounded command',async()=>{const sent=[];const q=createJogger({status:async()=>({connected:true,state:'Idle',active:false}),enabled:()=>true,send:async payload=>sent.push(payload)});assert.equal(await q.jog(command(['Z',-1],.01,50)),true);assert.equal(sent.length,1);assert.equal(sent[0].distance,-.01);});
+test('Reset asks nothing while the machine moves: the question would shut STOP out',async()=>{
+  const fs=require('fs'),path=require('path'),{Page}=require('./web-page.cjs'),page=new Page(),sent=[];let asked=0;
+  await page.get('studioReady');page.context.document.addEventListener=()=>{};
+  Object.assign(page.context,{confirm:()=>{asked++;return false;},__api:async(name,data)=>{sent.push(data.action);}});page.get('api=__api');
+  page.get(fs.readFileSync(path.join(__dirname,'..','..','studio','static','pendant.js'),'utf8').replace("typeof module!=='undefined'&&module.exports",'false'));
+  const idle={connected:true,ready:true,state:'Idle',active:false};
+  for(const [status,questions,stops] of [[idle,1,0],[{...idle,state:'Run',active:true},1,1],[{...idle,state:'Jog'},1,2],[{...idle,state:'Hold',active:true},1,3]]){
+    page.context.__status=status;page.get('latest=__status');await page.$('pendantReset').onclick();
+    assert.deepEqual([asked,sent.length],[questions,stops],status.state);
+  }
+});

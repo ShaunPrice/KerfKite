@@ -64,6 +64,7 @@ void Device::start(const std::vector<std::string> &lines) {
 
 void Device::command(const std::string &action, const Json &fields) {
     Hold hold(lock);
+    if (action == "reset") ++stops_;
     driver_->command(action, fields);
 }
 

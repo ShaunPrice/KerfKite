@@ -157,7 +157,7 @@ void Control::show_status() {
     hint_->setText(about);
     hint_->setVisible(!about.isEmpty());
     connect_->setText(connected ? "Disconnect" : "Connect");
-    connect_->setEnabled(connected || live);
+    connect_->setEnabled((connected || live) && !bool_of(status, "commanding"));
     port_->setEnabled(!connected);
     find_->setEnabled(!connected);
     buttons_["home"]->setEnabled(can.home);
