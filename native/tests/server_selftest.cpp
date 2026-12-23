@@ -597,6 +597,19 @@ void phone_jobs() {
         CHECK_TEXT(error_of(legacy), "Update");
     }
     {
+        // A surface probed at the workstation belongs to its work zero: what moves that from the phone forgets it.
+        for (const char *action : {"zero", "home", "stop"}) {
+            Studio studio(options());
+            Phone phone(studio);
+            studio.level_surface = Json::parse(R"({"offsets": [0, 0.1]})");
+            Json body = Json::parse(R"({"request_id": "6f1f4b5e-3c3a-4b1e-9a77-2f1f1d6c0a12"})");
+            body["action"] = action;
+            body["control_epoch"] = phone.epoch();
+            CHECK(phone.post(std::string(action) == "stop" ? "/api/action" : "/api/pendant", body).status == 200);
+            CHECK(studio.level_surface.is_null());
+        }
+    }
+    {
         // Ending the pairing cancels a Start that waits.
         Studio studio(options());
         Phone phone(studio);

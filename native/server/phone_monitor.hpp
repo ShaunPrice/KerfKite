@@ -11,6 +11,7 @@
 #define KERFKITE_SERVER_PHONE_MONITOR_HPP
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -33,6 +34,8 @@ public:
                  std::string host = "0.0.0.0", std::string relay = std::string(), std::string certificate = std::string(),
                  std::string key = std::string());
     ~PhoneMonitor();
+    // Told, with the device's lock held, when a phone does what may move work zero; set before enable().
+    std::function<void()> zero_may_move;
 
     Json info();
     Json enable();
