@@ -31,6 +31,10 @@ namespace server {
 
 namespace {
 
+// Milliseconds a read waits for more: the transports take turns with their callers between reads, so this is
+// also how long Stop may wait for its turn. They put a line that arrives in pieces together themselves.
+constexpr int kReadWait = 10;
+
 #ifndef _WIN32
 
 std::string real(const std::string &path) {
@@ -127,7 +131,7 @@ public:
             if (limit && buffer_.size() >= limit) return take(limit);
             if (fd_ < 0) throw std::runtime_error("Attempting to use a port that is not open");
             pollfd p{fd_, POLLIN, 0};
-            const int ready = ::poll(&p, 1, 50);
+            const int ready = ::poll(&p, 1, kReadWait);
             if (ready < 0 && errno == EINTR) continue;
             if (ready < 0) throw std::runtime_error(std::string("read failed: ") + std::strerror(errno));
             if (ready == 0) return take(buffer_.size());  // a pause: what arrived so far
@@ -186,7 +190,7 @@ public:
         COMMTIMEOUTS timeouts{};
         timeouts.ReadIntervalTimeout = MAXDWORD;
         timeouts.ReadTotalTimeoutMultiplier = MAXDWORD;
-        timeouts.ReadTotalTimeoutConstant = 50;
+        timeouts.ReadTotalTimeoutConstant = kReadWait;
         timeouts.WriteTotalTimeoutConstant = 1000;
         if (!SetCommState(handle_, &dcb) || !SetCommTimeouts(handle_, &timeouts)) {
             const DWORD e = GetLastError();

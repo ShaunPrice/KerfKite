@@ -134,6 +134,7 @@ public:
         options_.clock = [this] { return now_.load(); };
         options_.wait = [this] { return step(); };
         options_.timeout = timeout;
+        options_.streaming = false;  // these scripts answer one line at a time; controller_selftest.cpp fills the buffer
         machine = marlin ? marlin_machine(options_, 0) : grbl_machine(options_, {});
     }
     ~Rig() { machine.reset(); }
@@ -265,20 +266,28 @@ void feed_hold() {
         finished(rig);
     }
     {
-        // Resuming keeps only what was left of the completion interval.
+        // Completion is overdue two minutes after the controller last moved, and a hold does not count.
         Rig rig("grbl");
-        run_serial(rig, join({{{1, "ok"}}, repeat(110, {1, "<Run>"}), {{1, "<Hold:0>", command(rig, "hold")}}, repeat(125, {1, "<Hold:0>"}),
-                              {{0.1, "<Run>", command(rig, "resume")}}, repeat(10, {1, "<Run>"})}));
-        CHECK_TEXT(text(rig.status().at("error")), "Completion timeout");
-        CHECK(rig.count("\x18") > 0);
+        run_serial(rig, join({{{1, "ok"}}, repeat(150, {1, "<Run>"}), {{1, "<Hold:0>", command(rig, "hold")}}, repeat(125, {1, "<Hold:0>"}),
+                              {{0.1, "<Run>", command(rig, "resume")}}, repeat(118, {1, "<Sleep>"})}));
+        CHECK(rig.status().at("error").is_null());
+        CHECK(rig.count("\x18") == 0);
+        Rig late("grbl");
+        run_serial(late, join({{{1, "ok"}}, repeat(3, {1, "<Run>"}), repeat(122, {1, "<Sleep>"})}));
+        CHECK_TEXT(text(late.status().at("error")), "Completion timeout");
+        CHECK(late.count("\x18") > 0);
     }
     {
-        // Resuming keeps only what was left of the acknowledgement interval.
+        // An acknowledgement may wait for the motion before it, however long that takes: M5 is answered when the
+        // cut has ended. It is overdue when the controller stands still and has not answered.
         Rig rig("grbl");
-        run_serial(rig, join({repeat(10, {1, "<Run>"}), {{1, "<Hold:0>", command(rig, "hold")}}, repeat(18, {1, "<Hold:0>"}),
-                              {{0.1, "<Run>", command(rig, "resume")}}, repeat(5, {1, "<Run>"})}));
-        CHECK_TEXT(text(rig.status().at("error")), "Acknowledgement timeout");
-        CHECK(rig.count("\x18") > 0);
+        run_serial(rig, join({repeat(300, {1, "<Run>"}), {{1, "ok"}, {1, "<Idle>"}}}));
+        finished(rig);
+        Rig late("grbl");
+        run_serial(late, join({repeat(10, {1, "<Run>"}), {{1, "<Hold:0>", command(late, "hold")}}, repeat(18, {1, "<Hold:0>"}),
+                               {{0.1, "<Run>", command(late, "resume")}}, repeat(17, {1, "<Idle>"})}));
+        CHECK_TEXT(text(late.status().at("error")), "Acknowledgement timeout");
+        CHECK(late.count("\x18") > 0);
     }
     {
         // A late hold cannot mask a pending acknowledgement's timeout.
@@ -382,7 +391,7 @@ void feed_hold() {
         // An alarm during a confirmed hold aborts.
         Rig rig("grbl");
         run_serial(rig, {{1, "<Hold:0>", command(rig, "hold")}, {1, "ALARM:1"}});
-        CHECK(text(rig.status().at("error")) == "ALARM:1");
+        CHECK_TEXT(text(rig.status().at("error")), "ALARM:1 (a limit switch was hit");
         CHECK(text(rig.status().at("state")) == "Fault");
         CHECK(rig.count("\x18") > 0);
     }
@@ -441,10 +450,12 @@ void controller() {
                  {0, "ok", look},
                  {0, "<Run|MPos:1,2,3>", look},
                  {0, "<Idle|MPos:1,2,3>", look},
+                 {0, "<Idle|MPos:1,2,3>", look},  // one Idle this soon could be from before the move starts
                  {0, ""}});
         // Each look sees the state after the reply of the step before it.
-        CHECK(states.size() == 5);
-        if (states.size() == 5) {
+        CHECK(states.size() == 6);
+        if (states.size() == 6) {
+            CHECK(states[5].at("active") == Json(true));  // the first Idle
             CHECK(states[2].at("active") == Json(true));  // Idle before the acknowledgement
             CHECK(states[3].at("active") == Json(true));  // the acknowledgement
             CHECK(states[3].at("progress").get<double>() < 100);
@@ -1035,7 +1046,7 @@ void simulated_probing() {
         auto c = simulator([](double, double) { return -3.0; });
         c->start({"G0 Z2.000", "G38.2 Z-1.000 F25.0", "G0 Z2.000"});
         const Json status = finished(*c);
-        CHECK(text(status.at("state")) == "Fault" && text(status.at("error")) == "ALARM:5" && status.at("probe_count") == Json(0));
+        CHECK(text(status.at("state")) == "Fault" && text(status.at("error")) == "ALARM:5 (the probe did not touch anything)" && status.at("probe_count") == Json(0));
         c->command("reset", Json::object());
         CHECK(text(c->status().at("state")) == "Idle");
     }
@@ -1235,7 +1246,7 @@ void levelled_runs() {
         body["confirmed"] = true;
         body["project"] = l.project;
         l.post("/api/level/probe", body);
-        CHECK(text(l.idle().at("error")) == "ALARM:5");
+        CHECK_TEXT(text(l.idle().at("error")), "ALARM:5");
         CHECK_TEXT(text(l.post("/api/level/collect").at("error")), "Probing did not finish: ALARM:5");
         l.post("/api/command", Json::parse(R"({"action": "reset"})"));
         CHECK(l.get("/api/level").at("plan").is_null());  // a reset forgets the plan

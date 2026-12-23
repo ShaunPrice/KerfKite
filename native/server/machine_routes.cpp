@@ -151,6 +151,9 @@ json validate_machine(Studio &studio, const json &project, const Prepared &job) 
     if (!(project_protocol == (status_protocol ? *status_protocol : json("grbl")))) throw ValueError("Job protocol differs from connected controller");
     const bool rotary = truthy(&job.rotary);
     if (rotary) validate_rotary_machine(job.rotary, status);
+    if (flag(status, "position_lost"))
+        throw ValueError("The controller does not know its work zero: it has restarted, or was stopped while moving. Set work zero again, or home a "
+                         "machine that keeps its zero, before running");
     const json *settings_field = member(status, "settings");
     const json settings = settings_field && settings_field->is_object() ? *settings_field : json::object();
     const std::string mode = text_of(member(project, "mode"), "");
