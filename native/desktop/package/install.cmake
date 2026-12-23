@@ -40,6 +40,8 @@ elseif(APPLE)
   endif()
 else()
   set_target_properties(kerfkite-desktop PROPERTIES INSTALL_RPATH "$ORIGIN/qt/lib")
+  # Also for what those libraries need in turn (DT_RPATH, not DT_RUNPATH), as they are not changed.
+  target_link_options(kerfkite-desktop PRIVATE "LINKER:--disable-new-dtags")
   install(TARGETS kerfkite-desktop RUNTIME DESTINATION desktop)
 endif()
 configure_file(${KERFKITE_PACKAGE}/notices/NOTICE.txt.in ${CMAKE_CURRENT_BINARY_DIR}/generated/NOTICE.txt @ONLY)

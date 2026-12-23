@@ -217,7 +217,7 @@ def linux_editor(pkg):
 # What a Linux desktop has: the C and C++ libraries, the graphics drivers, X11, and what GTK 3 brings, which Studio's
 # window needs too. The rest of what Qt uses goes with a portable archive.
 SYSTEM_LIBRARIES = re.compile(
-    r"^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|stdc\+\+|gcc_s|GL|GLX|EGL|GLdispatch|OpenGL|gbm|drm|X11|X11-xcb|xcb"
+    r"^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|stdc\+\+|gcc_s|GL|GLX|EGL|GLdispatch|gbm|drm|X11|X11-xcb|xcb"
     r"|wayland-client|glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|gthread-2\.0|fontconfig|freetype|harfbuzz|graphite2"
     r"|expat|z|cups|dbus-1|xkbcommon|systemd)\.so.*)$"
 )
