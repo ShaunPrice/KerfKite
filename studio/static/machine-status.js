@@ -27,6 +27,10 @@
    if(status.position_lost&&!status.active)return {text:"Work zero is not set: the controller has restarted, was stopped while moving, or had an axis's steps or direction changed. Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting.",level:'warning'};
    return {text:'',level:''};
  }
+ /* The operator's word for a job is for the machine as it was: not for one connected since, or that lost its work zero. */
+ function withdrawn(before,now){
+   return !!before?.connected&&!now?.connected||!!now?.position_lost&&!before?.position_lost;
+ }
  function allowed(status){
    const connected=!!status?.connected,active=!!status?.active,idle=connected&&!active&&status.state==='Idle'&&!status.error;
    const recover=connected&&!active&&!!status.recoverable;
@@ -40,7 +44,7 @@
      reset:connected,
    };
  }
- const api={position,notice,allowed};
+ const api={position,notice,allowed,withdrawn};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  else root.KerfKiteMachineStatus=api;
 })(typeof window!=='undefined'?window:globalThis);
