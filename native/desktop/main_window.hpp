@@ -70,7 +70,7 @@ private:
     void show_preview(const Json &result, const Json &request, bool runnable);
     void poll();
     void show_status(const Json &status);
-    void send(const char *path, Json data, const std::function<void(const Json &)> &sent);
+    void send(const char *path, Json data, const std::function<void(const Json &)> &sent, const std::function<void(const Json &)> &refused = nullptr);
     void run();
 
     Workstation &workstation_;

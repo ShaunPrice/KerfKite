@@ -127,6 +127,7 @@ Studio::Studio(Options options, MachineOptions machine)
     monitor_ = std::make_unique<PhoneMonitor>(device_, jobs_, options_.static_dir, options_.monitor_port, options_.monitor_plaintext,
                                               options_.enable_hardware, options_.monitor_host, options_.pendant_tls, options_.monitor_cert,
                                               options_.monitor_key);
+    monitor_->zero_may_move = [this] { forget_level(); };
     step_ = std::make_shared<StepExchange>(options_.step_program);
     use_step_mesher(step_);
     add("GET", "/api/session", [this](const http::Request &) {

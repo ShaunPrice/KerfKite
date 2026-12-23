@@ -153,16 +153,23 @@ protected:
     long writes_ = 0;
 };
 
+// The number that starts at i, which moves past it; as firmware reads one: "0X72" of "G0X72" is a 0, not a hexadecimal.
+inline std::optional<double> number_at(const std::string &line, size_t &i) {
+    const size_t end = std::min(line.find_first_not_of("+-.0123456789", i), line.size());
+    const std::string text = line.substr(i, end - i);
+    char *stop = nullptr;
+    const double value = std::strtod(text.c_str(), &stop);
+    if (stop == text.c_str()) return std::nullopt;
+    i = end;
+    return value;
+}
+
 inline std::map<char, double> words(const std::string &line) {
     std::map<char, double> out;
     for (size_t i = 0; i < line.size();) {
         const char letter = line[i++];
         if (letter < 'A' || letter > 'Z') continue;
-        char *end = nullptr;
-        const double value = std::strtod(line.c_str() + i, &end);
-        if (end == line.c_str() + i) continue;
-        i = static_cast<size_t>(end - line.c_str());
-        out[letter] = value;
+        if (const std::optional<double> value = number_at(line, i)) out[letter] = *value;
     }
     return out;
 }
@@ -170,8 +177,8 @@ inline std::map<char, double> words(const std::string &line) {
 // Every G and M number of a line (a map keeps one value to a letter).
 inline std::vector<double> codes(const std::string &line, char letter) {
     std::vector<double> out;
-    for (size_t i = 0; i + 1 < line.size(); ++i)
-        if (line[i] == letter) out.push_back(std::strtod(line.c_str() + i + 1, nullptr));
+    for (size_t i = 0; i < line.size();)
+        if (line[i++] == letter) out.push_back(number_at(line, i).value_or(0));
     return out;
 }
 
@@ -528,7 +535,9 @@ private:
             const std::vector<std::pair<int, double>> rows = {{20, setup_.soft_limits ? 1.0 : 0.0}, {21, 0.0}, {22, setup_.homing ? 1.0 : 0.0},
                 {30, 1000.0}, {32, laser}, {100, 80.0}, {101, 80.0}, {102, 400.0}, {110, 5000.0}, {111, 5000.0}, {112, 800.0},
                 {130, setup_.travel[0]}, {131, setup_.travel[1]}, {132, setup_.travel[2]}};
-            for (const auto &row : rows) {
+            std::map<int, double> all(rows.begin(), rows.end());
+            for (const auto &row : written) all[row.first] = row.second;
+            for (const auto &row : all) {
                 char text[60];
                 std::snprintf(text, sizeof text, "$%d=%.3f", row.first, row.second);
                 reply(text);
@@ -587,6 +596,7 @@ private:
                 return;
             }
             if (line.compare(0, 4, "$32=") == 0) laser = std::atof(line.c_str() + 4);
+            else written[std::atoi(line.c_str() + 1)] = std::atof(line.c_str() + line.find('=') + 1);
             writing_until_ = until_ = time_ + setup_.write_seconds;
             wait_ = Wait::Dwell;
         } else {
@@ -624,6 +634,7 @@ private:
 public:
     std::optional<double> surface;  // machine Z at which a probe touches
     double laser = 0;               // $32
+    std::map<int, double> written;  // the other settings written to it
 
 private:
     GrblSetup setup_;

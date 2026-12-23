@@ -67,12 +67,16 @@ public:
     virtual bool preview_current() const = 0;     // a preview is there and the drawing has not changed since
     virtual const Json &preview() const = 0;      // null when there is none
     virtual const Json &previewed_request() const = 0;
+    // What Run sends to /api/run for the last preview (project and the parts' run options), without "confirmed";
+    // throws when there is nothing to run.
+    virtual Json run_request() const = 0;
 
     // ---- the machine
     virtual const Json &status() const = 0;  // the last /api/status
     // POST through Workstation::command, with the machine buttons waiting for the answer. `done` hears a success;
-    // a refusal goes to the message line.
-    virtual void command(const char *path, Json data, const std::function<void(const Json &)> &done = nullptr) = 0;
+    // a refusal goes to the message line, and `refused` hears it too.
+    virtual void command(const char *path, Json data, const std::function<void(const Json &)> &done = nullptr,
+                         const std::function<void(const Json &)> &refused = nullptr) = 0;
 
     // ---- the window
     // A titled part of a tab, folded or open. The section takes the content.

@@ -217,6 +217,7 @@ void add_setup_routes(Studio &studio) {
         const bool marlin = how == "G92";
         const std::string line = marlin ? marlin_setting_line(data) : setting_line(data);
         s->jobs().disarm();
+        s->forget_level();  // steps per millimetre measure every distance
         // Write it, then read every setting back. Marlin keeps a setting only until its power is cycled unless
         // it is stored (M500), which is asked for on its own.
         if (marlin) s->device().start_checked(line == "M500" ? std::vector<std::string>{line} : std::vector<std::string>{line, "M503"});

@@ -48,7 +48,12 @@ inline void check(bool holds, const char *what, int line) {
 }
 
 struct Bench {
-    explicit Bench(bool hardware, MachineOptions machine = MachineOptions()) : workstation(hardware, std::move(machine)), window(workstation, folder.path()) {
+    explicit Bench(bool hardware, MachineOptions machine = MachineOptions()) : workstation(hardware, std::move(machine)), window(workstation, folder.path()) { start(); }
+    explicit Bench(kerfkite::server::Options options, MachineOptions machine = MachineOptions())
+        : workstation(std::move(options), std::move(machine)), window(workstation, folder.path()) {
+        start();
+    }
+    void start() {
         window.resize(1280, 900);
         window.show();
         QApplication::processEvents();

@@ -368,6 +368,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
                     jobs_.start();
                 } else if (name == "pause" || name == "resume" || name == "stop") {
                     if (name == "stop") jobs_.invalidate_controls();
+                    if (name == "stop" && zero_may_move) zero_may_move();
                     device_.command(name == "pause" ? "hold" : name == "resume" ? "resume" : "reset", json::object());
                 } else {
                     throw ValueError("Only start, pause, resume and stop are supported");
@@ -407,6 +408,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
                 for (const auto &item : data.items()) given.insert(std::string(item.key()));
                 if (given != allowed) throw ValueError("Unexpected pendant action fields.");
                 jobs_.disarm();
+                if (name != "jog" && zero_may_move) zero_may_move();
                 device_.command(name, args);
             }
             json ok = json::object();

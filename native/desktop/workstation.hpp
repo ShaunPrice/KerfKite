@@ -21,9 +21,13 @@ class Workstation : public QObject {
     Q_OBJECT
 public:
     explicit Workstation(bool enable_hardware, server::MachineOptions machine = server::MachineOptions(), QObject *parent = nullptr);
+    // With the phone listener's address and port, and the programs beside this one, given (for tests).
+    explicit Workstation(server::Options options, server::MachineOptions machine = server::MachineOptions(), QObject *parent = nullptr);
     ~Workstation() override;
 
     bool hardware() const { return hardware_; }
+    // The TLS program beside this one (kerfkite-pendant-tls), or empty: phone pairing encrypted, and web addresses.
+    const std::string &tls_program() const { return studio_.options().pendant_tls; }
     // Asks on another thread, so that the window never waits; the answer comes back on the window's. An answer has
     // "error" when it was refused.
     using Answer = std::function<void(const Json &)>;
@@ -38,7 +42,7 @@ public:
     // On a thread of its own: a stop does not queue behind anything asked before it, and what is still queued is
     // not sent after it.
     void stop(Answer answer);
-    // Ends what is under way: a running job is stopped and the controller disconnected.
+    // Ends what is under way: phone pairing is revoked, a running job is stopped and the controller disconnected.
     void close();
 
 private:

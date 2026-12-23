@@ -359,6 +359,11 @@ void levelling() {
     CHECK(client.post("/api/command", Json::parse(R"({"action": "zero"})")).status == 200);
     CHECK(parsed(client.get("/api/level")).at("surface").is_null());
     CHECK_TEXT(error_of(client.post("/api/run", run)), "Probe the stock surface before");
+    // Heights and places measured with other steps per millimetre are not those of the machine any more.
+    CHECK(idle(client));
+    studio.level_surface = Json::parse(R"({"offsets": [0, 0.1]})");
+    CHECK(client.post("/api/setup/setting", Json::parse(R"({"confirmed": true, "key": "100", "value": 81})")).status == 200);
+    CHECK(studio.level_surface.is_null());
 }
 
 void phone_start() {
@@ -595,6 +600,19 @@ void phone_jobs() {
         const http::Response legacy = phone.post("/api/action", Json::parse(R"({"action": "resume"})"));
         CHECK(legacy.status == 400);
         CHECK_TEXT(error_of(legacy), "Update");
+    }
+    {
+        // A surface probed at the workstation belongs to its work zero: what moves that from the phone forgets it.
+        for (const char *action : {"zero", "home", "stop"}) {
+            Studio studio(options());
+            Phone phone(studio);
+            studio.level_surface = Json::parse(R"({"offsets": [0, 0.1]})");
+            Json body = Json::parse(R"({"request_id": "6f1f4b5e-3c3a-4b1e-9a77-2f1f1d6c0a12"})");
+            body["action"] = action;
+            body["control_epoch"] = phone.epoch();
+            CHECK(phone.post(std::string(action) == "stop" ? "/api/action" : "/api/pendant", body).status == 200);
+            CHECK(studio.level_surface.is_null());
+        }
     }
     {
         // Ending the pairing cancels a Start that waits.
