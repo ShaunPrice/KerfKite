@@ -11,8 +11,10 @@
 #include <QPlainTextEdit>
 #include <QTextEdit>
 
+#include "../../canvas.hpp"
 #include "../../form.hpp"
 #include "../../machine_view.hpp"
+#include "../../view3d.hpp"
 #include "panels.hpp"
 
 namespace kerfkite {
@@ -45,6 +47,7 @@ bool typing() {
 }  // namespace
 
 Pendant::Pendant(Editor &editor) : editor_(editor) {
+    setFocusPolicy(Qt::ClickFocus);  // a click beside the fields gives the keys to the pendant
     auto *column = new QVBoxLayout(this);
     column->addWidget(enabled_ = new QCheckBox("Enable manual keyboard jogging"));
     enabled_->setObjectName("pendantEnabled");
@@ -156,6 +159,11 @@ bool Pendant::eventFilter(QObject *watched, QEvent *event) {
         auto *widget = qobject_cast<QWidget *>(watched);
         if (!widget || widget->window() != window()) break;
         event->accept();
+        // A drawing or a model that has the keyboard never sends a key to the machine: it is too easily taken for moving the view.
+        if (qobject_cast<Canvas *>(widget) || qobject_cast<View3D *>(widget)) {
+            if (event->type() == QEvent::KeyPress) note_->setText("The drawing has the keyboard, so nothing moved. Click in this panel, then press the key again.");
+            return true;
+        }
         if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) jog(machine::jog_of_key(name));
         return true;
     }

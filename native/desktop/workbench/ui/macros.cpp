@@ -71,7 +71,7 @@ public:
         column->addWidget(status_);
     }
 
-    void open() {
+    void begin() {
         if (isVisible()) return bring();
         QString warning;
         try {
@@ -492,7 +492,7 @@ MacroLibrary &library(Editor &editor) {
 }
 }  // namespace
 
-void open_macros(Editor &editor) { library(editor).open(); }
+void open_macros(Editor &editor) { library(editor).begin(); }
 void save_macro(Editor &editor, const Json &macro, bool replace) { library(editor).save_given(macro, replace); }
 
 void run_saved_macro(Editor &editor, const std::string &name, const Json &parameters, const Told &told) {

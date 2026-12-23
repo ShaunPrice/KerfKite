@@ -161,7 +161,7 @@ public:
         QObject::connect(page_, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) { follow(url); });
     }
 
-    void open(const QString &guide, const QString &place) {
+    void begin(const QString &guide, const QString &place) {
         bring();
         const int index = guide.isEmpty() && shown_ >= 0 ? shown_ : std::max(0, find(guide.isEmpty() ? "USER-GUIDE" : guide));
         go(index, place.isEmpty() ? 0 : heading(index, place));
@@ -286,7 +286,7 @@ private:
 void open_guide(Editor &editor, const QString &guide, const QString &place) {
     Inside &in = inside(editor);
     if (!in.guides) in.guides = new Guides(editor);
-    in.guides->open(guide, place);
+    in.guides->begin(guide, place);
 }
 
 void add_guides(Editor &editor) {

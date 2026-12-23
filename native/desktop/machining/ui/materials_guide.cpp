@@ -514,7 +514,7 @@ public:
             show_comparison();
         });
     }
-    void open(const std::string &tool, const std::string &operation) {
+    void begin(const std::string &tool, const std::string &operation) {
         showing_ = true;
         tool_->setCurrentIndex(std::max(0, tool_->findData(text(tool))));
         showing_ = false;
@@ -681,7 +681,7 @@ private:
 void show_materials_guide(Editor &editor, const std::string &tool, const std::string &operation) {
     auto *guide = static_cast<Guide *>(editor.window()->findChild<QDialog *>("materials-guide"));
     if (!guide) guide = new Guide(editor);
-    guide->open(tool, operation);
+    guide->begin(tool, operation);
 }
 
 }  // namespace machining

@@ -1,5 +1,6 @@
 #include <QDockWidget>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QScrollArea>
@@ -512,6 +513,15 @@ void view() {
     QWheelEvent wheel(pointed, v.mapToGlobal(pointed), {}, {0, 240}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
     QApplication::sendEvent(&v, &wheel);
     CHECK((at(10, 10, 9) - pointed).manhattanLength() < .01 && at(30, 30, 9) != pointed);
+    const auto key = [&](int pressed, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        QKeyEvent event(QEvent::KeyPress, pressed, with);
+        QApplication::sendEvent(&v, &event);
+        return v.camera();
+    };
+    CHECK(key(Qt::Key_F).zoom == 1 && key(Qt::Key_Left).yaw == -55 && key(Qt::Key_Right).yaw == -45 && key(Qt::Key_Up).pitch == 45);
+    key(Qt::Key_F);  // the model turned, so it fits at another scale
+    CHECK(key(Qt::Key_Right, Qt::ShiftModifier).shift == QPointF(32, 0) && v.camera().yaw == -45 && std::fabs(key(Qt::Key_Plus).zoom - 1.25) < 1e-9);
+    CHECK(key(Qt::Key_7, Qt::KeypadModifier).pitch == 90 && key(Qt::Key_9, Qt::KeypadModifier).yaw == 180 && key(Qt::Key_0, Qt::KeypadModifier).pitch == 35);
     const auto camera = v.camera();
     v.turn(30, -10);
     v.fit();
