@@ -18,7 +18,7 @@ namespace desktop {
 namespace {
 
 // As kerfkite-studio finds them (server/main.cpp): the phone pendant's TLS program and its page for a phone's browser.
-server::Options options(bool enable_hardware) {
+server::Options found_beside(bool enable_hardware) {
     server::Options out;
     out.enable_hardware = enable_hardware;
     // STEP exchange: the Open CASCADE add-on beside this program, or the one KERFKITE_STEP names.
@@ -36,7 +36,9 @@ server::Options options(bool enable_hardware) {
 #endif
     const std::string here = server::program_directory("");
     if (server::file_exists(here + relay)) out.pendant_tls = here + relay;
-    out.static_dir = server::find_static_dir("", (here + "/").c_str());
+    // A Mac application keeps the page among its resources, as only programs may be beside the program.
+    const std::string resources = here + "/../Resources/static";
+    out.static_dir = server::file_exists(resources + "/monitor.html") ? resources : server::find_static_dir("", (here + "/").c_str());
     return out;
 }
 
@@ -53,7 +55,7 @@ void settle_process() {
 }  // namespace
 
 Workstation::Workstation(bool enable_hardware, server::MachineOptions machine, QObject *parent)
-    : Workstation(options(enable_hardware), std::move(machine), parent) {}
+    : Workstation(found_beside(enable_hardware), std::move(machine), parent) {}
 
 Workstation::Workstation(server::Options options, server::MachineOptions machine, QObject *parent)
     : QObject(parent), hardware_(options.enable_hardware), studio_(options, std::move(machine)) {

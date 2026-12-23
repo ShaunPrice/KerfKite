@@ -1,0 +1,31 @@
+// The icon and the version Windows shows for a program.
+#include <winver.h>
+IDI_ICON1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/desktop/package/kerfkite.ico"
+#ifdef KERFKITE_MANIFEST
+1 24 "@CMAKE_CURRENT_SOURCE_DIR@/desktop/package/kerfkite.manifest"
+#endif
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @KERFKITE_VERSION_COMMAS@
+PRODUCTVERSION @KERFKITE_VERSION_COMMAS@
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080904b0"
+    BEGIN
+      VALUE "CompanyName", "KerfKite Studio contributors"
+      VALUE "FileDescription", "KerfKite Desktop"
+      VALUE "FileVersion", "@KERFKITE_VERSION@"
+      VALUE "InternalName", "kerfkite-desktop"
+      VALUE "LegalCopyright", "MIT licence"
+      VALUE "OriginalFilename", "kerfkite-desktop.exe"
+      VALUE "ProductName", "KerfKite Desktop"
+      VALUE "ProductVersion", "@KERFKITE_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x809, 1200
+  END
+END

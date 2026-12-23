@@ -2,12 +2,33 @@
 // no browser, no server and no port.
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QFileOpenEvent>
 #include <QMessageBox>
 #include <cstdio>
 #include <string>
 
 #include "main_window.hpp"
+#include "self_check.hpp"
 #include "workbench/ui/assistant.hpp"
+
+namespace {
+
+// macOS hands over a file opened from the Finder as an event, not as an argument.
+class OpenedFiles : public QObject {
+public:
+    explicit OpenedFiles(kerfkite::desktop::MainWindow &window) : window_(window) { QCoreApplication::instance()->installEventFilter(this); }
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type() != QEvent::FileOpen) return QObject::eventFilter(watched, event);
+        const QString file = static_cast<QFileOpenEvent *>(event)->file();
+        if (!file.isEmpty()) window_.editor().open_file(file);
+        return true;
+    }
+
+private:
+    kerfkite::desktop::MainWindow &window_;
+};
+
+}  // namespace
 
 int main(int argc, char **argv) {
     // An assistant's dialogs are answered for it, which only Qt's own can be.
@@ -16,9 +37,17 @@ int main(int argc, char **argv) {
             QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
             QApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
         }
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    // An installation can be checked where there is no screen.
+    for (int i = 1; i < argc; ++i)
+        if (std::string(argv[i]) == "--self-check" && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM") && qEnvironmentVariableIsEmpty("DISPLAY") &&
+            qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+            qputenv("QT_QPA_PLATFORM", "offscreen");
+#endif
     QApplication application(argc, argv);
     QApplication::setApplicationName("KerfKite");
     QApplication::setApplicationVersion(KERFKITE_VERSION);
+    QGuiApplication::setDesktopFileName("org.kerfkite.Desktop");
     QCommandLineParser arguments;
     arguments.setApplicationDescription("KerfKite desktop editor");
     arguments.addHelpOption();
@@ -26,8 +55,10 @@ int main(int argc, char **argv) {
     arguments.addOption({"enable-hardware", "operator opt-in to physical controller ports; requires machine setup and supervised commissioning"});
     arguments.addOption({"assistant", "a window of its own for an AI assistant, in simulation: Model Context Protocol on standard input and output, files in <folder>", "folder"});
     arguments.addOption({"templates", "the template collection for the assistant's tools", "file"});
+    arguments.addOption({"self-check", "check this installation without showing a window: exit code 0 when it works, 1 when it is damaged"});
     arguments.addPositionalArgument("project", "a KerfKite project, or a drawing to import", "[project]");
     arguments.process(application);
+    if (arguments.isSet("self-check")) return kerfkite::desktop::self_check();
     if (arguments.isSet("assistant")) {
         if (arguments.isSet("enable-hardware")) {
             std::fprintf(stderr, "kerfkite-desktop: an assistant's workshop has no physical controller; leave out --enable-hardware\n");
@@ -41,6 +72,7 @@ int main(int argc, char **argv) {
         window.resize(1280, 860);
         window.restore_layout();
         window.show();
+        const OpenedFiles opened(window);
         if (!arguments.positionalArguments().isEmpty()) window.editor().open_file(arguments.positionalArguments().constFirst());
         const int result = QApplication::exec();
         workstation.close();
