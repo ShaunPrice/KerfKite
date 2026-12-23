@@ -11,6 +11,7 @@ void drawing() {
     Document &d = b.window.document();
     auto *canvas = b.canvas();
     b.press("rectangle");
+    b.shape_box(15, 15, 50, 50);
     b.press("ellipse");
     CHECK(d.objects().size() == 2 && canvas->selected() == 1);
     CHECK(b.window.isWindowModified());

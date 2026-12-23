@@ -211,15 +211,6 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     add_workbench(*editor_);
 
     connect(canvas_, &Canvas::picked, this, [this](int) { emit editor_->selection_changed(); });
-    connect(canvas_, &Canvas::moved, this, [this](double dx, double dy) {
-        act([&] {
-            document_.edit([&](Document::Parts &parts) {
-                for (const size_t index : canvas_->selection())
-                    for (Json &path : parts.objects.at(index).at("paths"))
-                        for (Json &p : path) p = Json::array({Json(std::round((p.at(0).get<double>() + dx) * 1e4) / 1e4), Json(std::round((p.at(1).get<double>() + dy) * 1e4) / 1e4)});
-            });
-        });
-    });
     connect(canvas_, &Canvas::pointed, this, [this](double x, double y) { pointer_->setText(QString("X %1  Y %2 mm").arg(x, 0, 'f', 1).arg(y, 0, 'f', 1)); });
     timer_ = new QTimer(this);
     connect(timer_, &QTimer::timeout, this, &MainWindow::poll);

@@ -53,6 +53,11 @@ struct Bench {
         window.show();
         QApplication::processEvents();
         message = [this] { return said(); };
+        shape_box(10, 10, 60, 40);
+    }
+    void shape_box(double x, double y, double width, double height) {  // where the next shape goes
+        const std::pair<const char *, double> fields[] = {{"shapeX", x}, {"shapeY", y}, {"shapeW", width}, {"shapeH", height}};
+        for (const auto &field : fields) find<QDoubleSpinBox>(field.first)->setValue(field.second);
     }
     ~Bench() { message = nullptr; }
     template <class T> T *find(const char *name) {
