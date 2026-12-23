@@ -4,6 +4,7 @@
 #include <QCommandLineParser>
 #include <QFileOpenEvent>
 #include <QMessageBox>
+#include <QProcess>
 #include <QSocketNotifier>
 #include <csignal>
 #include <cstdio>
@@ -133,6 +134,12 @@ int main(int argc, char **argv) {
         if (!arguments.positionalArguments().isEmpty()) window.editor().open_file(arguments.positionalArguments().constFirst());
         const int result = QApplication::exec();
         workstation.close();
+        if (window.again_with_ports()) {
+            QStringList with{"--enable-hardware"};
+            if (!window.editor().file().isEmpty()) with << window.editor().file();
+            if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), with))
+                QMessageBox::warning(nullptr, "KerfKite", "KerfKite could not start itself again. Start it with --enable-hardware.");
+        }
         return result;
     } catch (const std::exception &e) {
         QMessageBox::critical(nullptr, "KerfKite", e.what());

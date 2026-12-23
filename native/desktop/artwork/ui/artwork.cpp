@@ -42,7 +42,7 @@ void add_artwork(Editor &editor) {
     editor.add_section(Tab::Text, "Production labels", new artwork::LabelsPanel(editor, *text_panel), false);
     editor.add_section(Tab::Images, "Laser image engraving", raster);
     editor.add_section(Tab::Images, "Laser material test", new artwork::MaterialPanel(editor), false);
-    editor.add_section(Tab::Images, "Image line tracing", trace, false);
+    editor.add_section(Tab::Images, "Image and camera line tracing", trace, false);
     editor.add_section(Tab::Templates, "Templates", templates);
     const auto action = [&](const char *menu, const char *name, const QString &label, const std::function<void()> &run) { editor.add_action(menu, name, label, QKeySequence(), run); };
     action("Tools", "template_library", "&Template library…", [templates] { templates->open_library(); });

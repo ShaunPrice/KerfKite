@@ -139,5 +139,6 @@ void test_machine();
 void test_workbench();
 void test_safety();
 void test_whole();
+void test_devices();
 
 #endif

@@ -3,12 +3,14 @@
 #define KERFKITE_DESKTOP_MACHINE_PANELS_HPP
 
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QTimer>
 #include <QWidget>
 #include <array>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -17,6 +19,7 @@
 #include "../../editor.hpp"
 #include "../core/camera_register.hpp"
 #include "kerfkite/errors.hpp"
+#include "pads.hpp"
 #include "trace_source.hpp"
 
 class QCheckBox;
@@ -61,21 +64,31 @@ private:
     QPlainTextEdit *log_;
 };
 
-// Jogging with the arrow keys and Page Up and Down, one step a press, only while it is switched on and in view.
+// Jogging with the arrow keys and Page Up and Down or a gamepad, one step a press or a push of the stick, only while it
+// is switched on and in view.
 class Pendant : public QWidget {
     Q_OBJECT
 public:
     explicit Pendant(Editor &editor);
     ~Pendant() override;
     void disable(const QString &reason);
+    void use_pads(std::unique_ptr<PadReader> pads);  // in place of this computer's, for tests
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void showEvent(QShowEvent *) override;
     void hideEvent(QHideEvent *) override;
 
 private:
     bool enabled() const;
-    void jog(const Json &intent);
+    double chosen_step() const;
+    // `step` 0: the chosen one. `still` is asked again just before the jog is sent: false, and it is not.
+    void jog(const Json &intent, double step = 0, const std::function<bool()> &still = nullptr);
+    void hold();
+    void stop(const QString &reason);
+    std::string pad() const;  // the chosen gamepad's id, or empty
+    void list_pads();
+    void look();
 
     Editor &editor_;
     QCheckBox *enabled_;
@@ -84,6 +97,11 @@ private:
     QLabel *note_;
     unsigned epoch_ = 0;    // counts every switch on or off: a jog asked for before one is not sent after it
     bool pending_ = false;  // one jog at a time
+    std::unique_ptr<PadReader> pads_;
+    machine::PadRules rules_;
+    QComboBox *device_, *mapping_, *hold_to_jog_;
+    QElapsedTimer clock_;
+    QTimer look_, watch_;  // at the chosen gamepad while the pendant is on; for gamepads that come and go while it is not
 };
 
 // Pairs KerfKite Pocket or a phone's browser, and arms the previewed job for a start from the phone. The arm belongs to
@@ -177,9 +195,6 @@ public:
     void offer(const Json &description, const Json &report);
     void accept() override;
     void reject() override;
-
-protected:
-    void keyPressEvent(QKeyEvent *) override;
 
 private:
     Profiles &profiles_;

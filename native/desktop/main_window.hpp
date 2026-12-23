@@ -45,11 +45,12 @@ public:
     Editor &editor();
     void restore_layout();                       // the size, the columns and the tabs as they were left
     void set_program(const QString &name);       // in the title, after the drawing's name
+    bool again_with_ports() const { return again_with_ports_; }  // it was closed to start again with the computer's ports
     void set_appearance(const QString &wanted);  // "light", "dark", or "system" to follow the desktop; kept
 
 protected:
     void closeEvent(QCloseEvent *) override;
-    void keyPressEvent(QKeyEvent *) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;  // Escape stops a running job wherever the keyboard is
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
     void changeEvent(QEvent *) override;
@@ -86,6 +87,7 @@ private:
     void show_status(const Json &status);
     void send(const char *path, Json data, const std::function<void(const Json &)> &sent, const std::function<void(const Json &)> &refused = nullptr);
     void run();
+    void use_real_machine();
     void stop();
     void stop_within_reach();  // a dialog that has the window shut out must not keep STOP from a moving machine
 
@@ -95,7 +97,7 @@ private:
     QString file_, program_ = "KerfKite";
     Json status_ = Json::object(), preview_, request_;
     unsigned long long previewed_ = 0;
-    bool polling_ = false, leaving_ = false, previewing_ = false, runnable_ = false;
+    bool polling_ = false, leaving_ = false, escaping_ = false, previewing_ = false, runnable_ = false, again_with_ports_ = false;
     std::string shown_error_;
     long long shown_notices_ = 0;
     int sending_ = 0;  // commands not yet answered: until then what is shown of the machine is from before them

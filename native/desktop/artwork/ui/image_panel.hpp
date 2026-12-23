@@ -5,6 +5,7 @@
 #include <QWidget>
 #include <map>
 
+#include "camera.hpp"
 #include "parts.hpp"
 
 class QCheckBox;
@@ -74,6 +75,13 @@ public:
     bool centrelines_traced() const { return centre_; }
     std::array<double, 2> size() const { return size_; }  // in mm, of the whole picture when it was traced
     QString name() const { return name_; }
+    void use_camera(CameraFeed *camera);  // in place of this computer's, for tests; null: none. The panel takes it.
+    void open_camera();                   // only ever asked for by the operator
+    void capture();                       // freezes the picture shown and lets go of the camera
+    void stop_camera(const QString &said = QString());
+
+protected:
+    void hideEvent(QHideEvent *) override;
 
 signals:
     void source_changed();
@@ -81,6 +89,7 @@ signals:
 
 private:
     void stale();
+    void list_cameras();
 
     Editor &editor_;
     Pixels source_;
@@ -94,6 +103,14 @@ private:
     QLabel *least_label_, *status_;
     QPushButton *add_;
     Proof *proof_;
+    CameraFeed *camera_ = nullptr;
+    bool camera_on_ = false;
+    QImage frame_;  // the last one of an open camera
+    QWidget *camera_box_;
+    QLabel *camera_hint_;
+    QComboBox *camera_choice_;
+    QPushButton *camera_open_, *camera_capture_, *camera_stop_;
+    Proof *video_;
 };
 
 }  // namespace artwork

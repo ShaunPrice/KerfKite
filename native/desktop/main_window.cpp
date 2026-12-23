@@ -246,9 +246,10 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     emit editor_->document_replaced();
     show_status(Json::object());
     say("Draw a shape or open a project.");
+    qApp->installEventFilter(this);
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() { qApp->removeEventFilter(this); }
 
 Editor &MainWindow::editor() { return *editor_; }
 
@@ -394,6 +395,11 @@ void MainWindow::menus() {
     beside->setChecked(true);
     connect(left_, &SidePanel::shown_or_hidden, beside, [this, beside] { beside->setChecked(!left_->isHidden()); });
     action("View", "preview_action", "&Preview toolpath", QKeySequence("Ctrl+P"), [this] { generate(); });
+    // The choice "Physical machine access" of the launcher that starts the web editor: made anew at every start, never kept.
+    if (!workstation_.hardware() && !workstation_.alone()) {
+        action("Machine", "real_machine", "Use a &real machine...", QKeySequence(), [this] { use_real_machine(); });
+        menu("Machine")->addSeparator();
+    }
     action("Help", "about", "&About KerfKite", QKeySequence(), [this] {
         QMessageBox::about(this, "KerfKite",
                            "KerfKite desktop editor, " KERFKITE_VERSION
@@ -663,6 +669,16 @@ void MainWindow::stop_within_reach() {
     if (!stop_above_->isVisible()) stop_above_->show();
 }
 
+void MainWindow::use_real_machine() {
+    if (workstation_.hardware() || workstation_.alone()) return;
+    if (bool_of(status_, "active") || bool_of(status_, "commanding")) return say("Stop the machine first.", true);
+    if (!editor_->ask_yes("Use a real machine until you close the program?\n\nKerfKite starts again and then lists the computer's USB ports. Go on only when the machine is set up "
+                          "and you will stay with it while it runs.\n\nMachine control has been tested against simulated controllers only. The first time, keep the tool clear of the "
+                          "work and check homing, work zero, hold, resume and stop."))
+        return;
+    again_with_ports_ = close();
+}
+
 void MainWindow::run() {
     Json data;
     try {
@@ -703,10 +719,22 @@ bool MainWindow::focusNextPrevChild(bool next) {
     return true;
 }
 
-void MainWindow::keyPressEvent(QKeyEvent *event) {
+// Heard before whatever has the keyboard: no tool, field, menu or dialog can keep it. In this window the key then goes
+// on, and also ends the tool or the drag it would have ended. A dialog stays as it is until the machine has stopped.
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() != QEvent::KeyPress || static_cast<QKeyEvent *>(event)->key() != Qt::Key_Escape) return QMainWindow::eventFilter(watched, event);
+    auto *widget = qobject_cast<QWidget *>(watched);
     // Also before the machine has said that it runs: "commanding" stays until the first status after the answer.
-    if (event->key() == Qt::Key_Escape && (bool_of(status_, "active") || (bool_of(status_, "commanding") && bool_of(status_, "connected")))) return stop();
-    QMainWindow::keyPressEvent(event);
+    const bool runs = bool_of(status_, "active") || (bool_of(status_, "commanding") && bool_of(status_, "connected"));
+    if (!widget || !(escaping_ || runs)) return false;
+    if (!escaping_) {  // once for a press, which goes from a widget to those around it
+        escaping_ = true;
+        QTimer::singleShot(0, this, [this] { escaping_ = false; });
+        emit buttons_["stop"]->pressed();
+    }
+    if (!qobject_cast<QDialog *>(widget->window())) return false;
+    event->accept();
+    return true;
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *event) {
@@ -721,12 +749,6 @@ void MainWindow::dropEvent(QDropEvent *event) {
 
 void MainWindow::closeEvent(QCloseEvent *event) {
     if (leaving_) return event->accept();
-    const bool running = bool_of(status_, "active") || (bool_of(status_, "commanding") && bool_of(status_, "connected"));
-    if (running &&
-        QMessageBox::warning(this, "KerfKite", "A job is running. Stop it and quit?", QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
-        return event->ignore();
-    // At once, whatever is asked next and whatever other window is still open.
-    if (running) workstation_.stop(nullptr);
     if (!may_discard()) return event->ignore();
     QStringList drafts;
     for (const auto &unsaved : drafts_)
@@ -734,6 +756,12 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     if (!drafts.isEmpty() && QMessageBox::question(this, "KerfKite", drafts.join(" and ") + (drafts.size() > 1 ? " have" : " has") + " edits that are not saved. Leave them?",
                                                    QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Discard)
         return event->ignore();
+    // The machine last: with a yes to this it stops at once, whatever other window is still open.
+    const bool running = bool_of(status_, "active") || (bool_of(status_, "commanding") && bool_of(status_, "connected"));
+    if (running &&
+        QMessageBox::warning(this, "KerfKite", "A job is running. Stop it and quit?", QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+        return event->ignore();
+    if (running) workstation_.stop(nullptr);
     leaving_ = true;
     timer_->stop();
     save_layout();

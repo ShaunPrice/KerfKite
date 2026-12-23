@@ -16,9 +16,9 @@
 | Machine | Simulator, GRBL family and Marlin over USB: home, unlock, work zero, jog, run, hold, resume and stop, with the same checks and explanations as the web editor; set-up tools, probe levelling, camera bed registration and the phone pendant |
 | Working faster | A command line, CAD scripts, macros, **Find a tool** (Ctrl+K), the help centre and lessons without an internet connection, and a [workshop for an AI assistant](MCP.md) |
 
-**STOP** acts as the button goes down, and does not wait behind anything else the window has asked. **Esc** does the same while a job runs. Neither replaces the machine's own emergency stop.
+**STOP** acts as the button goes down, and does not wait behind anything else the window has asked. **Esc** does the same while a job runs, also with a dialog, a menu or a drawing tool open; only a file dialog of the operating system keeps the key to itself. Neither replaces the machine's own emergency stop.
 
-Physical ports are listed only when the program is started with `--enable-hardware`, as for `kerfkite-studio`.
+The computer's USB ports are listed only after **Machine > Use a real machine...**. The program then starts again with them, until you close it; it asks every time, as the launcher of KerfKite Studio does. `kerfkite-desktop --enable-hardware` does the same.
 
 ## The window
 
@@ -31,13 +31,27 @@ Physical ports are listed only when the program is started with `--enable-hardwa
 
 What the program keeps is in your user account: the library, templates, tools, machine profiles and macros. The web editor keeps its own in the browser, so the two do not share them. Move work between them as project files.
 
+## Gamepad
+
+**Manual and pendant control**, under **Control**, jogs with the arrow keys or a gamepad by the web editor's rules. Choose the gamepad, look at the mapping, then enable jogging. Release the hold-to-jog button once, hold it with the stick centred, then push the stick for one step of at most 1 mm. The stick has to come back to the centre before the next. Losing the gamepad or the window's focus, or leaving the panel, switches jogging off.
+
+While jogging is enabled, the right face button (B, or circle) is **STOP** and Start or Menu is feed hold. They work only while the box is ticked and are no emergency stop. A step the controller has accepted is finished when the gamepad is lost.
+
+Gamepads with the standard layout are read, without any added library: through evdev on Linux, XInput on Windows (Xbox pads and those that act as one) and the GameController framework on macOS. Try the mapping in the simulator first, and with the tool clear of the work the first time.
+
+## Camera
+
+**Image and camera line tracing**, under **Images**, opens a camera when you press **Open camera**, and never by itself. **Capture frame** freezes one picture for tracing and for [camera registration](CAMERA-REGISTER.md), and releases the camera. Stopping it, folding the panel, going to another tab, minimising or closing the window releases it too. The picture stays in the program: nothing is stored or sent, and only paths you add are saved with the project.
+
+This needs Qt Multimedia when the program is built. Without it the panel says how to use a picture's file or a network camera instead.
+
 ## What it does not do
 
 Signing in to a hosted Studio, and its file inbox, belong to the web service. STEP needs the add-on built with Open CASCADE ([surfaces and STEP](SURFACES-STEP.md)); without it the program says so and does everything else.
 
 ## Build and test
 
-Qt 6.4 or later has to be installed (Core, Gui and Widgets only).
+Qt 6.4 or later has to be installed (Core, Gui, Widgets and PrintSupport). Qt Multimedia is used for the live camera when it is there too (`qt6-multimedia-dev` on Ubuntu); `-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Multimedia=ON` leaves it out.
 
 ```sh
 cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DKERFKITE_DESKTOP=ON

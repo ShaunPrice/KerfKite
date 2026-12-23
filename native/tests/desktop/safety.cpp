@@ -538,6 +538,31 @@ void every_language() {
     QLocale::setDefault(own);
 }
 
+// The computer's ports are asked for at every start, with a question, and a program that has them does not offer them.
+void real_machine() {
+    Bench simulated(false);
+    simulated.document().mark_saved();
+    const int asked = questions;
+    CHECK(!simulated.window.again_with_ports() && simulated.find<QAction>("real_machine")->isEnabled());
+    simulated.act("real_machine");
+    CHECK(questions == asked + 1 && simulated.window.again_with_ports() && !simulated.window.isVisible());
+    // A project that is to be kept keeps the window, without the ports.
+    Bench drawn(false);
+    draw(drawn);
+    QTimer cancel;
+    QObject::connect(&cancel, &QTimer::timeout, [&] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            if (box->button(QMessageBox::Discard)) box->button(QMessageBox::Cancel)->click();
+    });
+    cancel.start(5);
+    drawn.act("real_machine");
+    CHECK(!drawn.window.again_with_ports() && drawn.window.isVisible());
+    Machine m;
+    Bench real(true, m.options);
+    CHECK(!real.window.findChild<QAction *>("real_machine"));
+    real.workstation.close();
+}
+
 }  // namespace
 
 void test_safety() {
@@ -550,6 +575,7 @@ void test_safety() {
     refused_twice();
     unplugged();
     leaving();
+    real_machine();
     escape();
 #ifndef _WIN32
     two_copies();

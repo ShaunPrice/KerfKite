@@ -26,8 +26,9 @@ None of this has been run on a physical machine. The machine driver was checked 
 - The message line is not overwritten by the last controller error at every status update.
 - The footer shows the installed version.
 
-### Native desktop editor: first stage
-- `kerfkite-desktop` is a native window over the C++ core, with no browser, server or port: basic shapes, projects, machining preview, G-code export and machine control. It builds from source with Qt 6 and is in no release yet. See [Native desktop editor](docs/DESKTOP-EDITOR.md).
+### Native desktop editor
+- `kerfkite-desktop` does what the web editor does in a native window for Windows, macOS and Linux, over the same C++ core and with no browser: drawing, text, images and imports, 3D CAD, every machining tool, probe levelling, the phone pendant and machine control. Both editors open and save the same projects, and make the same G-code from them. It builds with Qt 6 and is in no release yet. See [Native desktop editor](docs/DESKTOP-EDITOR.md) and [what each editor does](docs/DESKTOP-PARITY.md).
+- It jogs from a gamepad by the web editor's rules, with STOP and feed hold on the gamepad, and takes a picture to trace from a live camera where it is built with Qt Multimedia. **Esc** stops a running job from any dialog or menu, and STOP stays above every dialog while the machine moves.
 - Packages with it beside Studio, for Windows, macOS and Linux, can be made and tried out from the **Build and check the desktop editor** workflow. They install over the present release. `kerfkite-desktop --self-check` says whether an installation works. See [Install](docs/INSTALL.md#kerfkite-desktop-the-native-editor).
 - The Windows package carries the Visual C++ runtime libraries that its programs need. Until now a computer without them could not start the workshop.
 - Windows Setup stops before it changes anything while KerfKite is running.
