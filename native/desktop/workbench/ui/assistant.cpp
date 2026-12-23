@@ -275,6 +275,14 @@ void Assistant::answer_dialog() {
         else box->reject();
         return;
     }
+    if (auto *printer = qobject_cast<QDialog *>(top); printer && printer->inherits("QAbstractPrintDialog")) {
+        Json said = Json::object();
+        said["type"] = "print";
+        said["message"] = "An assistant's workshop has no printer. Use workshop_print for a PDF.";
+        said["accepted"] = false;
+        dialogs_.push_back(std::move(said));
+        return printer->reject();
+    }
     auto *files = qobject_cast<QFileDialog *>(top);
     if (!files) return;
     const bool saving = files->acceptMode() == QFileDialog::AcceptSave;

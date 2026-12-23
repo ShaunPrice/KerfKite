@@ -216,6 +216,7 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     add_solid(*editor_);
     add_machine(*editor_);
     add_workbench(*editor_);
+    add_appearance();
 
     connect(canvas_, &Canvas::picked, this, [this](int) { emit editor_->selection_changed(); });
     connect(canvas_, &Canvas::moved, this, [this](double dx, double dy) {
@@ -382,7 +383,6 @@ void MainWindow::menus() {
     action("Edit", "redo", "&Redo", QKeySequence::Redo, [step] { step(&Document::redo); });
     action("View", "fit", "&Fit work area", QKeySequence("Ctrl+0"), [this] { canvas_->fit(); });
     action("View", "preview_action", "&Preview toolpath", QKeySequence("Ctrl+P"), [this] { generate(); });
-    add_appearance();
     action("Help", "about", "&About KerfKite", QKeySequence(), [this] {
         QMessageBox::about(this, "KerfKite",
                            "KerfKite desktop editor, " KERFKITE_VERSION

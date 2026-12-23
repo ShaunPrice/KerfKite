@@ -28,7 +28,6 @@ struct CadLinks {
     std::function<void(const std::string &name, const std::vector<double> &arguments)> camera;
     std::function<Json()> camera_state;
     std::function<void(const Json &)> restore_camera;
-    std::function<QImage()> solid_picture;
 
     std::function<std::string()> active_layer;  // the layer new objects go on; empty: default
     // The outlines of words set `height` high with their lower left corner at 0, 0, for the text command: [path, ...].
