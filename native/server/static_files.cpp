@@ -1,10 +1,17 @@
 // The editor's files. See static_files.hpp.
 #include "static_files.hpp"
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <sys/stat.h>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace kerfkite {
 namespace server {
@@ -67,14 +74,23 @@ const char *mime(const std::string &path) {
     return "application/octet-stream";
 }
 
+// Windows: a path found from the program's own place is UTF-8, one from the command line is in the user's code page.
+std::filesystem::path native(const std::string &path) {
+#ifdef _WIN32
+    const int size = static_cast<int>(path.size());
+    if (size && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(), size, nullptr, 0)) return std::filesystem::path(path);
+#endif
+    return std::filesystem::u8path(path);
+}
+
 bool is_file(const std::string &path) {
-    struct stat info {};
-    return ::stat(path.c_str(), &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG;
+    std::error_code error;
+    return std::filesystem::is_regular_file(native(path), error);
 }
 
 bool is_directory(const std::string &path) {
-    struct stat info {};
-    return ::stat(path.c_str(), &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR;
+    std::error_code error;
+    return std::filesystem::is_directory(native(path), error);
 }
 
 }  // namespace
@@ -82,7 +98,7 @@ bool is_directory(const std::string &path) {
 http::Response static_file(const std::string &directory, const std::string &relative) {
     std::string safe;
     if (!safe_relative(relative, safe) || !is_file(directory + "/" + safe)) return http::Response::error(404, "Not Found");
-    std::ifstream in(directory + "/" + safe, std::ios::binary);
+    std::ifstream in(native(directory + "/" + safe), std::ios::binary);
     std::ostringstream body;
     body << in.rdbuf();
     http::Response r;
