@@ -264,10 +264,13 @@ std::vector<PortInfo> serial_ports() {
         const LONG found = RegQueryValueExA(key, "PortName", nullptr, &type, reinterpret_cast<BYTE *>(name), &size);
         RegCloseKey(key);
         if (found != ERROR_SUCCESS || std::string(name).compare(0, 3, "COM") != 0) continue;
-        char friendly[512] = {0};
+        // In the language of this Windows, and so asked for in wide characters: the answers to the editor are UTF-8.
+        wchar_t friendly[512] = {0};
+        char words[1536] = {0};
         std::string description = "n/a";
-        if (SetupDiGetDeviceRegistryPropertyA(set, &info, SPDRP_FRIENDLYNAME, nullptr, reinterpret_cast<BYTE *>(friendly), sizeof friendly - 1, nullptr))
-            description = friendly;
+        if (SetupDiGetDeviceRegistryPropertyW(set, &info, SPDRP_FRIENDLYNAME, nullptr, reinterpret_cast<BYTE *>(friendly), sizeof friendly - sizeof(wchar_t), nullptr) &&
+            WideCharToMultiByte(CP_UTF8, 0, friendly, -1, words, sizeof words, nullptr, nullptr))
+            description = words;
         ports.push_back({name, description});
     }
     SetupDiDestroyDeviceInfoList(set);
