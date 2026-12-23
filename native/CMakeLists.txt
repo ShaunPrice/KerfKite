@@ -227,3 +227,16 @@ target_compile_definitions(kerfkite_polygon_selftest_portable PRIVATE KERFKITE_P
 target_include_directories(kerfkite_polygon_selftest_portable PRIVATE core/include)
 target_compile_options(kerfkite_polygon_selftest_portable PRIVATE $<TARGET_PROPERTY:kerfkite_core,INTERFACE_COMPILE_OPTIONS>)
 add_test(NAME polygon_portable_int128 COMMAND kerfkite_polygon_selftest_portable)
+# KerfKite Studio's native editor (editor/, docs/NATIVE-EDITOR.md): Qt 6 Widgets over the core. Built when Qt 6.2 or
+# later is found (-DCMAKE_PREFIX_PATH=<Qt's prefix> where it is not installed system-wide); without Qt the rest of the
+# build is unchanged.
+option(KERFKITE_EDITOR "Build the native editor (kerfkite-editor) when Qt 6 is found" ON)
+if(KERFKITE_EDITOR)
+  find_package(Qt6 6.2 QUIET COMPONENTS Widgets)
+  if(Qt6_FOUND)
+    message(STATUS "Qt ${Qt6_VERSION}: building kerfkite-editor")
+    add_subdirectory(editor)
+  else()
+    message(STATUS "Qt 6 not found: kerfkite-editor is not built")
+  endif()
+endif()

@@ -1,0 +1,1138 @@
+{
+  "format": "pi-cnc-studio/1",
+  "settings": {
+    "stock_thickness": 10,
+    "operation": "line",
+    "tool_diameter": 3.175,
+    "stepover": 1,
+    "kerf": 0.1,
+    "interval": 0.2,
+    "hatch_angle": 0,
+    "crosshatch": 0,
+    "v_angle": 60,
+    "v_resolution": 0.5,
+    "knife_offset": 0.25,
+    "knife_lead": 1,
+    "dwell_units": "",
+    "protocol": "grbl",
+    "width": 300,
+    "height": 200,
+    "mode": "router",
+    "feed": 600,
+    "power": 1000,
+    "depth": 1,
+    "step": 0.5,
+    "safe": 5,
+    "plunge": 100,
+    "passes": 1,
+    "lead_in": 0,
+    "lead_out": 0,
+    "start_power": 100,
+    "end_power": 100,
+    "ramp_in": 0,
+    "ramp_out": 0,
+    "lead_shape": "straight",
+    "laser_pattern": "continuous",
+    "laser_dash": 3,
+    "laser_gap": 1,
+    "laser_bridge_count": 4,
+    "drill_peck": 0,
+    "drill_point_angle": 118,
+    "router_entry": "plunge",
+    "entry_angle": 3,
+    "entry_radius": 1,
+    "pen_lift": "z",
+    "pen_dwell": 0.2,
+    "pen_up_power": 0,
+    "pen_nib": 0,
+    "pen_nib_angle": 45,
+    "pen_tip": 0.4,
+    "paths": [
+      [
+        [
+          110,
+          100
+        ],
+        [
+          109.7433,
+          103.9158
+        ],
+        [
+          108.9778,
+          107.7646
+        ],
+        [
+          107.7164,
+          111.4805
+        ],
+        [
+          105.9808,
+          115
+        ],
+        [
+          103.8006,
+          118.2628
+        ],
+        [
+          101.2132,
+          121.2132
+        ],
+        [
+          98.2628,
+          123.8006
+        ],
+        [
+          95,
+          125.9808
+        ],
+        [
+          91.4805,
+          127.7164
+        ],
+        [
+          87.7646,
+          128.9778
+        ],
+        [
+          83.9158,
+          129.7433
+        ],
+        [
+          80,
+          130
+        ],
+        [
+          76.0842,
+          129.7433
+        ],
+        [
+          72.2354,
+          128.9778
+        ],
+        [
+          68.5195,
+          127.7164
+        ],
+        [
+          65,
+          125.9808
+        ],
+        [
+          61.7372,
+          123.8006
+        ],
+        [
+          58.7868,
+          121.2132
+        ],
+        [
+          56.1994,
+          118.2628
+        ],
+        [
+          54.0192,
+          115
+        ],
+        [
+          52.2836,
+          111.4805
+        ],
+        [
+          51.0222,
+          107.7646
+        ],
+        [
+          50.2567,
+          103.9158
+        ],
+        [
+          50,
+          100
+        ],
+        [
+          50.2567,
+          96.0842
+        ],
+        [
+          51.0222,
+          92.2354
+        ],
+        [
+          52.2836,
+          88.5195
+        ],
+        [
+          54.0192,
+          85
+        ],
+        [
+          56.1994,
+          81.7372
+        ],
+        [
+          58.7868,
+          78.7868
+        ],
+        [
+          61.7372,
+          76.1994
+        ],
+        [
+          65,
+          74.0192
+        ],
+        [
+          68.5195,
+          72.2836
+        ],
+        [
+          72.2354,
+          71.0222
+        ],
+        [
+          76.0842,
+          70.2567
+        ],
+        [
+          80,
+          70
+        ],
+        [
+          83.9158,
+          70.2567
+        ],
+        [
+          87.7646,
+          71.0222
+        ],
+        [
+          91.4805,
+          72.2836
+        ],
+        [
+          95,
+          74.0192
+        ],
+        [
+          98.2628,
+          76.1994
+        ],
+        [
+          101.2132,
+          78.7868
+        ],
+        [
+          103.8006,
+          81.7372
+        ],
+        [
+          105.9808,
+          85
+        ],
+        [
+          107.7164,
+          88.5195
+        ],
+        [
+          108.9778,
+          92.2354
+        ],
+        [
+          109.7433,
+          96.0842
+        ],
+        [
+          110,
+          100
+        ]
+      ],
+      [
+        [
+          20,
+          20
+        ],
+        [
+          60,
+          30
+        ],
+        [
+          100,
+          20
+        ],
+        [
+          140,
+          30
+        ]
+      ],
+      [
+        [
+          160,
+          60
+        ],
+        [
+          220,
+          60
+        ],
+        [
+          220,
+          120
+        ],
+        [
+          160,
+          120
+        ],
+        [
+          160,
+          60
+        ]
+      ],
+      [
+        [
+          10,
+          10
+        ],
+        [
+          290,
+          10
+        ],
+        [
+          290,
+          190
+        ],
+        [
+          10,
+          190
+        ],
+        [
+          10,
+          10
+        ]
+      ]
+    ],
+    "operations": [
+      {
+        "stock_thickness": 10,
+        "operation": "line",
+        "tool_diameter": 3.175,
+        "stepover": 1,
+        "kerf": 0.1,
+        "interval": 0.2,
+        "hatch_angle": 0,
+        "crosshatch": 0,
+        "v_angle": 60,
+        "v_resolution": 0.5,
+        "knife_offset": 0.25,
+        "knife_lead": 1,
+        "dwell_units": "",
+        "protocol": "grbl",
+        "width": 300,
+        "height": 200,
+        "mode": "router",
+        "feed": 600,
+        "power": 1000,
+        "depth": 1,
+        "step": 0.5,
+        "safe": 5,
+        "plunge": 100,
+        "passes": 1,
+        "lead_in": 0,
+        "lead_out": 0,
+        "start_power": 100,
+        "end_power": 100,
+        "ramp_in": 0,
+        "ramp_out": 0,
+        "lead_shape": "straight",
+        "laser_pattern": "continuous",
+        "laser_dash": 3,
+        "laser_gap": 1,
+        "laser_bridge_count": 4,
+        "drill_peck": 0,
+        "drill_point_angle": 118,
+        "router_entry": "plunge",
+        "entry_angle": 3,
+        "entry_radius": 1,
+        "pen_lift": "z",
+        "pen_dwell": 0.2,
+        "pen_up_power": 0,
+        "pen_nib": 0,
+        "pen_nib_angle": 45,
+        "pen_tip": 0.4,
+        "paths": [
+          [
+            [
+              110,
+              100
+            ],
+            [
+              109.7433,
+              103.9158
+            ],
+            [
+              108.9778,
+              107.7646
+            ],
+            [
+              107.7164,
+              111.4805
+            ],
+            [
+              105.9808,
+              115
+            ],
+            [
+              103.8006,
+              118.2628
+            ],
+            [
+              101.2132,
+              121.2132
+            ],
+            [
+              98.2628,
+              123.8006
+            ],
+            [
+              95,
+              125.9808
+            ],
+            [
+              91.4805,
+              127.7164
+            ],
+            [
+              87.7646,
+              128.9778
+            ],
+            [
+              83.9158,
+              129.7433
+            ],
+            [
+              80,
+              130
+            ],
+            [
+              76.0842,
+              129.7433
+            ],
+            [
+              72.2354,
+              128.9778
+            ],
+            [
+              68.5195,
+              127.7164
+            ],
+            [
+              65,
+              125.9808
+            ],
+            [
+              61.7372,
+              123.8006
+            ],
+            [
+              58.7868,
+              121.2132
+            ],
+            [
+              56.1994,
+              118.2628
+            ],
+            [
+              54.0192,
+              115
+            ],
+            [
+              52.2836,
+              111.4805
+            ],
+            [
+              51.0222,
+              107.7646
+            ],
+            [
+              50.2567,
+              103.9158
+            ],
+            [
+              50,
+              100
+            ],
+            [
+              50.2567,
+              96.0842
+            ],
+            [
+              51.0222,
+              92.2354
+            ],
+            [
+              52.2836,
+              88.5195
+            ],
+            [
+              54.0192,
+              85
+            ],
+            [
+              56.1994,
+              81.7372
+            ],
+            [
+              58.7868,
+              78.7868
+            ],
+            [
+              61.7372,
+              76.1994
+            ],
+            [
+              65,
+              74.0192
+            ],
+            [
+              68.5195,
+              72.2836
+            ],
+            [
+              72.2354,
+              71.0222
+            ],
+            [
+              76.0842,
+              70.2567
+            ],
+            [
+              80,
+              70
+            ],
+            [
+              83.9158,
+              70.2567
+            ],
+            [
+              87.7646,
+              71.0222
+            ],
+            [
+              91.4805,
+              72.2836
+            ],
+            [
+              95,
+              74.0192
+            ],
+            [
+              98.2628,
+              76.1994
+            ],
+            [
+              101.2132,
+              78.7868
+            ],
+            [
+              103.8006,
+              81.7372
+            ],
+            [
+              105.9808,
+              85
+            ],
+            [
+              107.7164,
+              88.5195
+            ],
+            [
+              108.9778,
+              92.2354
+            ],
+            [
+              109.7433,
+              96.0842
+            ],
+            [
+              110,
+              100
+            ]
+          ]
+        ]
+      },
+      {
+        "stock_thickness": 10,
+        "operation": "line",
+        "tool_diameter": 3.175,
+        "stepover": 1,
+        "kerf": 0.1,
+        "interval": 0.2,
+        "hatch_angle": 0,
+        "crosshatch": 0,
+        "v_angle": 60,
+        "v_resolution": 0.5,
+        "knife_offset": 0.25,
+        "knife_lead": 1,
+        "dwell_units": "",
+        "protocol": "grbl",
+        "width": 300,
+        "height": 200,
+        "mode": "router",
+        "feed": 600,
+        "power": 1000,
+        "depth": 1,
+        "step": 0.5,
+        "safe": 5,
+        "plunge": 100,
+        "passes": 1,
+        "lead_in": 0,
+        "lead_out": 0,
+        "start_power": 100,
+        "end_power": 100,
+        "ramp_in": 0,
+        "ramp_out": 0,
+        "lead_shape": "straight",
+        "laser_pattern": "continuous",
+        "laser_dash": 3,
+        "laser_gap": 1,
+        "laser_bridge_count": 4,
+        "drill_peck": 0,
+        "drill_point_angle": 118,
+        "router_entry": "plunge",
+        "entry_angle": 3,
+        "entry_radius": 1,
+        "pen_lift": "z",
+        "pen_dwell": 0.2,
+        "pen_up_power": 0,
+        "pen_nib": 0,
+        "pen_nib_angle": 45,
+        "pen_tip": 0.4,
+        "paths": [
+          [
+            [
+              20,
+              20
+            ],
+            [
+              60,
+              30
+            ],
+            [
+              100,
+              20
+            ],
+            [
+              140,
+              30
+            ]
+          ]
+        ],
+        "path_depths": [
+          [
+            -0.5,
+            -1,
+            -1.5,
+            -0.75
+          ]
+        ]
+      },
+      {
+        "stock_thickness": 10,
+        "operation": "inside",
+        "tool_diameter": 3.175,
+        "stepover": 1,
+        "kerf": 0.1,
+        "interval": 0.2,
+        "hatch_angle": 0,
+        "crosshatch": 0,
+        "v_angle": 60,
+        "v_resolution": 0.5,
+        "knife_offset": 0.25,
+        "knife_lead": 1,
+        "dwell_units": "",
+        "protocol": "grbl",
+        "width": 300,
+        "height": 200,
+        "mode": "router",
+        "feed": 600,
+        "power": 1000,
+        "depth": 2,
+        "step": 0.5,
+        "safe": 5,
+        "plunge": 100,
+        "passes": 1,
+        "lead_in": 0,
+        "lead_out": 0,
+        "start_power": 100,
+        "end_power": 100,
+        "ramp_in": 0,
+        "ramp_out": 0,
+        "lead_shape": "straight",
+        "laser_pattern": "continuous",
+        "laser_dash": 3,
+        "laser_gap": 1,
+        "laser_bridge_count": 4,
+        "drill_peck": 0,
+        "drill_point_angle": 118,
+        "router_entry": "plunge",
+        "entry_angle": 3,
+        "entry_radius": 1,
+        "pen_lift": "z",
+        "pen_dwell": 0.2,
+        "pen_up_power": 0,
+        "pen_nib": 0,
+        "pen_nib_angle": 45,
+        "pen_tip": 0.4,
+        "paths": [
+          [
+            [
+              160,
+              60
+            ],
+            [
+              220,
+              60
+            ],
+            [
+              220,
+              120
+            ],
+            [
+              160,
+              120
+            ],
+            [
+              160,
+              60
+            ]
+          ]
+        ]
+      },
+      {
+        "stock_thickness": 10,
+        "operation": "outside",
+        "tool_diameter": 3.175,
+        "stepover": 1,
+        "kerf": 0.1,
+        "interval": 0.2,
+        "hatch_angle": 0,
+        "crosshatch": 0,
+        "v_angle": 60,
+        "v_resolution": 0.5,
+        "knife_offset": 0.25,
+        "knife_lead": 1,
+        "dwell_units": "",
+        "protocol": "grbl",
+        "width": 300,
+        "height": 200,
+        "mode": "router",
+        "feed": 600,
+        "power": 1000,
+        "depth": 3,
+        "step": 1,
+        "safe": 5,
+        "plunge": 100,
+        "passes": 1,
+        "lead_in": 0,
+        "lead_out": 0,
+        "start_power": 100,
+        "end_power": 100,
+        "ramp_in": 0,
+        "ramp_out": 0,
+        "lead_shape": "straight",
+        "laser_pattern": "continuous",
+        "laser_dash": 3,
+        "laser_gap": 1,
+        "laser_bridge_count": 4,
+        "drill_peck": 0,
+        "drill_point_angle": 118,
+        "router_entry": "plunge",
+        "entry_angle": 3,
+        "entry_radius": 1,
+        "pen_lift": "z",
+        "pen_dwell": 0.2,
+        "pen_up_power": 0,
+        "pen_nib": 0,
+        "pen_nib_angle": 45,
+        "pen_tip": 0.4,
+        "paths": [
+          [
+            [
+              10,
+              10
+            ],
+            [
+              290,
+              10
+            ],
+            [
+              290,
+              190
+            ],
+            [
+              10,
+              190
+            ],
+            [
+              10,
+              10
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  "objects": [
+    {
+      "designLayerId": "default",
+      "name": "Engraved circle",
+      "paths": [
+        [
+          [
+            110,
+            100
+          ],
+          [
+            109.7433,
+            103.9158
+          ],
+          [
+            108.9778,
+            107.7646
+          ],
+          [
+            107.7164,
+            111.4805
+          ],
+          [
+            105.9808,
+            115
+          ],
+          [
+            103.8006,
+            118.2628
+          ],
+          [
+            101.2132,
+            121.2132
+          ],
+          [
+            98.2628,
+            123.8006
+          ],
+          [
+            95,
+            125.9808
+          ],
+          [
+            91.4805,
+            127.7164
+          ],
+          [
+            87.7646,
+            128.9778
+          ],
+          [
+            83.9158,
+            129.7433
+          ],
+          [
+            80,
+            130
+          ],
+          [
+            76.0842,
+            129.7433
+          ],
+          [
+            72.2354,
+            128.9778
+          ],
+          [
+            68.5195,
+            127.7164
+          ],
+          [
+            65,
+            125.9808
+          ],
+          [
+            61.7372,
+            123.8006
+          ],
+          [
+            58.7868,
+            121.2132
+          ],
+          [
+            56.1994,
+            118.2628
+          ],
+          [
+            54.0192,
+            115
+          ],
+          [
+            52.2836,
+            111.4805
+          ],
+          [
+            51.0222,
+            107.7646
+          ],
+          [
+            50.2567,
+            103.9158
+          ],
+          [
+            50,
+            100
+          ],
+          [
+            50.2567,
+            96.0842
+          ],
+          [
+            51.0222,
+            92.2354
+          ],
+          [
+            52.2836,
+            88.5195
+          ],
+          [
+            54.0192,
+            85
+          ],
+          [
+            56.1994,
+            81.7372
+          ],
+          [
+            58.7868,
+            78.7868
+          ],
+          [
+            61.7372,
+            76.1994
+          ],
+          [
+            65,
+            74.0192
+          ],
+          [
+            68.5195,
+            72.2836
+          ],
+          [
+            72.2354,
+            71.0222
+          ],
+          [
+            76.0842,
+            70.2567
+          ],
+          [
+            80,
+            70
+          ],
+          [
+            83.9158,
+            70.2567
+          ],
+          [
+            87.7646,
+            71.0222
+          ],
+          [
+            91.4805,
+            72.2836
+          ],
+          [
+            95,
+            74.0192
+          ],
+          [
+            98.2628,
+            76.1994
+          ],
+          [
+            101.2132,
+            78.7868
+          ],
+          [
+            103.8006,
+            81.7372
+          ],
+          [
+            105.9808,
+            85
+          ],
+          [
+            107.7164,
+            88.5195
+          ],
+          [
+            108.9778,
+            92.2354
+          ],
+          [
+            109.7433,
+            96.0842
+          ],
+          [
+            110,
+            100
+          ]
+        ]
+      ]
+    },
+    {
+      "designLayerId": "default",
+      "name": "Varying groove",
+      "paths": [
+        [
+          [
+            20,
+            20
+          ],
+          [
+            60,
+            30
+          ],
+          [
+            100,
+            20
+          ],
+          [
+            140,
+            30
+          ]
+        ]
+      ],
+      "depths": [
+        [
+          -0.5,
+          -1,
+          -1.5,
+          -0.75
+        ]
+      ]
+    },
+    {
+      "designLayerId": "layer_profile",
+      "name": "Outline",
+      "paths": [
+        [
+          [
+            10,
+            10
+          ],
+          [
+            290,
+            10
+          ],
+          [
+            290,
+            190
+          ],
+          [
+            10,
+            190
+          ],
+          [
+            10,
+            10
+          ]
+        ]
+      ]
+    },
+    {
+      "designLayerId": "default",
+      "name": "Own settings",
+      "paths": [
+        [
+          [
+            160,
+            60
+          ],
+          [
+            220,
+            60
+          ],
+          [
+            220,
+            120
+          ],
+          [
+            160,
+            120
+          ],
+          [
+            160,
+            60
+          ]
+        ]
+      ],
+      "operationSettings": {
+        "operation": "inside",
+        "depth": 2
+      }
+    },
+    {
+      "designLayerId": "default",
+      "name": "Not cut",
+      "output": false,
+      "paths": [
+        [
+          [
+            230,
+            140
+          ],
+          [
+            270,
+            140
+          ],
+          [
+            270,
+            170
+          ],
+          [
+            230,
+            170
+          ],
+          [
+            230,
+            140
+          ]
+        ]
+      ]
+    }
+  ],
+  "metadata": {
+    "name": "Layered router sample",
+    "created": "2026-12-23T00:00:00.000Z"
+  },
+  "extras": {
+    "designLayers": [
+      {
+        "id": "default",
+        "name": "Default",
+        "color": "#176a9a",
+        "visible": true,
+        "output": true,
+        "settings": {}
+      },
+      {
+        "id": "layer_profile",
+        "name": "Profile",
+        "color": "#c77829",
+        "visible": true,
+        "output": true,
+        "settings": {
+          "operation": "outside",
+          "depth": 3,
+          "step": 1
+        }
+      }
+    ]
+  }
+}
