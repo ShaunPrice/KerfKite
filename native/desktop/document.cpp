@@ -141,14 +141,21 @@ void Document::load(const std::string &text) {
     active_layer_ = "default";
 }
 
-std::string Document::save() const {
+Json Document::content() const {
     Json file = rest_;
     file["format"] = kFormat;
     file["settings"] = project();
     file["objects"] = state_.objects;
     file["extras"] = state_.extras;
     if (!file.contains("metadata")) file["metadata"] = Json::object();
-    return file.dump();
+    return file;
+}
+
+Document Document::copy() const {
+    Document out;
+    out.state_ = state_;
+    out.rest_ = rest_;
+    return out;
 }
 
 std::string Document::name() const {

@@ -25,7 +25,9 @@ public:
 
     // Replaces the document; throws ValueError and changes nothing when the text is no project.
     void load(const std::string &text);
-    std::string save() const;
+    std::string save() const { return content().dump(); }
+    Json content() const;   // the file, not yet as text
+    Document copy() const;  // without the steps to undo, to be written on another thread
     void clear();
 
     const Json &objects() const { return state_.objects; }

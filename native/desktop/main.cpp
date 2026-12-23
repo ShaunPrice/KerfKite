@@ -15,14 +15,14 @@ int main(int argc, char **argv) {
     arguments.addHelpOption();
     arguments.addVersionOption();
     arguments.addOption({"enable-hardware", "operator opt-in to physical controller ports; requires machine setup and supervised commissioning"});
-    arguments.addPositionalArgument("project", "a KerfKite project to open", "[project]");
+    arguments.addPositionalArgument("project", "a KerfKite project, or a drawing to import", "[project]");
     arguments.process(application);
     try {
         kerfkite::desktop::Workstation workstation(arguments.isSet("enable-hardware"));
         kerfkite::desktop::MainWindow window(workstation);
         window.resize(1280, 860);
         window.show();
-        if (!arguments.positionalArguments().isEmpty()) window.open(arguments.positionalArguments().constFirst());
+        if (!arguments.positionalArguments().isEmpty()) window.editor().open_file(arguments.positionalArguments().constFirst());
         const int result = QApplication::exec();
         workstation.close();
         return result;

@@ -17,6 +17,7 @@
 #include <cmath>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSlider>
 #include <QSplitter>
@@ -164,6 +165,8 @@ public:
             return false;
         }
     }
+    QString file() const override { return w_.file_; }
+    bool open_project(const std::string &text, const QString &opened) override { return w_.may_discard() && w_.load(text, QString(), opened); }
 
 private:
     MainWindow &w_;
@@ -334,7 +337,7 @@ void MainWindow::menus() {
         if (!chosen.isEmpty()) open(chosen);
     });
     const auto save_as = [this, filter] {
-        const QString chosen = QFileDialog::getSaveFileName(this, "Save project", file_.isEmpty() ? "design.cncstudio.json" : file_, filter);
+        const QString chosen = QFileDialog::getSaveFileName(this, "Save project", file_.isEmpty() ? suggested_name() : file_, filter);
         return !chosen.isEmpty() && save_to(chosen);
     };
     action("File", "save", "&Save", QKeySequence::Save, [this, save_as] { file_.isEmpty() ? save_as() : save_to(file_); });
@@ -418,7 +421,22 @@ bool MainWindow::may_discard() {
 
 bool MainWindow::open(const QString &name) {
     try {
-        document_.load(read_file(name));
+        return load(read_file(name), name, "Opened " + QFileInfo(name).fileName() + ".");
+    } catch (const std::exception &e) {
+        say(e.what(), true);
+        return false;
+    }
+}
+
+bool MainWindow::load(const std::string &project, const QString &name, const QString &opened) {
+    try {
+        document_.load(project);
+        if (document_.name().empty() && !name.isEmpty()) {  // a project without a name takes its file's
+            Json metadata = document_.metadata();
+            metadata["name"] = text(QFileInfo(name).fileName().remove(QRegularExpression("(\\.cncstudio)?\\.json$", QRegularExpression::CaseInsensitiveOption)).left(100));
+            document_.set_metadata(std::move(metadata));
+            document_.mark_saved();
+        }
     } catch (const std::exception &e) {
         say(e.what(), true);
         return false;
@@ -428,13 +446,20 @@ bool MainWindow::open(const QString &name) {
     changed();
     canvas_->fit();
     emit editor_->document_replaced();
-    say("Opened " + QFileInfo(name).fileName() + ".");
+    say(opened);
     return true;
+}
+
+QString MainWindow::suggested_name() const {
+    const QString name = text(document_.name()).replace(QRegularExpression("[^a-zA-Z0-9._ -]"), "_").trimmed();
+    return (name.isEmpty() ? "design" : name) + ".cncstudio.json";
 }
 
 bool MainWindow::save_to(const QString &name) {
     try {
-        write_file(name, document_.save());
+        const std::string project = document_.save();
+        if (project.size() > 4000000) throw ValueError("This project is larger than the 4 MB a project file may hold. Split the artwork into smaller projects.");
+        write_file(name, project);
     } catch (const std::exception &e) {
         say(e.what(), true);
         return false;
