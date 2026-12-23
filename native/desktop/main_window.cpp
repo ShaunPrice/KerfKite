@@ -99,7 +99,20 @@ public:
     const Json &preview() const override { return w_.preview_; }
     const Json &previewed_request() const override { return w_.request_; }
     const Json &status() const override { return w_.status_; }
-    void command(const char *path, Json data, const std::function<void(const Json &)> &done) override { w_.send(path, std::move(data), done); }
+    Json run_request() const override {
+        if (!w_.preview_current() || !w_.runnable_) throw ValueError("Preview the current drawing first.");
+        Json data = Json::object();
+        for (const auto &options : w_.run_options_) {
+            const Json more = options(w_.preview_);
+            if (more.is_object())
+                for (const auto &item : more.items()) data[item.key()] = item.value();
+        }
+        data["project"] = w_.request_;
+        return data;
+    }
+    void command(const char *path, Json data, const std::function<void(const Json &)> &done, const std::function<void(const Json &)> &refused) override {
+        w_.send(path, std::move(data), done, refused);
+    }
     void add_section(Tab tab, const QString &title, QWidget *content, bool open) override {
         auto *section = new Section(title, content, open);
         (w_.left_->has(tab) ? w_.left_ : w_.right_)->add_section(tab, section);
@@ -560,31 +573,29 @@ void MainWindow::show_status(const Json &status) {
     emit editor_->status_changed();
 }
 
-void MainWindow::send(const char *path, Json data, const std::function<void(const Json &)> &sent) {
+void MainWindow::send(const char *path, Json data, const std::function<void(const Json &)> &sent, const std::function<void(const Json &)> &refused) {
     ++sending_;
     // What needs an idle machine waits: a second press does not add up unseen. The parts see it as "commanding".
     show_status(Json(status_));
-    workstation_.command(path, std::move(data), [this, sent](const Json &answer) {
+    workstation_.command(path, std::move(data), [this, sent, refused](const Json &answer) {
         --sending_;
-        if (answer.contains("error")) say(text(string_of(answer, "error")), true);
-        else if (sent) sent(answer);
+        if (answer.contains("error")) {
+            say(text(string_of(answer, "error")), true);
+            if (refused) refused(answer);
+        } else if (sent) {
+            sent(answer);
+        }
         poll();
     });
 }
 
 void MainWindow::run() {
-    if (!preview_current() || !runnable_) return say("Preview the current drawing first.", true);
-    Json data = Json::object();
+    Json data;
     try {
-        for (const auto &options : run_options_) {
-            const Json more = options(preview_);
-            if (more.is_object())
-                for (const auto &item : more.items()) data[item.key()] = item.value();
-        }
+        data = editor_->run_request();
     } catch (const std::exception &e) {
         return say(e.what(), true);
     }
-    data["project"] = request_;
     data["confirmed"] = confirmed_->isChecked();
     confirmed_->setChecked(false);  // for this job only
     send("/api/run", std::move(data), [this](const Json &answer) { say("Job sent: " + QString::number(static_cast<long long>(number_of(answer, "lines"))) + " lines."); });
