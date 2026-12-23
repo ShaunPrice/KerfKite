@@ -2,6 +2,7 @@
 #include <QPlainTextEdit>
 #include <QVBoxLayout>
 
+#include "../../form.hpp"
 #include "image_panel.hpp"
 #include "library.hpp"
 #include "text_panel.hpp"
@@ -17,9 +18,10 @@ void show_licences(Editor &editor) {
         dialog = new QDialog(editor.window());
         dialog->setObjectName("fontLicences");
         dialog->setWindowTitle("Licences of the bundled fonts");
-        dialog->resize(640, 560);
+        open_at(dialog, 640, 560);
         auto *words = new QPlainTextEdit;
         words->setReadOnly(true);
+        words->setAccessibleName(dialog->windowTitle());
         for (const char *name : {"Lora", "Montserrat", "CormorantGaramond"}) words->appendPlainText(text(artwork::bundled(QString(name) + "-OFL.txt")) + "\n");
         words->moveCursor(QTextCursor::Start);
         auto *column = new QVBoxLayout(dialog);

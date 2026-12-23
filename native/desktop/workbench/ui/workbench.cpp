@@ -8,6 +8,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "../../form.hpp"
 #include "inside.hpp"
 
 namespace kerfkite {
@@ -38,7 +39,7 @@ Beside::Beside(Editor &editor, const char *name, const QString &title, const QSi
     setWindowTitle(title);
     setWindowFlag(Qt::WindowContextHelpButtonHint, false);
     setModal(false);
-    resize(size);
+    open_at(this, size.width(), size.height());
 }
 
 void Beside::bring() {

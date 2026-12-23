@@ -19,16 +19,13 @@ constexpr size_t kClamps = 64;
 QLineEdit *measure(const std::string &name) {
     auto *field = new QLineEdit;
     field->setObjectName(text(name));
-    auto *numbers = new QDoubleValidator(-1000000, 1000000, 4, field);
-    numbers->setLocale(QLocale::c());
-    numbers->setNotation(QDoubleValidator::StandardNotation);
-    field->setValidator(numbers);
+    field->setValidator(new NumberRule(-1000000, 1000000, 4, field));
     field->setPlaceholderText("mm");
     return field;
 }
 Json value_of(const QLineEdit *field) {
     bool read = false;
-    const double value = QLocale::c().toDouble(field->text(), &read);
+    const double value = typed_number(field->text(), &read);
     return read ? Json(value) : Json();
 }
 void set(QLineEdit *field, const Json *value) { field->setText(value && value->is_number() ? text(plain(value->get<double>())) : QString()); }

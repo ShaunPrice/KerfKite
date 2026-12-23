@@ -180,15 +180,6 @@ void Proof::paintEvent(QPaintEvent *) {
     painter.strokePath(path_, pen);
 }
 
-bool Panel::event(QEvent *event) {
-    const bool done = QWidget::event(event);
-    if (layout() && (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show)) {
-        const int needed = layout()->hasHeightForWidth() ? layout()->totalHeightForWidth(width()) : layout()->totalMinimumSize().height();
-        if (needed != minimumHeight()) setMinimumHeight(needed);
-    }
-    return done;
-}
-
 Fields::Fields(QWidget *parent) : QWidget(parent), form_(new QFormLayout(this)) {
     form_->setContentsMargins(0, 0, 0, 0);
     form_->setRowWrapPolicy(QFormLayout::WrapLongRows);

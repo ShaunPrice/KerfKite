@@ -80,7 +80,7 @@ QWidget *labelled(QLabel *label, QWidget *field) {
 
 QLabel *heading(const QString &text) {
     auto *label = new QLabel(text);
-    label->setStyleSheet("font-weight:bold;color:#5a6b74;padding-top:6px");
+    label->setProperty("heading", true);
     return label;
 }
 

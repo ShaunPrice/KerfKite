@@ -89,6 +89,8 @@ public:
         library_.empty() ? name_->setFocus() : list_->setFocus();
     }
 
+    bool edited() const { return isVisible() && dirty(); }
+
     void run_draft() {
         act([this] {
             const Json draft = read_draft(true);
@@ -506,6 +508,10 @@ void run_saved_macro(Editor &editor, const std::string &name, const Json &parame
 
 void add_macros(Editor &editor) {
     editor.add_action("Tools", "cad_macros", "CAD &macros…", QKeySequence(), [&editor] { open_macros(editor); });
+    editor.add_draft([&editor] {
+        const MacroLibrary *macros = inside(editor).macros;
+        return QString(macros && macros->edited() ? "The CAD macro" : "");
+    });
 }
 
 }  // namespace desktop

@@ -128,8 +128,7 @@ public:
     void show_section(const QString &title) override {
         const auto found = w_.sections_.find(title);
         if (found == w_.sections_.end()) return;
-        (w_.left_->has(found->second.first) ? w_.left_ : w_.right_)->show_tab(found->second.first);
-        found->second.second->open(true);
+        (w_.left_->has(found->second.first) ? w_.left_ : w_.right_)->show_section(found->second.first, found->second.second);
     }
     QAction *add_action(const QString &menu, const char *name, const QString &label, const QKeySequence &keys, const std::function<void()> &run) override {
         QAction *made = w_.menu(menu)->addAction(label);
@@ -142,6 +141,7 @@ public:
     }
     const std::vector<QAction *> &actions() const override { return w_.actions_; }
     QStringList sections() const override { return w_.section_names_; }
+    void add_draft(std::function<QString()> unsaved) override { w_.drafts_.push_back(std::move(unsaved)); }
     void add_import(const QString &label, const QStringList &patterns, std::function<void(const QString &)> open) override {
         QAction *made = w_.import_->addAction(label + "…");
         w_.actions_.push_back(made);
@@ -262,7 +262,8 @@ QWidget *MainWindow::workspace() {
     canvas_ = new Canvas(document_, this);
     column->addWidget(canvas_, 1);
     auto *row = new QHBoxLayout;
-    row->setContentsMargins(6, 0, 6, 0);
+    row->setContentsMargins(4, 0, 4, 0);
+    row->setSpacing(4);
     column->addLayout(row);
     row->addWidget(button("preview", "Preview toolpath"));
     connect(buttons_["preview"], &QPushButton::clicked, this, &MainWindow::generate);
@@ -387,6 +388,11 @@ void MainWindow::menus() {
     action("Edit", "undo", "&Undo", QKeySequence::Undo, [step] { step(&Document::undo); });
     action("Edit", "redo", "&Redo", QKeySequence::Redo, [step] { step(&Document::redo); });
     action("View", "fit", "&Fit work area", QKeySequence("Ctrl+0"), [this] { canvas_->fit(); });
+    // For a narrow screen. The machine's side stays: STOP is on it.
+    auto *beside = action("View", "design_panel", "Show the &design tabs", QKeySequence(Qt::Key_F9), [this] { left_->setVisible(named_["design_panel"]->isChecked()); });
+    beside->setCheckable(true);
+    beside->setChecked(true);
+    connect(left_, &SidePanel::shown_or_hidden, beside, [this, beside] { beside->setChecked(!left_->isHidden()); });
     action("View", "preview_action", "&Preview toolpath", QKeySequence("Ctrl+P"), [this] { generate(); });
     action("Help", "about", "&About KerfKite", QKeySequence(), [this] {
         QMessageBox::about(this, "KerfKite",
@@ -655,6 +661,12 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         leaving_ = true;
     }
     if (!may_discard()) return event->ignore();
+    QStringList drafts;
+    for (const auto &unsaved : drafts_)
+        if (const QString name = unsaved(); !name.isEmpty()) drafts << name;
+    if (!drafts.isEmpty() && QMessageBox::question(this, "KerfKite", drafts.join(" and ") + (drafts.size() > 1 ? " have" : " has") + " edits that are not saved. Leave them?",
+                                                   QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Discard)
+        return event->ignore();
     timer_->stop();
     save_layout();
     event->accept();
@@ -781,18 +793,27 @@ void MainWindow::set_colours() {
     const int dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
     if (dark == dark_) return;
     dark_ = dark;
-    setStyleSheet(QString("QLabel#notice{padding:8px;border-radius:4px;background:#fff5e6;border:1px solid #e5c08d;color:#6b4410}"
-                          "QLabel#notice[error=\"true\"]{background:#fdeeee;border-color:#dcb5b5;color:#8a2323}"
-                          "QPushButton#stop{background:#b3261e;color:white;font-weight:bold;padding:10px;border-radius:4px}"
-                          "QPushButton#stop:disabled{background:%1;color:%2}"
-                          "QLabel[error=\"true\"]{color:%3}"
-                          "QLabel[hint=\"true\"]{color:%4}")
-                      .arg(dark ? "#4a3533" : "#d9c3c1", dark ? "#b59a97" : "#6f5653", dark ? "#ff9a8f" : "#b3261e", dark ? "#a9bac2" : "#5a6b74") +
-                  // A box to tick has to be seen: the style's own outline is lost on a dark window.
-                  (dark ? "QCheckBox::indicator{width:14px;height:14px;border:1px solid #9fb1ba;border-radius:3px;background:#161a1d}"
-                          "QCheckBox::indicator:checked{background:#176a9a;image:url(:/kerfkite/check.png)}"
-                          "QCheckBox::indicator:disabled{border-color:#5d6a71}"
-                        : ""));
+    const auto either = [&](const char *light, const char *dark_one) { return QString(dark ? dark_one : light); };
+    const QString warm = either("background:#fff5e6;border:1px solid #e5c08d;color:#6b4410", "background:#43361f;border:1px solid #8a6b36;color:#f5dcae"),
+                  red = either("background:#fdeeee;border:1px solid #dcb5b5;color:#8a2323", "background:#4a2b29;border:1px solid #8f5450;color:#ffc9c2"),
+                  green = either("background:#e8f4ee;border:1px solid #9cc8b2;color:#1d4a34", "background:#203b2f;border:1px solid #4b8066;color:#c4ead6");
+    QString sheet = "QLabel#notice{padding:8px;border-radius:4px;" + warm + "}QLabel#notice[error=\"true\"]{" + red + "}"
+                    "QPushButton#stop{background:#b3261e;color:white;font-weight:bold;padding:10px;border-radius:4px}"
+                    "QPushButton#stop:disabled{" + either("background:#d9c3c1;color:#6f5653", "background:#4a3533;color:#b59a97") + "}"
+                    "QLabel[error=\"true\"]{color:" + either("#b3261e", "#ff9a8f") + "}QLabel[hint=\"true\"]{color:" + either("#5a6b74", "#a9bac2") + "}"
+                    "QLabel[caution=\"true\"]{color:" + either("#8a4b10", "#ecb873") + "}"
+                    "QLabel[heading=\"true\"]{font-weight:bold;padding-top:6px;color:" + either("#5a6b74", "#a9bac2") + "}"
+                    "QLabel#costResult{padding:8px;border-radius:4px;" + either("background:#eaf0f4;color:#1f343d", "background:#2f3d45;color:#e3edf1") + "}";
+    for (const auto &[status, look] : {std::pair{"avoid", red}, {"conditional", warm}, {"candidate", green}})
+        sheet += QString("QFrame#guide-verdict[status=\"%1\"]{border-radius:4px;%2}QFrame#guide-verdict[status=\"%1\"] QLabel{%3}")
+                     .arg(status, look, look.mid(look.lastIndexOf("color:")));
+    // A box to tick has to be seen: the style's own outline is lost on a dark window.
+    if (dark)
+        for (const char *kind : {"QCheckBox", "QListView", "QTreeView"})
+            sheet += QString("%1::indicator{width:14px;height:14px;border:1px solid #9fb1ba;border-radius:3px;background:#161a1d}"
+                             "%1::indicator:checked{background:#176a9a;image:url(:/kerfkite/check.png)}%1::indicator:disabled{border-color:#5d6a71}")
+                         .arg(kind);
+    setStyleSheet(sheet);
 }
 
 void MainWindow::changeEvent(QEvent *event) {

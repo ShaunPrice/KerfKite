@@ -99,6 +99,7 @@ private:
     std::unique_ptr<Host> editor_;
     std::vector<std::function<void(Json &)>> request_steps_;
     std::vector<std::function<Json(const Json &)>> run_options_;
+    std::vector<std::function<QString()>> drafts_;
     struct Kind {
         QString label;
         QStringList patterns;

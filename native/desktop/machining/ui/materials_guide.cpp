@@ -370,7 +370,7 @@ public:
         setObjectName("materials-guide");
         setWindowTitle("Materials guide");
         setModal(false);
-        resize(980, 760);
+        open_at(this, 980, 760);
         for (const Json &material : catalogue().at("materials")) materials_.push_back(&material);
         std::sort(materials_.begin(), materials_.end(), [](const Json *a, const Json *b) { return name_of(*a).compare(name_of(*b), Qt::CaseInsensitive) < 0; });
         auto *page = new QVBoxLayout(this);
@@ -597,9 +597,7 @@ private:
         title_->setText(name_of(*material));
         description_->setText(text(string_of(*material, "description")));
         verdict_->setProperty("status", text(found.status));
-        verdict_->setStyleSheet(avoid                           ? "QFrame#guide-verdict{background:#fdeeee;border:1px solid #dcb5b5;border-radius:4px}"
-                                : found.status == "conditional" ? "QFrame#guide-verdict{background:#fff5e6;border:1px solid #e5c08d;border-radius:4px}"
-                                                                : "QFrame#guide-verdict{background:#e8f4ee;border:1px solid #9cc8b2;border-radius:4px}");
+        verdict_->setStyleSheet(verdict_->styleSheet());  // read again
         context_->setText(tool_->currentText() + QString(" \xc2\xb7 ") + operation_->currentText());
         judgement_->setText(kVerdict.at(found.status));
         advice_->setText(text(found.advice));

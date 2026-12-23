@@ -18,7 +18,7 @@ namespace kerfkite {
 namespace desktop {
 namespace artwork {
 
-class RasterPanel : public Panel {
+class RasterPanel : public QWidget {
     Q_OBJECT
 public:
     explicit RasterPanel(Editor &editor);
@@ -48,7 +48,7 @@ private:
     QTimer *soon_;
 };
 
-class MaterialPanel : public Panel {
+class MaterialPanel : public QWidget {
     Q_OBJECT
 public:
     explicit MaterialPanel(Editor &editor);
@@ -61,7 +61,7 @@ private:
 };
 
 // Its picture and trace are also what the camera registration of the bed places: found by its name, cameraTracePanel.
-class TracePanel : public Panel {
+class TracePanel : public QWidget {
     Q_OBJECT
 public:
     explicit TracePanel(Editor &editor);

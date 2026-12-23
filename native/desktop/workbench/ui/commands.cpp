@@ -44,9 +44,7 @@ Json field(const Json &object, const char *name) {
 void tell(QLabel *label, const QString &text, bool error) {
     label->setText(text);
     label->setVisible(!text.isEmpty());
-    if (label->property("error").toBool() == error && label->property("error").isValid()) return;
-    label->setProperty("error", error);
-    label->setStyleSheet(label->styleSheet());  // read again
+    mark_error(label, error);
 }
 
 }  // namespace
@@ -556,6 +554,8 @@ public:
         });
     }
 
+    bool edited() const { return open_ && source_->toPlainText() != last_; }
+
     void open_chosen(bool only_chosen) {
         if (applying_) return;
         const Target next = scripts_.target(true);
@@ -597,7 +597,7 @@ private:
         return active_.epoch == b.epoch && active_.object == b.object && active_.original == b.original && active_.model == b.model &&
                string_of(active_.feature, "id") == string_of(b.feature, "id");
     }
-    bool may_replace() { return !open_ || source_->toPlainText() == last_ || editor_.ask_yes("Discard the unapplied script edits?"); }
+    bool may_replace() { return !edited() || editor_.ask_yes("Discard the unapplied script edits?"); }
 
     void clear_preview() {
         ++ticket_;
@@ -866,10 +866,10 @@ public:
         auto *row = new QHBoxLayout;
         column->addLayout(row);
         line_ = new CommandLine(editor);
-        auto *label = new QLabel("Command");
-        label->setBuddy(line_);
-        label->setToolTip("Press / to type a command.");
-        row->addWidget(label);
+        label_ = new QLabel("Command");
+        label_->setBuddy(line_);
+        label_->setToolTip("Press / to type a command.");
+        row->addWidget(label_);
         row->addWidget(line_, 1);
         row->addWidget(run_ = push("cad-command-run", "Run", this, [this] { enter(); }));
         pick_ = new QToolButton;
@@ -880,8 +880,8 @@ public:
         pick_->setToolTip("Click the drawing to type its coordinates into the command. Hold Alt for hundredths of a millimetre.");
         row->addWidget(pick_);
         row->setSpacing(4);
-        row->addWidget(push("cad-script-open", "Script…", this, [this] { open_cad_script(editor_); }));
-        row->addWidget(push("cad-macros-open", "Macros…", this, [this] { open_macros(editor_); }));
+        row->addWidget(script_ = push("cad-script-open", "Script…", this, [this] { open_cad_script(editor_); }));
+        row->addWidget(macros_ = push("cad-macros-open", "Macros…", this, [this] { open_macros(editor_); }));
         help_ = new QToolButton;
         help_->setObjectName("cad-command-help");
         help_->setText("?");
@@ -890,7 +890,7 @@ public:
         row->addWidget(help_);
         // As narrow as their words, so that the line has the room.
         for (auto *button : findChildren<QPushButton *>()) button->setFixedWidth(button->fontMetrics().horizontalAdvance(button->text()) + 18);
-        line_->setMinimumWidth(120);
+        line_->setMinimumWidth(90);
         result_ = new QLabel;
         result_->setObjectName("cad-command-result");
         result_->setWordWrap(true);
@@ -926,6 +926,7 @@ public:
         line_->selectAll();
     }
     void say(const QString &message, bool error) { tell(result_, message, error); }
+    QSize minimumSizeHint() const override { return {230, QWidget::minimumSizeHint().height()}; }
 
     void enter() {
         const QString typed = line_->text().trimmed();
@@ -948,10 +949,22 @@ public:
         });
     }
 
+protected:
+    // The line keeps its room beside a narrow drawing; what gives way is in the Tools menu too.
+    void resizeEvent(QResizeEvent *event) override {
+        QWidget::resizeEvent(event);
+        int room = width() - 150;
+        for (QWidget *each : std::initializer_list<QWidget *>{run_, help_, script_, macros_, pick_, label_}) {
+            room -= each->sizeHint().width() + 4;
+            each->setVisible(room >= 0);
+        }
+    }
+
 private:
     Editor &editor_;
     CommandLine *line_;
-    QPushButton *run_;
+    QLabel *label_;
+    QPushButton *run_, *script_, *macros_;
     QToolButton *pick_, *help_;
     QLabel *result_, *reference_;
     std::unique_ptr<PointPicker> picker_;
@@ -997,6 +1010,10 @@ void add_commands(Editor &editor) {
     line->setShortcuts({QKeySequence("/"), QKeySequence("Ctrl+Shift+K")});
     editor.add_action("Tools", "cad_script", "CAD &script…", QKeySequence(), [&editor] { open_cad_script(editor); });
     editor.add_import("CAD script", {"*.scad"}, [&editor](const QString &file) { open_cad_script_file(editor, file); });
+    editor.add_draft([&editor] {
+        const ScriptEditor *script = inside(editor).script;
+        return QString(script && script->edited() ? "The CAD script" : "");
+    });
 }
 
 }  // namespace desktop

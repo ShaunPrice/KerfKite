@@ -129,8 +129,12 @@ void PartPanel::refresh(bool forms) {
     // The fields are made anew; the one that was being used is taken up again.
     QWidget *used = QApplication::focusWidget();
     const QString name = used && isAncestorOf(used) ? used->objectName() : QString();
-    parameters();
-    form();
+    try {
+        parameters();
+        form();
+    } catch (const std::exception &) {  // in a project of another program's making
+        form_->addWidget(hint("This feature's values cannot be read, so it cannot be changed here. Undo, or remove it from the project file."));
+    }
     if (name.isEmpty()) return;
     if (auto *field = findChild<QLineEdit *>(name)) field->setFocus();
 }

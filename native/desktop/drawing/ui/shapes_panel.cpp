@@ -32,7 +32,7 @@ QIcon icon_of(const Paths &paths) {
     picture.fill(Qt::transparent);
     QPainter painter(&picture);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(QColor("#176a9a"), 1.4));
+    painter.setPen(QPen(QColor(QApplication::palette().color(QPalette::Button).lightness() < 128 ? "#8fc7e6" : "#176a9a"), 1.4));
     const Box box = bounds(paths);
     const double scale = std::min(32 / (box[2] - box[0]), 20 / (box[3] - box[1]));
     for (const Path &path : paths) {
@@ -45,7 +45,7 @@ QIcon icon_of(const Paths &paths) {
 
 class ShapeButton : public QPushButton {
 public:
-    ShapeButton(const char *name, const QString &label, const Paths &picture) : QPushButton(icon_of(picture), label) {
+    ShapeButton(const char *name, const QString &label, const Paths &picture) : QPushButton(icon_of(picture), label), picture_(picture) {
         setObjectName(name);
         setAutoDefault(false);
         setIconSize({36, 24});
@@ -57,6 +57,10 @@ protected:
     void mousePressEvent(QMouseEvent *event) override {
         from_ = event->pos();
         QPushButton::mousePressEvent(event);
+    }
+    void changeEvent(QEvent *event) override {
+        QPushButton::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange) setIcon(icon_of(picture_));
     }
     void mouseMoveEvent(QMouseEvent *event) override {
         if (!(event->buttons() & Qt::LeftButton) || (event->pos() - from_).manhattanLength() < QApplication::startDragDistance())
@@ -71,6 +75,7 @@ protected:
     }
 
 private:
+    Paths picture_;
     QPoint from_;
 };
 

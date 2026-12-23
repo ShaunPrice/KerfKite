@@ -6,8 +6,29 @@
 #include <cstdio>
 #include <string>
 
+#include "form.hpp"
 #include "main_window.hpp"
 #include "workbench/ui/assistant.hpp"
+
+namespace {
+
+// What nothing else caught does not end the program with the work in it.
+class Application : public QApplication {
+public:
+    using QApplication::QApplication;
+    bool notify(QObject *to, QEvent *event) override {
+        try {
+            return QApplication::notify(to, event);
+        } catch (const std::exception &e) {
+            for (QWidget *window : topLevelWidgets())
+                if (auto *main = qobject_cast<kerfkite::desktop::MainWindow *>(window))
+                    main->editor().say("KerfKite could not do that: " + QString(e.what()) + ". Save your project under another name and try again.", true);
+            return true;
+        }
+    }
+};
+
+}  // namespace
 
 int main(int argc, char **argv) {
     // An assistant's dialogs are answered for it, which only Qt's own can be.
@@ -16,7 +37,7 @@ int main(int argc, char **argv) {
             QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
             QApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
         }
-    QApplication application(argc, argv);
+    Application application(argc, argv);
     QApplication::setApplicationName("KerfKite");
     QApplication::setApplicationVersion(KERFKITE_VERSION);
     QCommandLineParser arguments;
@@ -38,7 +59,7 @@ int main(int argc, char **argv) {
     try {
         kerfkite::desktop::Workstation workstation(arguments.isSet("enable-hardware"));
         kerfkite::desktop::MainWindow window(workstation);
-        window.resize(1280, 860);
+        kerfkite::desktop::open_at(&window, 1280, 860);
         window.restore_layout();
         window.show();
         if (!arguments.positionalArguments().isEmpty()) window.editor().open_file(arguments.positionalArguments().constFirst());

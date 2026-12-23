@@ -97,7 +97,7 @@ Stage::Stage(Modeller &modeller) : modeller_(modeller), view_(new View3D) {
     connect(&modeller_, &Modeller::lesson_changed, this, [this] { show_lesson(); });
     connect(&modeller_, &Modeller::status_changed, this, [this] {
         status_->setText(modeller_.said());
-        status_->setStyleSheet(modeller_.said_error() ? "color:#b3261e;font-weight:bold" : "");
+        mark_error(status_, modeller_.said_error());
     });
     show_mesh();
     show_lesson();

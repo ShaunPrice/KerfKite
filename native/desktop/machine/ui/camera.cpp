@@ -311,7 +311,7 @@ void CameraRegistration::show_fields() {
 void CameraRegistration::typed(bool work) {
     const auto value = [](const QLineEdit *box) {
         bool sound = false;
-        const double number = QLocale::c().toDouble(box->text(), &sound);
+        const double number = typed_number(box->text(), &sound);
         return sound ? number : std::nan("");
     };
     Mark &mark = marks_[static_cast<size_t>(marker())];
