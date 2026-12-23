@@ -1,97 +1,15 @@
 // The desktop editor's window, worked as an operator would, against the simulator and an emulated GRBL controller.
-// No screen is needed: QT_QPA_PLATFORM=offscreen. With a folder name, saves a picture of the window at some steps.
-#include <QAbstractButton>
-#include <QApplication>
-#include <QCheckBox>
-#include <QComboBox>
-#include <QDoubleSpinBox>
-#include <QElapsedTimer>
-#include <QFile>
-#include <QLabel>
-#include <QListWidget>
-#include <QMessageBox>
-#include <QMouseEvent>
-#include <QPushButton>
-#include <QStatusBar>
-#include <QTemporaryDir>
-#include <QThread>
-#include <QTimer>
-#include <cmath>
-#include <cstdio>
+// No screen is needed: QT_QPA_PLATFORM=offscreen. window_selftest [folder for pictures, or -] [part]
+#include "desktop/bench.hpp"
 
-#include "../desktop/main_window.hpp"
-#include "firmware_emulator.hpp"
-
-using namespace kerfkite::desktop;
-using kerfkite::Json;
-using kerfkite::server::MachineOptions;
-using kerfkite::server::PortInfo;
+using namespace bench;
 
 namespace {
-
-int checks = 0, failed = 0;
-QString pictures;
-std::function<QString()> message;  // the window's message line, for a failed check
-
-#define CHECK(condition) check((condition), #condition, __LINE__)
-void check(bool holds, const char *what, int line) {
-    ++checks;
-    if (!holds) {
-        ++failed;
-        std::printf("line %d: %s  [%s]\n", line, what, message ? message().toUtf8().constData() : "");
-    }
-}
-
-struct Bench {
-    explicit Bench(bool hardware, MachineOptions machine = MachineOptions()) : workstation(hardware, std::move(machine)), window(workstation) {
-        window.resize(1280, 900);
-        window.show();
-        QApplication::processEvents();
-        message = [this] { return said(); };
-    }
-    ~Bench() { message = nullptr; }
-    template <class T> T *find(const char *name) {
-        T *found = window.findChild<T *>(name);
-        if (!found) std::printf("no %s\n", name), ++failed;
-        return found;
-    }
-    QPushButton *button(const char *name) { return find<QPushButton>(name); }
-    bool until(const std::function<bool()> &done, int milliseconds = 15000) {
-        QElapsedTimer timer;
-        timer.start();
-        while (!done()) {
-            if (timer.elapsed() > milliseconds) return false;
-            QApplication::processEvents(QEventLoop::AllEvents, 5);
-            QThread::msleep(1);
-        }
-        return true;
-    }
-    void press(const char *name) {
-        CHECK(button(name)->isEnabled());
-        button(name)->click();
-    }
-    QString said() { return window.statusBar()->currentMessage(); }
-    QString state() { return find<QLabel>("state")->text(); }
-    bool says(const char *part) {
-        return until([&] { return said().contains(part); });
-    }
-    void picture(const char *name) {
-        if (!pictures.isEmpty()) window.grab().save(pictures + "/" + name + ".png");
-    }
-    void mouse(QEvent::Type type, const QPointF &at, Qt::MouseButton one, Qt::MouseButtons held) {
-        QWidget *canvas = window.centralWidget();
-        QMouseEvent event(type, at, canvas->mapToGlobal(at), one, held, Qt::NoModifier);
-        QApplication::sendEvent(canvas, &event);
-    }
-
-    Workstation workstation;
-    MainWindow window;
-};
 
 void drawing() {
     Bench b(false);
     Document &d = b.window.document();
-    auto *canvas = qobject_cast<Canvas *>(b.window.centralWidget());
+    auto *canvas = b.canvas();
     b.press("rectangle");
     b.press("ellipse");
     CHECK(d.objects().size() == 2 && canvas->selected() == 1);
@@ -257,7 +175,7 @@ void controller() {
 int main(int argc, char **argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication application(argc, argv);
-    if (argc == 2) pictures = argv[1];
+    if (argc > 1 && QString(argv[1]) != "-") pictures = argv[1];
     // The questions before a machine moves are answered as an operator who means it.
     QTimer yes;
     QObject::connect(&yes, &QTimer::timeout, [] {
@@ -265,9 +183,14 @@ int main(int argc, char **argv) {
             if (QAbstractButton *button = box->button(QMessageBox::Yes)) button->click();
     });
     yes.start(5);
-    drawing();
-    simulator();
-    controller();
+    // With a second argument, only the part of that name.
+    const QString only = argc > 2 ? QString(argv[2]) : QString();
+    const std::pair<const char *, void (*)()> parts[] = {{"window", drawing},          {"window", simulator},         {"window", controller},
+                                                         {"drawing", test_drawing},   {"artwork", test_artwork},   {"files", test_files},
+                                                         {"machining", test_machining}, {"surfaces", test_surfaces}, {"solid", test_solid},
+                                                         {"machine", test_machine}};
+    for (const auto &part : parts)
+        if (only.isEmpty() || only == part.first) part.second();
     std::printf("%d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

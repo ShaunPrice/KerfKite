@@ -32,24 +32,70 @@ void Canvas::refresh() {
         }
         shapes_.push_back(std::move(shape));
     }
-    if (selected_ >= static_cast<int>(shapes_.size())) selected_ = -1;
+    for (const size_t index : selection_)
+        if (index >= shapes_.size()) {
+            selection_.clear();
+            break;
+        }
     if (fitted_) fit();
     update();
 }
 
 void Canvas::select(int index) {
-    selected_ = index;
+    if (index < 0) select(std::vector<size_t>());
+    else select(std::vector<size_t>{static_cast<size_t>(index)});
+}
+
+void Canvas::select(std::vector<size_t> indexes) {
+    selection_ = std::move(indexes);
     update();
 }
 
+bool Canvas::chosen(size_t index) const { return std::find(selection_.begin(), selection_.end(), index) != selection_.end(); }
+
 void Canvas::show_toolpath(const Json &segments) {
-    cuts_ = QPainterPath();
-    if (segments.is_array())
-        for (const Json &s : segments) {
-            const QPointF a(s.at(0).get<double>(), s.at(1).get<double>()), b(s.at(2).get<double>(), s.at(3).get<double>());
-            if (cuts_.elementCount() == 0 || cuts_.currentPosition() != a) cuts_.moveTo(a);
-            cuts_.lineTo(b);
+    Json preview = Json::object();
+    preview["segments"] = segments;
+    show_preview(preview);
+}
+
+void Canvas::show_preview(const Json &preview) {
+    cuts_.clear();
+    holes_.clear();
+    progress_ = 1;
+    const Json *segments = preview.is_object() && preview.contains("segments") ? &preview.at("segments") : nullptr;
+    if (segments && segments->is_array()) {
+        const bool laser = preview.contains("mode") && preview.at("mode") == Json("laser");
+        const double full = std::max(1e-9, document_.number("power"));
+        for (const Json &s : *segments) {
+            const bool powered = s.size() > 5 && s.at(5).is_number();
+            if (laser && powered && s.at(5).get<double>() == 0) continue;
+            const double share = powered ? s.at(5).get<double>() / full : 1;
+            cuts_.push_back({QLineF(s.at(0).get<double>(), s.at(1).get<double>(), s.at(2).get<double>(), s.at(3).get<double>()),
+                             std::max(0, std::min(10, static_cast<int>(std::lround(share * 10))))});
         }
+    }
+    if (preview.is_object() && preview.contains("drill_holes") && preview.at("drill_holes").is_array())
+        for (const Json &hole : preview.at("drill_holes")) holes_.push_back({hole.at(0).get<double>(), hole.at(1).get<double>(), hole.at(2).get<double>()});
+    update();
+}
+
+void Canvas::show_progress(double share) {
+    progress_ = std::max(0.0, std::min(1.0, share));
+    update();
+}
+
+void Canvas::add_overlay(std::function<void(QPainter &, const Canvas &)> paint) {
+    overlays_.push_back(std::move(paint));
+    update();
+}
+
+void Canvas::set_tool(CanvasTool *tool) {
+    if (tool == tool_) return;
+    CanvasTool *was = tool_;
+    tool_ = tool;
+    if (was) was->ended();
+    setCursor(tool ? Qt::CrossCursor : Qt::ArrowCursor);
     update();
 }
 
@@ -63,10 +109,15 @@ void Canvas::show_machine(const Json &position) {
 }
 
 void Canvas::fit() {
-    const double width = std::max(1.0, document_.number("width")), height = std::max(1.0, document_.number("height"));
-    scale_ = std::max(0.01, std::min((this->width() - 60) / width, (this->height() - 60) / height));
-    origin_ = QPointF((this->width() - width * scale_) / 2, (this->height() + height * scale_) / 2);
+    fit_box({0, 0, document_.number("width"), document_.number("height")});
     fitted_ = true;
+}
+
+void Canvas::fit_box(const Box &box) {
+    const double width = std::max(1.0, box[2] - box[0]), height = std::max(1.0, box[3] - box[1]);
+    scale_ = std::max(0.02, std::min(200.0, std::min((this->width() - 60) / width, (this->height() - 60) / height)));
+    origin_ = QPointF((this->width() - width * scale_) / 2 - box[0] * scale_, (this->height() + height * scale_) / 2 + box[1] * scale_);
+    fitted_ = false;
     update();
 }
 
@@ -96,20 +147,42 @@ void Canvas::paintEvent(QPaintEvent *) {
     for (size_t i = 0; i < shapes_.size(); ++i) {
         const Drawn &shape = shapes_[i];
         if (!shape.visible) continue;
-        const bool chosen = static_cast<int>(i) == selected_;
+        const bool chosen = this->chosen(i);
         QPen pen(chosen ? QColor("#c77829") : shape.color, chosen ? 2.5 : 1.5, shape.output ? Qt::SolidLine : Qt::DashLine);
         pen.setCosmetic(true);
         painter.setPen(pen);
         const QPointF shift = chosen && drag_ == Drag::Object ? by_ : QPointF();
         painter.drawPath(shift.isNull() ? shape.path : shape.path.translated(shift));
     }
-    if (!cuts_.isEmpty()) {
-        QPen pen(QColor(0, 140, 90, 170), 1.2);
+    if (!cuts_.empty()) {
+        // From blue where the power is low to red at the set power, as the web editor shows it.
+        const size_t shown = static_cast<size_t>(std::ceil(progress_ * static_cast<double>(cuts_.size())));
+        std::vector<QLineF> lines[11];
+        for (size_t i = 0; i < shown; ++i) lines[cuts_[i].strength].push_back(cuts_[i].line);
+        for (int bin = 0; bin <= 10; ++bin) {
+            if (lines[bin].empty()) continue;
+            QColor color = bin == 10 ? QColor(0, 140, 90) : QColor::fromHsl(210 - bin * 16, 190, 115);
+            color.setAlpha(170);
+            QPen pen(color, 1.4);
+            pen.setCosmetic(true);
+            painter.setPen(pen);
+            painter.drawLines(lines[bin].data(), static_cast<int>(lines[bin].size()));
+        }
+    }
+    if (!holes_.empty()) {
+        QPen pen(QColor("#116d80"), 2);
         pen.setCosmetic(true);
         painter.setPen(pen);
-        painter.drawPath(cuts_);
+        for (const auto &hole : holes_) painter.drawEllipse(QPointF(hole[0], hole[1]), hole[2] / 2, hole[2] / 2);
     }
     painter.restore();
+    if (!cuts_.empty() && progress_ < 1) {
+        const size_t last = std::max<size_t>(1, static_cast<size_t>(std::ceil(progress_ * static_cast<double>(cuts_.size())))) - 1;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#c77829"));
+        painter.drawEllipse(to_screen(cuts_[last].line.x2(), cuts_[last].line.y2()), 5, 5);
+        painter.setBrush(Qt::NoBrush);
+    }
 
     painter.setPen(QPen(QColor("#b3261e"), 2));
     painter.drawLine(to_screen(0, 0), to_screen(0, 0) + QPointF(16, 0));
@@ -121,6 +194,12 @@ void Canvas::paintEvent(QPaintEvent *) {
         painter.drawLine(at - QPointF(10, 0), at + QPointF(10, 0));
         painter.drawLine(at - QPointF(0, 10), at + QPointF(0, 10));
     }
+    for (const auto &overlay : overlays_) {
+        painter.save();
+        overlay(painter, *this);
+        painter.restore();
+    }
+    if (tool_) tool_->paint(painter, *this);
 }
 
 void Canvas::resizeEvent(QResizeEvent *) {
@@ -145,8 +224,22 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
     }
     if (event->button() != Qt::LeftButton) return;
     const QPointF world = to_world(from_);
+    if (tool_ && tool_->press(*this, world, event)) return;
     const int hit = document_.at(world.x(), world.y(), kReach / scale_);
-    selected_ = hit;
+    if (event->modifiers() & Qt::ShiftModifier && hit >= 0) {  // adds to the selection, or takes from it
+        const auto index = static_cast<size_t>(hit);
+        const auto found = std::find(selection_.begin(), selection_.end(), index);
+        if (found == selection_.end()) selection_.push_back(index);
+        else selection_.erase(found);
+        emit picked(selected());
+        update();
+        return;
+    }
+    if (hit < 0 || !chosen(static_cast<size_t>(hit))) select(hit);
+    else {
+        selection_.erase(std::find(selection_.begin(), selection_.end(), static_cast<size_t>(hit)));
+        selection_.push_back(static_cast<size_t>(hit));
+    }
     drag_ = hit >= 0 ? Drag::Object : Drag::View;
     emit picked(hit);
     update();
@@ -155,6 +248,7 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
 void Canvas::mouseMoveEvent(QMouseEvent *event) {
     const QPointF world = to_world(event->position());
     emit pointed(world.x(), world.y());
+    if (drag_ == Drag::None && tool_ && tool_->move(*this, world, event)) return;
     if (drag_ == Drag::View) {
         origin_ += event->position() - from_;
         from_ = event->position();
@@ -169,12 +263,24 @@ void Canvas::mouseMoveEvent(QMouseEvent *event) {
     }
 }
 
-void Canvas::mouseReleaseEvent(QMouseEvent *) {
+void Canvas::mouseReleaseEvent(QMouseEvent *event) {
+    if (drag_ == Drag::None && tool_ && tool_->release(*this, to_world(event->position()), event)) return;
     const Drag was = drag_;
     drag_ = Drag::None;
     if (was == Drag::Object && !by_.isNull()) emit moved(by_.x(), by_.y());
     by_ = QPointF();
     update();
+}
+
+void Canvas::mouseDoubleClickEvent(QMouseEvent *event) {
+    if (tool_ && tool_->double_click(*this, to_world(event->position()), event)) return;
+    mousePressEvent(event);
+}
+
+void Canvas::keyPressEvent(QKeyEvent *event) {
+    if (tool_ && tool_->key(*this, event)) return;
+    if (tool_ && event->key() == Qt::Key_Escape) return set_tool(nullptr);
+    QWidget::keyPressEvent(event);
 }
 
 }  // namespace desktop

@@ -14,6 +14,7 @@ namespace {
 
 const char *kFormat = "pi-cnc-studio/1";
 constexpr size_t kUndo = 100;
+constexpr size_t kUndoPoints = 2000000;  // of all the steps together: a large drawing keeps fewer of them
 
 // What a layer or an object may set for its own cut (design-layers.js SETTINGS), and what stays the machine's.
 const char *kShared[] = {"operation", "tool_diameter", "stepover", "kerf", "interval", "hatch_angle", "crosshatch", "v_angle", "v_resolution",
@@ -103,6 +104,7 @@ void Document::clear() {
     state_ = State{Json::array(), defaults(), Json::object()};
     rest_ = Json::object();
     past_.clear();
+    held_ = 0;
     future_.clear();
     saved_ = ++revision_;
 }
@@ -128,6 +130,7 @@ void Document::load(const std::string &text) {
     }
     rest_ = file;
     past_.clear();
+    held_ = 0;
     future_.clear();
     saved_ = ++revision_;
 }
@@ -157,10 +160,63 @@ double Document::number(const std::string &name) const {
     return value.is_number() ? value.get<double>() : 0;
 }
 
-void Document::changing() {
-    past_.push_back(state_);
-    if (past_.size() > kUndo) past_.erase(past_.begin());
+size_t Document::weight(const State &state) {
+    size_t points = 100;
+    for (const Json &object : state.objects)
+        for (const Json &path : object.at("paths")) points += path.size();
+    return points;
+}
+
+void Document::changing(State before) {
+    held_ += weight(before);
+    past_.push_back(std::move(before));
+    while (past_.size() > 1 && (past_.size() > kUndo || held_ > kUndoPoints)) {
+        held_ -= weight(past_.front());
+        past_.erase(past_.begin());
+    }
     future_.clear();
+    ++revision_;
+}
+
+bool Document::edit(const std::function<void(Parts &)> &change) {
+    State next = state_;
+    Parts parts{next.objects, next.settings, next.extras};
+    change(parts);
+    check_objects(next.objects);
+    if (!next.settings.is_object() || !next.extras.is_object()) refuse("This project's settings cannot be read.");
+    if (next.objects == state_.objects && next.settings == state_.settings && next.extras == state_.extras) return false;
+    std::swap(state_, next);
+    try {
+        layers();
+    } catch (...) {
+        std::swap(state_, next);
+        throw;
+    }
+    changing(std::move(next));
+    return true;
+}
+
+Json Document::extra(const std::string &name) const {
+    const Json *found = member(state_.extras, name.c_str());
+    return found ? *found : Json();
+}
+
+void Document::set_extra(const std::string &name, Json value) {
+    edit([&](Parts &parts) {
+        if (value.is_null()) parts.extras.erase(name);
+        else parts.extras[name] = std::move(value);
+    });
+}
+
+Json Document::metadata() const {
+    const Json *found = member(rest_, "metadata");
+    return found && found->is_object() ? *found : Json::object();
+}
+
+void Document::set_metadata(Json value) {
+    if (!value.is_object()) refuse("This project's name and notes cannot be read.");
+    if (value == metadata()) return;
+    rest_["metadata"] = std::move(value);
     ++revision_;
 }
 
@@ -172,6 +228,7 @@ void Document::set(const std::string &name, Json value) {
 
 void Document::undo() {
     if (past_.empty()) return;
+    held_ -= weight(past_.back());
     future_.push_back(std::move(state_));
     state_ = std::move(past_.back());
     past_.pop_back();
@@ -180,6 +237,7 @@ void Document::undo() {
 
 void Document::redo() {
     if (future_.empty()) return;
+    held_ += weight(state_);
     past_.push_back(std::move(state_));
     state_ = std::move(future_.back());
     future_.pop_back();
@@ -321,9 +379,13 @@ int Document::at(double x, double y, double reach) const {
 size_t Document::add(const char *name, Json path) {
     Json object = Json::object();
     object["name"] = name;
-    object["designLayerId"] = "default";
     object["paths"] = Json::array();
     object["paths"].push_back(std::move(path));
+    return add_object(std::move(object));
+}
+
+size_t Document::add_object(Json object) {
+    if (!object.contains("designLayerId")) object["designLayerId"] = "default";
     Json next = state_.objects;
     next.push_back(std::move(object));
     check_objects(next);

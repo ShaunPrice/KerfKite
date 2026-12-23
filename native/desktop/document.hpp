@@ -7,6 +7,7 @@
 #define KERFKITE_DESKTOP_DOCUMENT_HPP
 
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,25 @@ public:
     Json setting(const std::string &name) const;
     double number(const std::string &name) const;
     void set(const std::string &name, Json value);
+
+    // One change of everything the document holds, one step to undo. It is checked as a file is when it is opened;
+    // when the change throws or its result is refused, nothing has changed. False when it changed nothing.
+    struct Parts {
+        Json &objects, &settings, &extras;
+    };
+    bool edit(const std::function<void(Parts &)> &change);
+    // What the project keeps beside the drawing (the web editor's projectExtras): null when it is not there. A null
+    // value removes it.
+    Json extra(const std::string &name) const;
+    void set_extra(const std::string &name, Json value);
+    const Json &extras() const { return state_.extras; }
+    // The file's name, notes and author.
+    Json metadata() const;
+    void set_metadata(Json value);
+    Json layers() const;  // the design layers, at least the Default one
+    // Adds an object: its name, paths, and what else the object is to carry. It goes on the Default layer when it
+    // names none. The new object's place.
+    size_t add_object(Json object);
 
     std::string name() const;
     std::string color(size_t index) const;  // of the object's layer
@@ -68,15 +88,17 @@ private:
     struct State {
         Json objects, settings, extras;
     };
-    Json layers() const;
     const Json &layer_of(const Json &object, const Json &rows) const;
-    void changing();
+    void changing(State before);
+    void changing() { changing(state_); }
     size_t add(const char *name, Json path);
     Json &path_object(size_t index);
 
     State state_;
     Json rest_;  // the file's other members
+    static size_t weight(const State &state);
     std::vector<State> past_, future_;
+    size_t held_ = 0;  // points in past_
     unsigned long long revision_ = 1, saved_ = 1;
 };
 

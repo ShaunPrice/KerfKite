@@ -1,90 +1,110 @@
-// The desktop editor's window: the drawing in the middle, its shapes and machining on the left, the machine on the
-// right.
+// The desktop editor's window: the drawing in the middle, the design tabs on its left, the machining and machine tabs
+// on its right, and the machine's state with STOP always in view above those. What the tabs hold comes from the
+// parts (editor.hpp).
 #ifndef KERFKITE_DESKTOP_MAIN_WINDOW_HPP
 #define KERFKITE_DESKTOP_MAIN_WINDOW_HPP
 
 #include <QMainWindow>
 #include <map>
+#include <memory>
 #include <string>
 
 #include "canvas.hpp"
 #include "document.hpp"
+#include "editor.hpp"
+#include "store.hpp"
 #include "workstation.hpp"
 
-class QAction;
 class QCheckBox;
-class QComboBox;
-class QDoubleSpinBox;
 class QLabel;
-class QListWidget;
-class QPlainTextEdit;
+class QMenu;
 class QProgressBar;
 class QPushButton;
+class QSlider;
 class QTimer;
 
 namespace kerfkite {
 namespace desktop {
 
+class Section;
+class SidePanel;
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit MainWindow(Workstation &workstation, QWidget *parent = nullptr);
+    // `store` is the folder of what stays on this computer; empty: the user's own.
+    explicit MainWindow(Workstation &workstation, const QString &store = QString(), QWidget *parent = nullptr);
+    ~MainWindow() override;
 
     bool open(const QString &file);
     bool save_to(const QString &file);
-    bool export_to(const QString &file);
+    bool export_to(const QString &file);  // the current preview's G-code
     Document &document() { return document_; }
+    Editor &editor();
 
 protected:
     void closeEvent(QCloseEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
+    void dragEnterEvent(QDragEnterEvent *) override;
+    void dropEvent(QDropEvent *) override;
 
 private:
-    QWidget *drawing_panel();
-    QWidget *machine_panel();
+    class Host;
+    friend class Host;
+
+    QWidget *workspace();
+    QWidget *machine_bar();
     void menus();
+    QMenu *menu(const QString &name);
     QPushButton *button(const char *name, const QString &label);  // `name` finds it again, in tests and by style
 
-    void act(const std::function<void()> &change);  // a change of the drawing; a refusal goes to the message line
+    bool act(const std::function<void()> &change);  // a change of the drawing; a refusal goes to the message line
     void changed();
-    void show_selection();
-    void show_settings();
     void say(const QString &text, bool error = false);
     bool may_discard();
-    bool preview_current() const { return previewed_ == document_.revision(); }
+    bool preview_current() const { return !preview_.is_null() && previewed_ == document_.revision(); }
 
-    void preview();
+    void generate();
+    void show_preview(const Json &result, const Json &request, bool runnable);
     void poll();
     void show_status(const Json &status);
-    void list_ports();
-    void connect_or_leave();
-    void send(const char *path, Json data, const std::function<void(const Json &)> &sent = nullptr);
-    void machine_command(const char *action, const QString &question = QString());
-    void jog(const char *axis, int direction);
+    void send(const char *path, Json data, const std::function<void(const Json &)> &sent);
     void run();
 
     Workstation &workstation_;
     Document document_;
+    Store store_;
     QString file_;
-    Json status_ = Json::object(), preview_;
+    Json status_ = Json::object(), preview_, request_;
     unsigned long long previewed_ = 0;
-    bool showing_ = false, polling_ = false, leaving_ = false, previewing_ = false;
+    bool polling_ = false, leaving_ = false, previewing_ = false, runnable_ = false;
     std::string shown_error_;
     long long shown_notices_ = 0;
     int sending_ = 0;  // commands not yet answered: until then what is shown of the machine is from before them
 
+    std::unique_ptr<Host> editor_;
+    std::vector<std::function<void(Json &)>> request_steps_;
+    std::vector<std::function<Json(const Json &)>> run_options_;
+    struct Kind {
+        QString label;
+        QStringList patterns;
+        std::function<void(const QString &)> open;
+    };
+    std::vector<Kind> kinds_;
+
     Canvas *canvas_;
-    QListWidget *list_;
-    std::map<std::string, QDoubleSpinBox *> numbers_, size_;
-    std::map<std::string, QComboBox *> choices_;
+    SidePanel *left_, *right_;
+    std::map<QString, std::pair<Tab, Section *>> sections_;
+    QStringList section_names_;
     std::map<std::string, QPushButton *> buttons_;
-    std::map<std::string, QAction *> actions_;
-    QCheckBox *output_, *confirmed_;
-    QComboBox *port_, *protocol_, *step_;
-    QDoubleSpinBox *jog_feed_;
+    std::map<std::string, QAction *> named_;
+    std::vector<QAction *> actions_;
+    std::map<QString, QMenu *> menus_;
+    QMenu *import_, *export_;
+    QCheckBox *confirmed_;
     QLabel *summary_, *state_, *position_, *notice_, *pointer_;
+    QSlider *scrub_;
     QProgressBar *progress_;
-    QPlainTextEdit *log_;
     QTimer *timer_;
 };
 

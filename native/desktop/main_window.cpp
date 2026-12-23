@@ -4,114 +4,234 @@
 #include <QBoxLayout>
 #include <QCheckBox>
 #include <QCloseEvent>
-#include <QComboBox>
-#include <QDockWidget>
-#include <QDoubleSpinBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
-#include <QGroupBox>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QListWidget>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QPlainTextEdit>
+#include <QMimeData>
+#include <QUrl>
+#include <cmath>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSaveFile>
-#include <QScrollArea>
+#include <QSlider>
+#include <QSplitter>
 #include <QStatusBar>
 #include <QTimer>
-#include <QToolBar>
 
+#include "kerfkite/errors.hpp"
 #include "machine_view.hpp"
+#include "side_panel.hpp"
 
 namespace kerfkite {
 namespace desktop {
 
-namespace {
+QString text(const std::string &value) { return QString::fromStdString(value); }
+std::string text(const QString &value) { return value.toStdString(); }
 
-const struct {
-    const char *name, *label;
-    double low, high, step;
-    int decimals;
-} kNumbers[] = {
-    {"width", "Work area width", 1, 2000, 10, 1},      {"height", "Work area height", 1, 2000, 10, 1}, {"stock_thickness", "Stock thickness", 0.01, 200, 1, 2},
-    {"tool_diameter", "Cutter diameter", 0.01, 100, 0.1, 3}, {"depth", "Total depth", 0.01, 50, 0.5, 2}, {"step", "Depth per pass", 0.01, 50, 0.1, 2},
-    {"stepover", "Pocket stepover", 0.01, 100, 0.1, 2}, {"feed", "Feed (mm/min)", 1, 30000, 50, 0},     {"plunge", "Plunge (mm/min)", 1, 10000, 10, 0},
-    {"power", "Spindle or laser S", 0, 100000, 100, 0}, {"safe", "Safe height", 0.1, 100, 1, 1},        {"passes", "Passes", 1, 100, 1, 0},
-};
-const struct {
-    const char *name, *label;
-    std::vector<std::pair<const char *, const char *>> values;
-} kChoices[] = {
-    {"mode", "Head", {{"router", "Router"}, {"laser", "Laser"}, {"knife", "Drag knife"}, {"pen", "Pen"}}},
-    {"operation",
-     "Operation",
-     {{"line", "Along the line"}, {"outside", "Outside profile"}, {"inside", "Inside profile"}, {"pocket", "Pocket"}, {"fill", "Hatch fill"}, {"vcarve", "V-carve"},
-      {"drill", "Drill circles"}}},
-    {"protocol",
-     "Controller",
-     {{"grbl", "GRBL"}, {"xpro-v5", "xPRO V5"}, {"marlin", "Marlin"}, {"fluidnc", "FluidNC"}, {"grblhal", "grblHAL"}, {"linuxcnc", "LinuxCNC (file)"},
-      {"mach3", "Mach3 (file)"}, {"uccnc", "UCCNC (file)"}, {"mach4", "Mach4 (file)"}}},
-};
-
-QString q(const std::string &text) { return QString::fromStdString(text); }
-
-std::string words(const Json &object, const char *name) {
+std::string string_of(const Json &object, const char *name, const std::string &fallback) {
+    if (!object.is_object()) return fallback;
     const auto found = object.find(name);
-    return found != object.end() && found->is_string() ? found->get<std::string>() : std::string();
+    return found != object.end() && found->is_string() ? found->get<std::string>() : fallback;
 }
 
-bool flag(const Json &object, const char *name) {
+double number_of(const Json &object, const char *name, double fallback) {
+    if (!object.is_object()) return fallback;
     const auto found = object.find(name);
-    return found != object.end() && found->is_boolean() && found->get<bool>();
+    return found != object.end() && found->is_number() ? found->get<double>() : fallback;
 }
 
-}  // namespace
+bool bool_of(const Json &object, const char *name, bool fallback) {
+    if (!object.is_object()) return fallback;
+    const auto found = object.find(name);
+    return found != object.end() && found->is_boolean() ? found->get<bool>() : fallback;
+}
 
-MainWindow::MainWindow(Workstation &workstation, QWidget *parent) : QMainWindow(parent), workstation_(workstation) {
-    canvas_ = new Canvas(document_, this);
-    setCentralWidget(canvas_);
-    const auto dock = [this](const char *title, QWidget *content, Qt::DockWidgetArea area) {
-        auto *scroll = new QScrollArea;
-        scroll->setWidget(content);
-        scroll->setWidgetResizable(true);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        scroll->setMinimumWidth(content->minimumSizeHint().width() + 24);
-        auto *panel = new QDockWidget(title, this);
-        panel->setObjectName(title);
-        panel->setWidget(scroll);
-        panel->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
-        addDockWidget(area, panel);
-    };
-    dock("Drawing and machining", drawing_panel(), Qt::LeftDockWidgetArea);
-    dock("Machine", machine_panel(), Qt::RightDockWidgetArea);
-    menus();
+std::string read_file(const QString &name, qint64 limit) {
+    QFile file(name);
+    if (!file.open(QIODevice::ReadOnly)) throw ValueError("The file could not be opened: " + text(file.errorString()));
+    if (file.size() > limit) throw ValueError("The file is larger than " + std::to_string(limit / 1000000) + " MB.");
+    return file.readAll().toStdString();
+}
+
+void write_file(const QString &name, const std::string &bytes) {
+    QSaveFile file(name);  // the old file stays until the new one is whole
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes.data(), static_cast<qint64>(bytes.size())) != static_cast<qint64>(bytes.size()) || !file.commit())
+        throw ValueError("The file could not be saved: " + text(file.errorString()));
+}
+
+// The window as its parts see it.
+class MainWindow::Host : public Editor {
+public:
+    explicit Host(MainWindow &window) : Editor(&window), w_(window) {}
+    Document &document() override { return w_.document_; }
+    Workstation &workstation() override { return w_.workstation_; }
+    Canvas &canvas() override { return *w_.canvas_; }
+    Store &store() override { return w_.store_; }
+    QWidget *window() override { return &w_; }
+    std::vector<size_t> selection() const override { return w_.canvas_->selection(); }
+    void select(std::vector<size_t> indexes) override {
+        w_.canvas_->select(std::move(indexes));
+        emit selection_changed();
+    }
+    bool act(const std::function<void()> &change) override { return w_.act(change); }
+    void say(const QString &text, bool error) override { w_.say(text, error); }
+    bool ask_yes(const QString &question) override {
+        return QMessageBox::question(&w_, "KerfKite", question, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes;
+    }
+    Json request() override {
+        std::string missing;  // it would be another job than the one the project describes
+        for (const std::string &limit : w_.document_.limits()) missing += (missing.empty() ? "" : " and ") + limit;
+        if (!missing.empty()) throw ValueError("This project uses " + missing + ", which this editor does not have yet. Machine it from the web editor.");
+        Json out = w_.document_.project();
+        for (const auto &step : w_.request_steps_) step(out);
+        return out;
+    }
+    void add_request_step(std::function<void(Json &)> step) override { w_.request_steps_.push_back(std::move(step)); }
+    void add_run_options(std::function<Json(const Json &)> options) override { w_.run_options_.push_back(std::move(options)); }
+    void generate() override { w_.generate(); }
+    void show_preview(const Json &result, const Json &request, bool runnable) override { w_.show_preview(result, request, runnable); }
+    bool preview_current() const override { return w_.preview_current(); }
+    const Json &preview() const override { return w_.preview_; }
+    const Json &previewed_request() const override { return w_.request_; }
+    const Json &status() const override { return w_.status_; }
+    void command(const char *path, Json data, const std::function<void(const Json &)> &done) override { w_.send(path, std::move(data), done); }
+    void add_section(Tab tab, const QString &title, QWidget *content, bool open) override {
+        auto *section = new Section(title, content, open);
+        (w_.left_->has(tab) ? w_.left_ : w_.right_)->add_section(tab, section);
+        w_.sections_[title] = {tab, section};
+        w_.section_names_ << title;
+    }
+    void show_section(const QString &title) override {
+        const auto found = w_.sections_.find(title);
+        if (found == w_.sections_.end()) return;
+        (w_.left_->has(found->second.first) ? w_.left_ : w_.right_)->show_tab(found->second.first);
+        found->second.second->open(true);
+    }
+    QAction *add_action(const QString &menu, const char *name, const QString &label, const QKeySequence &keys, const std::function<void()> &run) override {
+        QAction *made = w_.menu(menu)->addAction(label);
+        made->setObjectName(name);
+        made->setShortcut(keys);
+        connect(made, &QAction::triggered, &w_, [run] { run(); });
+        w_.named_[name] = made;
+        w_.actions_.push_back(made);
+        return made;
+    }
+    const std::vector<QAction *> &actions() const override { return w_.actions_; }
+    QStringList sections() const override { return w_.section_names_; }
+    void add_import(const QString &label, const QStringList &patterns, std::function<void(const QString &)> open) override {
+        QAction *made = w_.import_->addAction(label + "…");
+        w_.actions_.push_back(made);
+        connect(made, &QAction::triggered, &w_, [this, label, patterns] {
+            const QString chosen = QFileDialog::getOpenFileName(&w_, label, QString(), label + " (" + patterns.join(' ') + ")");
+            if (!chosen.isEmpty()) open_file(chosen);
+        });
+        w_.kinds_.push_back({label, patterns, std::move(open)});
+    }
+    void add_export(const QString &label, const char *name, const std::function<void()> &run) override {
+        QAction *made = w_.export_->addAction(label + "…");
+        made->setObjectName(name);
+        w_.actions_.push_back(made);
+        connect(made, &QAction::triggered, &w_, [this, run] {
+            try {
+                run();
+            } catch (const std::exception &e) {
+                say(e.what(), true);
+            }
+        });
+    }
+    bool open_file(const QString &file) override {
+        // The longest pattern that fits: a .cncstudio.json is a project, whatever takes .json.
+        const Kind *best = nullptr;
+        int length = 0;
+        const QString name = QFileInfo(file).fileName();
+        for (const Kind &kind : w_.kinds_)
+            for (const QString &pattern : kind.patterns)
+                if (name.endsWith(pattern.mid(1), Qt::CaseInsensitive) && pattern.size() > length) best = &kind, length = static_cast<int>(pattern.size());
+        if (!best) {
+            say(name + " is not a kind of file KerfKite opens.", true);
+            return false;
+        }
+        try {
+            best->open(file);
+            return true;
+        } catch (const std::exception &e) {
+            say(e.what(), true);
+            return false;
+        }
+    }
+
+private:
+    MainWindow &w_;
+};
+
+MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *parent) : QMainWindow(parent), workstation_(workstation), store_(store) {
+    editor_ = std::make_unique<Host>(*this);
+    setAcceptDrops(true);
+    left_ = new SidePanel(false);
+    for (const auto &[tab, name] : {std::pair{Tab::Design, "Design"}, {Tab::Solid, "3D CAD"}, {Tab::Properties, "Properties"}, {Tab::Layers, "Layers"},
+                                    {Tab::Text, "Text"}, {Tab::Images, "Images"}, {Tab::Templates, "Templates"}, {Tab::Projects, "Projects"}, {Tab::Objects, "Objects"}})
+        left_->add_tab(tab, name);
+    right_ = new SidePanel(true);
+    for (const auto &[tab, name] : {std::pair{Tab::Cam, "CAM"}, {Tab::Relief, "3D relief"}, {Tab::Rotary, "Rotary"}, {Tab::Control, "Control"}, {Tab::Quote, "Quote"}})
+        right_->add_tab(tab, name);
+    auto *right = new QWidget;
+    auto *column = new QVBoxLayout(right);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->addWidget(machine_bar());
+    column->addWidget(right_, 1);
+    auto *split = new QSplitter;
+    split->addWidget(left_);
+    split->addWidget(workspace());
+    split->addWidget(right);
+    split->setStretchFactor(1, 1);
+    split->setSizes({380, 640, 400});
+    split->setChildrenCollapsible(false);
+    setCentralWidget(split);
     pointer_ = new QLabel;
     statusBar()->addPermanentWidget(pointer_);
     setStyleSheet(
         "QLabel#notice{padding:8px;border-radius:4px;background:#fff5e6;border:1px solid #e5c08d;color:#6b4410}"
         "QLabel#notice[error=\"true\"]{background:#fdeeee;border-color:#dcb5b5;color:#8a2323}"
         "QPushButton#stop{background:#b3261e;color:white;font-weight:bold;padding:10px;border-radius:4px}"
-        "QPushButton#stop:disabled{background:#d9c3c1}");
+        "QPushButton#stop:disabled{background:#d9c3c1}"
+        "QLabel[hint=\"true\"]{color:#5a6b74}");
+    menus();
+    add_drawing(*editor_);
+    add_artwork(*editor_);
+    add_files(*editor_);
+    add_machining(*editor_);
+    add_surfaces(*editor_);
+    add_solid(*editor_);
+    add_machine(*editor_);
 
-    connect(canvas_, &Canvas::picked, this, [this](int) { show_selection(); });
+    connect(canvas_, &Canvas::picked, this, [this](int) { emit editor_->selection_changed(); });
     connect(canvas_, &Canvas::moved, this, [this](double dx, double dy) {
-        const int index = canvas_->selected();
-        if (index >= 0) act([&] { document_.move(static_cast<size_t>(index), dx, dy); });
+        act([&] {
+            document_.edit([&](Document::Parts &parts) {
+                for (const size_t index : canvas_->selection())
+                    for (Json &path : parts.objects.at(index).at("paths"))
+                        for (Json &p : path) p = Json::array({Json(std::round((p.at(0).get<double>() + dx) * 1e4) / 1e4), Json(std::round((p.at(1).get<double>() + dy) * 1e4) / 1e4)});
+            });
+        });
     });
     connect(canvas_, &Canvas::pointed, this, [this](double x, double y) { pointer_->setText(QString("X %1  Y %2 mm").arg(x, 0, 'f', 1).arg(y, 0, 'f', 1)); });
     timer_ = new QTimer(this);
     connect(timer_, &QTimer::timeout, this, &MainWindow::poll);
     timer_->start(250);
     changed();
+    emit editor_->document_replaced();
     show_status(Json::object());
-    list_ports();
     say("Draw a shape or open a project.");
 }
+
+MainWindow::~MainWindow() = default;
+
+Editor &MainWindow::editor() { return *editor_; }
 
 QPushButton *MainWindow::button(const char *name, const QString &label) {
     auto *made = new QPushButton(label);
@@ -121,129 +241,40 @@ QPushButton *MainWindow::button(const char *name, const QString &label) {
     return made;
 }
 
-QWidget *MainWindow::drawing_panel() {
+QWidget *MainWindow::workspace() {
     auto *panel = new QWidget;
     auto *column = new QVBoxLayout(panel);
-    auto *shapes = new QHBoxLayout;
-    column->addLayout(shapes);
-    for (const auto &[name, label] : {std::pair{"rectangle", "Rectangle"}, {"ellipse", "Ellipse"}, {"polygon", "Polygon"}}) shapes->addWidget(button(name, label));
-    // A new shape is laid clear of the one before it.
-    const auto place = [this](auto &&add) {
-        act([&] {
-            const double at = 10 + 5.0 * static_cast<double>(document_.objects().size() % 10);
-            canvas_->select(static_cast<int>(add(at)));
-        });
-    };
-    connect(buttons_["rectangle"], &QPushButton::clicked, this, [this, place] { place([this](double at) { return document_.add_rectangle(at, at, 60, 40); }); });
-    connect(buttons_["ellipse"], &QPushButton::clicked, this, [this, place] { place([this](double at) { return document_.add_ellipse(at, at, 50, 50); }); });
-    connect(buttons_["polygon"], &QPushButton::clicked, this, [this, place] {
-        bool chosen = false;
-        const int sides = QInputDialog::getInt(this, "Polygon", "Number of sides", 6, 3, 64, 1, &chosen);
-        if (chosen) place([&](double at) { return document_.add_polygon(at, at, 50, sides); });
-    });
-
-    list_ = new QListWidget;
-    list_->setAccessibleName("Objects, in cutting order");
-    list_->setMinimumHeight(110);
-    column->addWidget(list_, 1);
-    connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
-        if (showing_) return;
-        canvas_->select(row);
-        show_selection();
-    });
-    auto *order = new QHBoxLayout;
-    column->addLayout(order);
-    order->addWidget(button("earlier", "Cut earlier"));
-    order->addWidget(button("later", "Cut later"));
-    order->addWidget(button("remove", "Delete"));
-    for (const auto &[name, by] : {std::pair{"earlier", -1}, {"later", 1}})
-        connect(buttons_[name], &QPushButton::clicked, this, [this, by = by] {
-            const int index = canvas_->selected(), target = index + by;
-            if (index < 0 || target < 0 || target >= static_cast<int>(document_.objects().size())) return;
-            act([&] {
-                document_.reorder(static_cast<size_t>(index), by);
-                canvas_->select(target);
-            });
-        });
-    connect(buttons_["remove"], &QPushButton::clicked, this, [this] {
-        const int index = canvas_->selected();
-        if (index < 0) return;
-        act([&] {
-            document_.remove(static_cast<size_t>(index));
-            canvas_->select(-1);
-        });
-    });
-    auto *chosen = new QFormLayout;
-    column->addLayout(chosen);
-    for (const auto &[name, label] : {std::pair{"x", "X"}, {"y", "Y"}, {"w", "Width"}, {"h", "Height"}}) {
-        auto *box = new QDoubleSpinBox;
-        box->setObjectName(QString("object_") + name);
-        box->setRange(name[0] == 'x' || name[0] == 'y' ? -2000 : 0.001, 2000);
-        box->setDecimals(3);
-        box->setSuffix(" mm");
-        box->setKeyboardTracking(false);
-        size_[name] = box;
-        chosen->addRow(label, box);
-        connect(box, &QDoubleSpinBox::valueChanged, this, [this] {
-            const int index = canvas_->selected();
-            if (showing_ || index < 0) return;
-            const double x = size_["x"]->value(), y = size_["y"]->value();
-            act([&] { document_.place(static_cast<size_t>(index), {x, y, x + size_["w"]->value(), y + size_["h"]->value()}); });
-        });
-    }
-    output_ = new QCheckBox("Machine this object");
-    chosen->addRow(output_);
-    connect(output_, &QCheckBox::clicked, this, [this](bool on) {
-        const int index = canvas_->selected();
-        if (index >= 0) act([&] { document_.set_output(static_cast<size_t>(index), on); });
-    });
-
-    auto *settings = new QGroupBox("Machining");
-    column->addWidget(settings);
-    auto *form = new QFormLayout(settings);
-    for (const auto &choice : kChoices) {
-        auto *box = new QComboBox;
-        box->setObjectName(choice.name);
-        for (const auto &value : choice.values) box->addItem(value.second, QString(value.first));
-        choices_[choice.name] = box;
-        form->addRow(choice.label, box);
-        connect(box, &QComboBox::activated, this, [this, box, name = std::string(choice.name)] {
-            act([&] { document_.set(name, Json(box->currentData().toString().toStdString())); });
-        });
-    }
-    for (const auto &number : kNumbers) {
-        auto *box = new QDoubleSpinBox;
-        box->setObjectName(number.name);
-        box->setRange(number.low, number.high);
-        box->setSingleStep(number.step);
-        box->setDecimals(number.decimals);
-        box->setKeyboardTracking(false);
-        numbers_[number.name] = box;
-        form->addRow(number.label, box);
-        connect(box, &QDoubleSpinBox::valueChanged, this, [this, name = std::string(number.name)](double value) {
-            if (!showing_) act([&] { document_.set(name, value == static_cast<long long>(value) ? Json(static_cast<long long>(value)) : Json(value)); });
-        });
-    }
-    column->addWidget(button("preview", "Preview toolpath"));
-    connect(buttons_["preview"], &QPushButton::clicked, this, &MainWindow::preview);
+    column->setContentsMargins(0, 0, 0, 4);
+    canvas_ = new Canvas(document_, this);
+    column->addWidget(canvas_, 1);
+    auto *row = new QHBoxLayout;
+    row->setContentsMargins(6, 0, 6, 0);
+    column->addLayout(row);
+    row->addWidget(button("preview", "Preview toolpath"));
+    connect(buttons_["preview"], &QPushButton::clicked, this, &MainWindow::generate);
+    row->addWidget(button("export_gcode", "Export G-code…"));
+    connect(buttons_["export_gcode"], &QPushButton::clicked, this, [this] { named_["export"]->trigger(); });
+    row->addWidget(new QLabel("Cut"));
+    scrub_ = new QSlider(Qt::Horizontal);
+    scrub_->setObjectName("scrub");
+    scrub_->setAccessibleName("How much of the cut is shown");
+    scrub_->setRange(0, 1000);
+    scrub_->setValue(1000);
+    row->addWidget(scrub_, 1);
+    connect(scrub_, &QSlider::valueChanged, this, [this](int value) { canvas_->show_progress(value / 1000.0); });
     summary_ = new QLabel;
     summary_->setObjectName("summary");
     summary_->setWordWrap(true);
+    summary_->setContentsMargins(6, 0, 6, 0);
+    summary_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     column->addWidget(summary_);
     return panel;
 }
 
-QWidget *MainWindow::machine_panel() {
+QWidget *MainWindow::machine_bar() {
     auto *panel = new QWidget;
     auto *column = new QVBoxLayout(panel);
-    auto *link = new QHBoxLayout;
-    column->addLayout(link);
-    port_ = new QComboBox;
-    port_->setObjectName("port");
-    port_->setAccessibleName("Controller port");
-    link->addWidget(port_, 1);
-    link->addWidget(button("connect", "Connect"));
-    connect(buttons_["connect"], &QPushButton::clicked, this, &MainWindow::connect_or_leave);
+    column->setContentsMargins(6, 6, 6, 0);
     state_ = new QLabel;
     state_->setObjectName("state");
     state_->setStyleSheet("font-size:18px;font-weight:bold");
@@ -261,90 +292,51 @@ QWidget *MainWindow::machine_panel() {
     connect(buttons_["stop"], &QPushButton::pressed, this, [this] {  // when it is pressed, not when it is let go
         say("Stop sent.");
         workstation_.stop([this](const Json &answer) {
-            if (answer.contains("error")) say(q(words(answer, "error")) + " Use the machine's own stop.", true);
+            if (answer.contains("error")) say(text(string_of(answer, "error")) + " Use the machine's own stop.", true);
         });
     });
-
-    auto *setup = new QGroupBox("Set up");
-    column->addWidget(setup);
-    auto *grid = new QGridLayout(setup);
-    grid->addWidget(button("home", "Home"), 0, 0);
-    grid->addWidget(button("unlock", "Unlock"), 0, 1);
-    grid->addWidget(button("zero", "Set work zero here"), 1, 0, 1, 2);
-    connect(buttons_["home"], &QPushButton::clicked, this, [this] { machine_command("home", "Home the machine? The axes will move to their switches."); });
-    connect(buttons_["zero"], &QPushButton::clicked, this, [this] { machine_command("zero", "Set work zero to where the tool is now, on X, Y and Z?"); });
-    connect(buttons_["unlock"], &QPushButton::clicked, this, [this] {
-        machine_command("unlock",
-                        "Unlock the controller? Check first that the machine is clear and safe to move. Its position may have been lost: set work zero again, or "
-                        "home it.");
-    });
-    step_ = new QComboBox;
-    step_->setObjectName("jog_step");
-    for (const char *step : {"0.01", "0.1", "1", "10"}) step_->addItem(QString(step) + " mm", QString(step).toDouble());
-    step_->setCurrentIndex(1);
-    jog_feed_ = new QDoubleSpinBox;
-    jog_feed_->setObjectName("jog_feed");
-    jog_feed_->setRange(1, 1000);
-    jog_feed_->setDecimals(0);
-    jog_feed_->setValue(300);
-    jog_feed_->setSuffix(" mm/min");
-    grid->addWidget(new QLabel("Jog step"), 2, 0);
-    grid->addWidget(step_, 2, 1);
-    grid->addWidget(new QLabel("Jog feed"), 3, 0);
-    grid->addWidget(jog_feed_, 3, 1);
-    int row = 4;
-    for (const char *axis : {"X", "Y", "Z"}) {
-        for (const int direction : {-1, 1}) {
-            const std::string name = std::string("jog_") + axis + (direction < 0 ? "-" : "+");
-            grid->addWidget(button(name.c_str(), QString(axis) + (direction < 0 ? QString::fromUtf8(" \xe2\x88\x92") : QString(" +"))), row, direction < 0 ? 0 : 1);
-            connect(buttons_[name], &QPushButton::clicked, this, [this, axis, direction] { jog(axis, direction); });
-        }
-        ++row;
-    }
-
-    auto *job = new QGroupBox("Job");
-    column->addWidget(job);
-    auto *steps = new QVBoxLayout(job);
-    confirmed_ = new QCheckBox("Work zero, tool and clear work area are checked");
+    confirmed_ = new QCheckBox("Work zero, tool, head and clearances are checked");
     confirmed_->setObjectName("confirmed");
-    steps->addWidget(confirmed_);
+    column->addWidget(confirmed_);
     connect(confirmed_, &QCheckBox::toggled, this, [this] { show_status(status_); });
-    steps->addWidget(button("run", "Run job"));
-    auto *held = new QHBoxLayout;
-    steps->addLayout(held);
-    held->addWidget(button("hold", "Hold"));
-    held->addWidget(button("resume", "Resume"));
+    auto *row = new QHBoxLayout;
+    column->addLayout(row);
+    row->addWidget(button("run", "Run job"));
+    row->addWidget(button("hold", "Hold"));
+    row->addWidget(button("resume", "Resume"));
     connect(buttons_["run"], &QPushButton::clicked, this, &MainWindow::run);
-    connect(buttons_["hold"], &QPushButton::clicked, this, [this] { machine_command("hold"); });
-    connect(buttons_["resume"], &QPushButton::clicked, this, [this] { machine_command("resume"); });
+    for (const char *action : {"hold", "resume"})
+        connect(buttons_[action], &QPushButton::clicked, this, [this, action] {
+            Json data = Json::object();
+            data["action"] = action;
+            send("/api/command", std::move(data), nullptr);
+        });
     progress_ = new QProgressBar;
-    steps->addWidget(progress_);
-    log_ = new QPlainTextEdit;
-    log_->setReadOnly(true);
-    log_->setAccessibleName("Controller messages");
-    log_->setMinimumHeight(90);
-    column->addWidget(log_, 1);
+    column->addWidget(progress_);
     return panel;
 }
 
+QMenu *MainWindow::menu(const QString &name) {
+    const auto found = menus_.find(name);
+    return found != menus_.end() ? found->second : menus_[name] = menuBar()->addMenu("&" + name);
+}
+
 void MainWindow::menus() {
-    const auto action = [this](QMenu *menu, const char *name, const QString &label, const QKeySequence &keys, auto &&run) {
-        QAction *made = menu->addAction(label);
-        made->setShortcut(keys);
-        connect(made, &QAction::triggered, this, run);
-        actions_[name] = made;
+    for (const char *name : {"File", "Edit", "Object", "View", "Machine", "Tools", "Help"}) menu(name);
+    const auto action = [this](const char *menu, const char *name, const QString &label, const QKeySequence &keys, const std::function<void()> &run) {
+        return editor_->add_action(menu, name, label, keys, run);
     };
     const QString filter = "KerfKite projects (*.json)";
-    QMenu *file = menuBar()->addMenu("&File");
-    action(file, "new", "&New", QKeySequence::New, [this] {
+    action("File", "new", "&New", QKeySequence::New, [this] {
         if (!may_discard()) return;
         document_.clear();
         file_.clear();
         canvas_->select(-1);
         changed();
         canvas_->fit();
+        emit editor_->document_replaced();
     });
-    action(file, "open", "&Open…", QKeySequence::Open, [this, filter] {
+    action("File", "open", "&Open…", QKeySequence::Open, [this, filter] {
         if (!may_discard()) return;
         const QString chosen = QFileDialog::getOpenFileName(this, "Open project", QString(), filter);
         if (!chosen.isEmpty()) open(chosen);
@@ -353,33 +345,36 @@ void MainWindow::menus() {
         const QString chosen = QFileDialog::getSaveFileName(this, "Save project", file_.isEmpty() ? "design.cncstudio.json" : file_, filter);
         return !chosen.isEmpty() && save_to(chosen);
     };
-    action(file, "save", "&Save", QKeySequence::Save, [this, save_as] { file_.isEmpty() ? save_as() : save_to(file_); });
-    action(file, "save_as", "Save &as…", QKeySequence::SaveAs, save_as);
-    file->addSeparator();
-    action(file, "export", "&Export G-code…", QKeySequence("Ctrl+E"), [this] {
+    action("File", "save", "&Save", QKeySequence::Save, [this, save_as] { file_.isEmpty() ? save_as() : save_to(file_); });
+    action("File", "save_as", "Save &as…", QKeySequence::SaveAs, save_as);
+    menu("File")->addSeparator();
+    import_ = menu("File")->addMenu("&Import");
+    export_ = menu("File")->addMenu("E&xport");
+    menu("File")->addSeparator();
+    action("File", "export", "&Export G-code…", QKeySequence("Ctrl+E"), [this] {
         if (!preview_current()) return say("Preview the current drawing first.", true);
         const QString chosen = QFileDialog::getSaveFileName(this, "Export G-code", "job.nc", "G-code (*.nc *.gcode)");
         if (!chosen.isEmpty()) export_to(chosen);
     });
-    file->addSeparator();
-    action(file, "quit", "&Quit", QKeySequence::Quit, [this] { close(); });
-    QMenu *edit = menuBar()->addMenu("&Edit");
+    menu("File")->addSeparator();
+    action("File", "quit", "&Quit", QKeySequence::Quit, [this] { close(); });
+    kinds_.push_back({"KerfKite project", {"*.json", "*.cncstudio.json"}, [this](const QString &file) {
+                          if (may_discard()) open(file);
+                      }});
     const auto step = [this](void (Document::*back)()) {
         (document_.*back)();
         canvas_->select(-1);
         changed();
     };
-    action(edit, "undo", "&Undo", QKeySequence::Undo, [step] { step(&Document::undo); });
-    action(edit, "redo", "&Redo", QKeySequence::Redo, [step] { step(&Document::redo); });
-    action(edit, "delete", "&Delete object", QKeySequence::Delete, [this] { buttons_["remove"]->click(); });
-    QMenu *view = menuBar()->addMenu("&View");
-    action(view, "fit", "&Fit work area", QKeySequence("Ctrl+0"), [this] { canvas_->fit(); });
-    QMenu *help = menuBar()->addMenu("&Help");
-    action(help, "about", "&About KerfKite", QKeySequence(), [this] {
+    action("Edit", "undo", "&Undo", QKeySequence::Undo, [step] { step(&Document::undo); });
+    action("Edit", "redo", "&Redo", QKeySequence::Redo, [step] { step(&Document::redo); });
+    action("View", "fit", "&Fit work area", QKeySequence("Ctrl+0"), [this] { canvas_->fit(); });
+    action("View", "preview_action", "&Preview toolpath", QKeySequence("Ctrl+P"), [this] { generate(); });
+    action("Help", "about", "&About KerfKite", QKeySequence(), [this] {
         QMessageBox::about(this, "KerfKite",
                            "KerfKite desktop editor, " KERFKITE_VERSION
-                           "\n\nA first stage: basic shapes, machining and machine control. The web editor has the rest, and opens the same projects.\n\nMIT "
-                           "licence. Uses Qt under the LGPL 3.");
+                           "\n\nIts machine control has been tested against simulated controllers only. Check homing, work zero, hold, resume and stop with "
+                           "the tool clear of the work before the first cut.\n\nMIT licence. Uses Qt under the LGPL 3.");
     });
 }
 
@@ -390,64 +385,37 @@ void MainWindow::say(const QString &text, bool error) {
     statusBar()->showMessage(text);
 }
 
-void MainWindow::act(const std::function<void()> &change) {
+bool MainWindow::act(const std::function<void()> &change) {
     try {
         change();
         changed();
+        return true;
     } catch (const std::exception &e) {
         changed();  // the fields go back to what the drawing holds
         say(e.what(), true);
+        return false;
     }
 }
 
 void MainWindow::changed() {
     canvas_->refresh();
     if (!preview_current()) {
+        const bool had = !preview_.is_null();
         preview_ = Json();
-        canvas_->show_toolpath(preview_);
+        request_ = Json();
+        canvas_->show_preview(preview_);
         confirmed_->setChecked(false);
         summary_->setText(document_.objects().empty() ? "" : "Preview the toolpath after editing.");
+        if (had) emit editor_->preview_changed();
     }
-    show_selection();
-    show_settings();
-    actions_["undo"]->setEnabled(document_.can_undo());
-    actions_["redo"]->setEnabled(document_.can_redo());
-    const QString name = file_.isEmpty() ? (document_.name().empty() ? "Untitled" : q(document_.name())) : QFileInfo(file_).fileName();
+    named_["undo"]->setEnabled(document_.can_undo());
+    named_["redo"]->setEnabled(document_.can_redo());
+    const QString name = file_.isEmpty() ? (document_.name().empty() ? "Untitled" : text(document_.name())) : QFileInfo(file_).fileName();
     setWindowTitle(name + "[*] - KerfKite");
     setWindowModified(document_.modified());
+    emit editor_->changed();
+    emit editor_->selection_changed();
     show_status(status_);
-}
-
-void MainWindow::show_selection() {
-    showing_ = true;
-    const int index = canvas_->selected();
-    list_->clear();
-    for (size_t i = 0; i < document_.objects().size(); ++i)
-        list_->addItem(q(document_.objects().at(i).at("name").get<std::string>()) + (document_.output(i) ? "" : "  (not machined)"));
-    list_->setCurrentRow(index);
-    const bool any = index >= 0;
-    if (any) {
-        const Box box = document_.bounds(static_cast<size_t>(index));
-        size_["x"]->setValue(box[0]);
-        size_["y"]->setValue(box[1]);
-        size_["w"]->setValue(box[2] - box[0]);
-        size_["h"]->setValue(box[3] - box[1]);
-        output_->setChecked(document_.output(static_cast<size_t>(index)));
-    }
-    for (auto &box : size_) box.second->setEnabled(any);
-    output_->setEnabled(any);
-    for (const char *name : {"earlier", "later", "remove"}) buttons_[name]->setEnabled(any);
-    showing_ = false;
-}
-
-void MainWindow::show_settings() {
-    showing_ = true;
-    for (auto &number : numbers_) number.second->setValue(document_.number(number.first));
-    for (auto &choice : choices_) {
-        const Json value = document_.setting(choice.first);
-        choice.second->setCurrentIndex(value.is_string() ? choice.second->findData(q(value.get<std::string>())) : -1);
-    }
-    showing_ = false;
 }
 
 bool MainWindow::may_discard() {
@@ -457,13 +425,8 @@ bool MainWindow::may_discard() {
 }
 
 bool MainWindow::open(const QString &name) {
-    QFile file(name);
-    if (!file.open(QIODevice::ReadOnly)) {
-        say("The file could not be opened: " + file.errorString(), true);
-        return false;
-    }
     try {
-        document_.load(file.readAll().toStdString());
+        document_.load(read_file(name));
     } catch (const std::exception &e) {
         say(e.what(), true);
         return false;
@@ -472,15 +435,16 @@ bool MainWindow::open(const QString &name) {
     canvas_->select(-1);
     changed();
     canvas_->fit();
+    emit editor_->document_replaced();
     say("Opened " + QFileInfo(name).fileName() + ".");
     return true;
 }
 
 bool MainWindow::save_to(const QString &name) {
-    QSaveFile file(name);  // the old file stays until the new one is whole
-    const QByteArray text = QByteArray::fromStdString(document_.save());
-    if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit()) {
-        say("The project could not be saved: " + file.errorString(), true);
+    try {
+        write_file(name, document_.save());
+    } catch (const std::exception &e) {
+        say(e.what(), true);
         return false;
     }
     file_ = name;
@@ -491,81 +455,62 @@ bool MainWindow::save_to(const QString &name) {
 }
 
 bool MainWindow::export_to(const QString &name) {
-    if (!preview_current() || !preview_.is_object()) return false;
-    QByteArray text;
-    for (const Json &line : preview_.at("lines")) text += QByteArray::fromStdString(line.get<std::string>()) + '\n';
-    QSaveFile file(name);
-    if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit()) {
-        say("The G-code could not be saved: " + file.errorString(), true);
+    if (!preview_current() || !runnable_) {
+        say("Preview the current drawing first.", true);
+        return false;
+    }
+    std::string out;
+    for (const Json &line : preview_.at("lines")) out += line.get<std::string>() + '\n';
+    try {
+        write_file(name, out);
+    } catch (const std::exception &e) {
+        say(e.what(), true);
         return false;
     }
     say("Exported " + QFileInfo(name).fileName() + ".");
     return true;
 }
 
-void MainWindow::preview() {
+void MainWindow::generate() {
     if (previewing_) return;
-    const std::vector<std::string> limits = document_.limits();
-    if (!limits.empty()) {
-        // It would be another job than the one the project describes.
-        QString names;
-        for (const std::string &limit : limits) names += (names.isEmpty() ? "" : " and ") + q(limit);
-        return say("This project uses " + names + ", which this editor does not have yet. Machine it from the web editor.", true);
+    Json request;
+    try {
+        request = editor_->request();
+    } catch (const std::exception &e) {
+        return say(e.what(), true);
     }
     const unsigned long long revision = document_.revision();
     previewing_ = true;
     say("Working out the toolpath…");
-    workstation_.ask("POST", "/api/generate", document_.project(), [this, revision](const Json &answer) {
+    workstation_.ask("POST", "/api/generate", request, [this, revision, request](const Json &answer) {
         previewing_ = false;
         if (revision != document_.revision()) return say("The drawing changed meanwhile. Preview it again.");
-        if (!answer.contains("lines")) return say(q(words(answer, "error")), true);
-        preview_ = answer;
-        previewed_ = revision;
-        canvas_->show_toolpath(answer.at("segments"));
-        QString text = QString("%1 lines, %2 mm of cutting, about %3 minutes at the set feed.")
-                           .arg(answer.at("lines").size())
-                           .arg(answer.at("cut_length").get<double>(), 0, 'f', 0)
-                           .arg(answer.at("cut_minutes").get<double>(), 0, 'f', 1);
-        for (const Json &warning : answer.at("warnings")) text += "\n" + q(warning.get<std::string>());
-        summary_->setText(text);
-        show_status(status_);
+        if (!answer.contains("lines")) return say(text(string_of(answer, "error")), true);
+        show_preview(answer, request, true);
         say("Preview ready.");
     });
 }
 
+void MainWindow::show_preview(const Json &result, const Json &request, bool runnable) {
+    preview_ = result;
+    request_ = request;
+    previewed_ = document_.revision();
+    runnable_ = runnable;
+    confirmed_->setChecked(false);
+    canvas_->show_preview(result);
+    scrub_->setValue(1000);
+    QString words = QString("%1 lines, %2 mm of cutting, about %3 minutes at the set feed.")
+                        .arg(result.at("lines").size())
+                        .arg(number_of(result, "cut_length"), 0, 'f', 0)
+                        .arg(number_of(result, "cut_minutes"), 0, 'f', 1);
+    if (result.contains("warnings"))
+        for (const Json &warning : result.at("warnings")) words += "\n" + text(warning.get<std::string>());
+    summary_->setText(words);
+    emit editor_->preview_changed();
+    show_status(status_);
+}
+
 // ---- the machine ---------------------------------------------------------------------------------------------
-
-void MainWindow::list_ports() {
-    port_->clear();
-    port_->addItem("Simulator", "simulator");
-    if (!workstation_.hardware()) return;
-    workstation_.ask("GET", "/api/ports", Json(), [this](const Json &ports) {
-        if (!ports.is_array()) return;
-        for (const Json &port : ports) {
-            const std::string device = port.is_string() ? port.get<std::string>() : words(port, "device");
-            if (device.empty() || device == "simulator") continue;
-            const std::string about = port.is_object() ? words(port, "description") : std::string();
-            port_->addItem(q(about.empty() ? device : device + "  " + about), q(device));
-        }
-    });
-}
-
-void MainWindow::connect_or_leave() {
-    if (flag(status_, "connected")) {
-        if (flag(status_, "active")) return say("Stop the job before you disconnect.", true);
-        workstation_.command("/api/disconnect", Json::object(), [this](const Json &) { poll(); });
-        return;
-    }
-    Json data = Json::object();
-    data["port"] = port_->currentData().toString().toStdString();
-    data["protocol"] = document_.setting("protocol");
-    say("Connecting…");
-    workstation_.command("/api/connect", std::move(data), [this](const Json &answer) {
-        if (answer.contains("error")) say(q(words(answer, "error")), true);
-        else say("Connected.");
-        poll();
-    });
-}
 
 void MainWindow::poll() {
     if (polling_) return;
@@ -578,103 +523,92 @@ void MainWindow::poll() {
 
 void MainWindow::show_status(const Json &status) {
     status_ = status;
+    if (sending_ > 0) status_["commanding"] = true;
     Allowed can = allowed(status);
-    if (sending_ > 0) can.home = can.unlock = can.zero = can.jog = can.run = false;
-    const bool connected = flag(status, "connected");
-    const std::string state = words(status, "state");
-    state_->setText(!connected ? "Not connected" : (flag(status, "simulated") ? "Simulator: " : "") + q(state));
-    position_->setText(connected ? q(position_text(status)) : "");
+    if (sending_ > 0) can.run = false;
+    const bool connected = bool_of(status, "connected");
+    const std::string state = string_of(status, "state");
+    state_->setText(!connected ? "Not connected" : (bool_of(status, "simulated") ? "Simulator: " : "") + text(state));
+    position_->setText(connected ? text(position_text(status)) : "");
     const Notice notice = notice_of(status);
     notice_->setVisible(!notice.text.empty());
-    notice_->setText(q(notice.text));
+    notice_->setText(text(notice.text));
     if (notice_->property("error").toBool() != notice.error) {
         notice_->setProperty("error", notice.error);
         notice_->setStyleSheet(notice_->styleSheet());  // read again
     }
-    buttons_["connect"]->setText(connected ? "Disconnect" : "Connect");
-    port_->setEnabled(!connected);
-    choices_["protocol"]->setEnabled(!connected);
-    buttons_["home"]->setEnabled(can.home);
-    buttons_["unlock"]->setEnabled(can.unlock);
-    buttons_["zero"]->setEnabled(can.zero);
-    for (auto &each : buttons_)
-        if (each.first.compare(0, 4, "jog_") == 0) each.second->setEnabled(can.jog);
-    buttons_["run"]->setEnabled(can.run && preview_current() && confirmed_->isChecked());
+    buttons_["run"]->setEnabled(can.run && preview_current() && runnable_ && confirmed_->isChecked());
     buttons_["hold"]->setEnabled(can.hold);
     buttons_["resume"]->setEnabled(can.resume);
     buttons_["stop"]->setEnabled(can.reset);
-    progress_->setValue(connected && status.contains("progress") && status.at("progress").is_number() ? static_cast<int>(status.at("progress").get<double>()) : 0);
+    buttons_["export_gcode"]->setEnabled(preview_current() && runnable_);
+    progress_->setValue(connected ? static_cast<int>(number_of(status, "progress")) : 0);
     const auto work = status.find("work_position"), reported = status.find("position");
     canvas_->show_machine(!connected ? Json()
                           : work != status.end() && work->is_object() ? *work
-                          : reported != status.end() && reported->is_object() && words(*reported, "basis") != "MPos" ? *reported
-                                                                                                                      : Json());
-    if (status.contains("log") && status.at("log").is_array()) {
-        QString text;
-        for (const Json &line : status.at("log"))
-            if (line.is_string()) text += q(line.get<std::string>()) + "\n";
-        if (text != log_->toPlainText()) {
-            log_->setPlainText(text);
-            log_->moveCursor(QTextCursor::End);
-        }
-    }
+                          : reported != status.end() && reported->is_object() && string_of(*reported, "basis") != "MPos" ? *reported
+                                                                                                                         : Json());
     // What stands in the way stays in the panel. The message line says it once, and is then free for the answers.
-    const std::string error = words(status, "error");
-    if (!error.empty() && error != shown_error_) say(q(error), true);
-    else if (error.empty() && !shown_error_.empty() && statusBar()->currentMessage() == q(shown_error_)) say(QString());
+    const std::string error = string_of(status, "error");
+    if (!error.empty() && error != shown_error_) say(text(error), true);
+    else if (error.empty() && !shown_error_.empty() && statusBar()->currentMessage() == text(shown_error_)) say(QString());
     shown_error_ = error;
-    const auto count = status.find("notices");
-    const long long notices = count != status.end() && count->is_number() ? count->get<long long>() : 0;
-    if (notices > shown_notices_ && !words(status, "notice").empty()) say("The controller refused the command: " + q(words(status, "notice")), true);
+    const long long notices = static_cast<long long>(number_of(status, "notices"));
+    if (notices > shown_notices_ && !string_of(status, "notice").empty()) say("The controller refused the command: " + text(string_of(status, "notice")), true);
     shown_notices_ = notices;
+    emit editor_->status_changed();
 }
 
 void MainWindow::send(const char *path, Json data, const std::function<void(const Json &)> &sent) {
     ++sending_;
-    show_status(status_);  // what needs an idle machine waits: a second press does not add up unseen
+    // What needs an idle machine waits: a second press does not add up unseen. The parts see it as "commanding".
+    show_status(Json(status_));
     workstation_.command(path, std::move(data), [this, sent](const Json &answer) {
         --sending_;
-        if (answer.contains("error")) say(q(words(answer, "error")), true);
+        if (answer.contains("error")) say(text(string_of(answer, "error")), true);
         else if (sent) sent(answer);
         poll();
     });
 }
 
-void MainWindow::machine_command(const char *action, const QString &question) {
-    if (!question.isEmpty() && QMessageBox::question(this, "KerfKite", question, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
-    Json data = Json::object();
-    data["action"] = action;
-    send("/api/command", std::move(data));
-}
-
-void MainWindow::jog(const char *axis, int direction) {
-    Json data = Json::object();
-    data["action"] = "jog";
-    data["axis"] = axis;
-    data["distance"] = direction * step_->currentData().toDouble();
-    data["feed"] = jog_feed_->value();
-    send("/api/command", std::move(data));
-}
-
 void MainWindow::run() {
-    if (!preview_current()) return say("Preview the current drawing first.", true);
+    if (!preview_current() || !runnable_) return say("Preview the current drawing first.", true);
     Json data = Json::object();
-    data["project"] = document_.project();
+    try {
+        for (const auto &options : run_options_) {
+            const Json more = options(preview_);
+            if (more.is_object())
+                for (const auto &item : more.items()) data[item.key()] = item.value();
+        }
+    } catch (const std::exception &e) {
+        return say(e.what(), true);
+    }
+    data["project"] = request_;
     data["confirmed"] = confirmed_->isChecked();
     confirmed_->setChecked(false);  // for this job only
-    send("/api/run", std::move(data), [this](const Json &answer) { say("Job sent: " + QString::number(answer.at("lines").get<long long>()) + " lines."); });
+    send("/api/run", std::move(data), [this](const Json &answer) { say("Job sent: " + QString::number(static_cast<long long>(number_of(answer, "lines"))) + " lines."); });
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
-    if (event->key() == Qt::Key_Escape && flag(status_, "active")) {
+    if (event->key() == Qt::Key_Escape && bool_of(status_, "active")) {
         emit buttons_["stop"]->pressed();
         return;
     }
     QMainWindow::keyPressEvent(event);
 }
 
+void MainWindow::dragEnterEvent(QDragEnterEvent *event) {
+    if (event->mimeData()->hasUrls()) event->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent *event) {
+    const QList<QUrl> files = event->mimeData()->urls();
+    if (files.size() != 1 || !files.first().isLocalFile()) return say("Drop one file at a time.", true);
+    editor_->open_file(files.first().toLocalFile());
+}
+
 void MainWindow::closeEvent(QCloseEvent *event) {
-    if (flag(status_, "active") && !leaving_) {
+    if (bool_of(status_, "active") && !leaving_) {
         if (QMessageBox::warning(this, "KerfKite", "A job is running. Stop it and quit?", QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
             return event->ignore();
         leaving_ = true;
