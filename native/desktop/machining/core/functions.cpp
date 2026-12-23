@@ -26,7 +26,8 @@ const Json &given(const Json &arguments, size_t at) {
 std::string word(const Json &arguments, size_t at) { return given(arguments, at).is_string() ? given(arguments, at).get<std::string>() : std::string(); }
 std::array<double, 3> three(const Json *values) {
     std::array<double, 3> out;
-    for (size_t i = 0; i < 3; ++i) out[i] = values && values->is_array() && values->size() == 3 ? number_from(&values->at(i)) : std::numeric_limits<double>::quiet_NaN();
+    for (size_t i = 0; i < 3; ++i)
+        out[i] = values && values->is_array() && values->size() == 3 ? number_from(&values->at(i)) : std::numeric_limits<double>::quiet_NaN();
     return out;
 }
 Json named(const std::vector<Named> &all) {
@@ -65,18 +66,26 @@ Json step(const Json &arguments) {
     const Json &with = given(arguments, 3);
     document.edit([&](Document::Parts &parts) {
         const auto object = [&]() -> Json & { return parts.objects.at(index); };
-        if (what == "assign") assign_operation(object(), parts.settings);
-        else if (what == "clear") clear_operation(object());
-        else if (what == "tabs") assign_tabs(object(), parts.settings, with);
-        else if (what == "no-tabs") remove_tabs(object());
-        else if (what == "tool") assign_tool(object(), parts.settings, number_from(member(with, "number")), words(with, "name"), words(with, "shape"));
+        if (what == "assign")
+            assign_operation(object(), parts.settings);
+        else if (what == "clear")
+            clear_operation(object());
+        else if (what == "tabs")
+            assign_tabs(object(), parts.settings, with);
+        else if (what == "no-tabs")
+            remove_tabs(object());
+        else if (what == "tool")
+            assign_tool(object(), parts.settings, number_from(member(with, "number")), words(with, "name"), words(with, "shape"));
         else if (what == "drill") {
             Json made = drilling_pattern(parts.settings, with);
             made["designLayerId"] = "default";
             parts.objects.push_back(std::move(made));
-        } else if (what == "preset") take_preset(parts.settings, with);
-        else if (what == "pen") take_pen_defaults(parts.settings);
-        else throw ValueError("No such step");
+        } else if (what == "preset")
+            take_preset(parts.settings, with);
+        else if (what == "pen")
+            take_pen_defaults(parts.settings);
+        else
+            throw ValueError("No such step");
     });
     return Json::parse(document.save());
 }
@@ -97,8 +106,13 @@ Json panel(const Json &arguments) {
     Json out = Json::object(), fields = Json::array();
     for (const std::string &name : shown.fields) fields.push_back(name);
     out["fields"] = std::move(fields);
-    for (const auto &[name, value] : {std::pair{"power", &shown.power}, {"depth", &shown.depth}, {"safe", &shown.safe}, {"passes", &shown.passes}, {"mode", &shown.mode_hint},
-                                      {"entry", &shown.entry_hint}, {"pattern", &shown.pattern_hint}})
+    for (const auto &[name, value] : {std::pair{"power", &shown.power},
+                                      {"depth", &shown.depth},
+                                      {"safe", &shown.safe},
+                                      {"passes", &shown.passes},
+                                      {"mode", &shown.mode_hint},
+                                      {"entry", &shown.entry_hint},
+                                      {"pattern", &shown.pattern_hint}})
         out[name] = *value;
     return out;
 }

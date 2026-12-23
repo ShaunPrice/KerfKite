@@ -23,8 +23,9 @@ const struct Stock {
     const char *id;
     double chip, speed, depth, plunge;
 } kStock[] = {
-    {"softwood", .016, 400, .5, .35}, {"hardwood", .0125, 400, .4, .3}, {"plywood", .014, 400, .5, .3}, {"mdf", .016, 400, .5, .35},   {"acrylic", .015, 250, .4, .3},
-    {"hdpe", .019, 250, .5, .35},     {"foam", .025, 400, 1, .5},       {"aluminium", .004, 200, .1, .2}, {"brass", .003, 150, .08, .2}, {"pcb", .006, 150, .2, .25},
+    {"softwood", .016, 400, .5, .35}, {"hardwood", .0125, 400, .4, .3}, {"plywood", .014, 400, .5, .3}, {"mdf", .016, 400, .5, .35},
+    {"acrylic", .015, 250, .4, .3},   {"hdpe", .019, 250, .5, .35},     {"foam", .025, 400, 1, .5},     {"aluminium", .004, 200, .1, .2},
+    {"brass", .003, 150, .08, .2},    {"pcb", .006, 150, .2, .25},
 };
 
 bool known(const std::vector<Named> &names, const Json *id) {
@@ -50,12 +51,15 @@ Json or_default(const Json &raw, const char *name, Json fallback) {
 
 }  // namespace
 
-const std::vector<Named> TOOL_SHAPES = {{"flat", "Flat end mill"}, {"ball", "Ball end mill"}, {"v", "V bit"}, {"drill", "Drill bit"}, {"surfacing", "Surfacing bit"}};
-const std::vector<Named> RIGIDITIES = {
-    {"light", "Light \xc2\xb7 belt or small rail machine"}, {"medium", "Medium \xc2\xb7 hobby gantry router"}, {"rigid", "Rigid \xc2\xb7 steel or cast machine"}};
+const std::vector<Named> TOOL_SHAPES = {
+    {"flat", "Flat end mill"}, {"ball", "Ball end mill"}, {"v", "V bit"}, {"drill", "Drill bit"}, {"surfacing", "Surfacing bit"}};
+const std::vector<Named> RIGIDITIES = {{"light", "Light \xc2\xb7 belt or small rail machine"},
+                                       {"medium", "Medium \xc2\xb7 hobby gantry router"},
+                                       {"rigid", "Rigid \xc2\xb7 steel or cast machine"}};
 const std::vector<Named> CUTS = {{"profile", "Profile or slot"}, {"pocket", "Pocket clearing"}, {"finish", "Finishing pass"}};
-const std::vector<Named> STOCKS = {{"softwood", "Softwood"},     {"hardwood", "Hardwood"}, {"plywood", "Plywood"},     {"mdf", "MDF"},     {"acrylic", "Cast acrylic"},
-                                   {"hdpe", "HDPE and soft plastics"}, {"foam", "Rigid foam"},   {"aluminium", "Aluminium"}, {"brass", "Brass"}, {"pcb", "Copper-clad board (FR-4)"}};
+const std::vector<Named> STOCKS = {{"softwood", "Softwood"},    {"hardwood", "Hardwood"},           {"plywood", "Plywood"}, {"mdf", "MDF"},
+                                   {"acrylic", "Cast acrylic"}, {"hdpe", "HDPE and soft plastics"}, {"foam", "Rigid foam"}, {"aluminium", "Aluminium"},
+                                   {"brass", "Brass"},          {"pcb", "Copper-clad board (FR-4)"}};
 
 Json library_tool(const Json &raw) {
     if (!raw.is_object()) throw ValueError("A tool must be an object");
@@ -160,7 +164,7 @@ Json recommend(const Json &raw_tool, const std::string &material_id, const Json 
     const double wanted_speed = material->speed * 1000 / (PI * (v ? std::max(working, 1.0) : diameter));
     double rpm = std::min(high, std::max(low, wanted_speed));
     double chip = material->chip * working * rigidity * (finish ? .6 : 1);
-    if (surfacing) chip = std::min(chip, .08);  // wide cutters are limited by the spindle, not the edge
+    if (surfacing) chip = std::min(chip, .08);                    // wide cutters are limited by the spindle, not the edge
     if (drill) chip = material->chip * diameter * rigidity * .5;  // advance per lip for each revolution
     double feed = rpm * flutes * chip;
     if (feed > most_feed) {
@@ -169,8 +173,9 @@ Json recommend(const Json &raw_tool, const std::string &material_id, const Json 
         const double wanted = feed / (flutes * chip);
         rpm = std::max(low, wanted);
         if (wanted < low * .7)
-            warnings.push_back("The machine cannot feed fast enough for this cutter at its lowest spindle speed: the chip is thinner than intended and the cutter may rub. "
-                               "Use a cutter with fewer flutes or a smaller one.");
+            warnings.push_back(
+                "The machine cannot feed fast enough for this cutter at its lowest spindle speed: the chip is thinner than intended and the cutter may rub. "
+                "Use a cutter with fewer flutes or a smaller one.");
     }
     rpm = step_round(rpm, 100);
     feed = std::max(1.0, step_round(feed, 5));
@@ -232,8 +237,8 @@ std::string recommendation_text(const Json &r) {
     const bool drill = words(r.at("tool"), "shape") == "drill";
     const std::string dot = " \xc2\xb7 ";
     std::string out = rpm + " rev/min" + dot + "feed " + figure("feed") + " mm/min" + dot + "plunge " + figure("plunge") + " mm/min" + dot +
-                      (drill ? "peck " : "depth per pass ") + figure("depth_per_pass") + " mm" + (drill ? "" : dot + "stepover " + figure("stepover") + " mm") + dot + "chip " +
-                      figure("chip_load") + " mm per tooth.";
+                      (drill ? "peck " : "depth per pass ") + figure("depth_per_pass") + " mm" + (drill ? "" : dot + "stepover " + figure("stepover") + " mm") +
+                      dot + "chip " + figure("chip_load") + " mm per tooth.";
     for (const Json &warning : r.at("warnings")) out += " " + warning.get<std::string>();
     return out;
 }

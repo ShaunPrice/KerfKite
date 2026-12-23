@@ -11,7 +11,8 @@ namespace kerfkite {
 namespace desktop {
 namespace machining {
 
-Cycle cycle_time(const Json &lines, const std::array<double, 3> &rapid, const std::array<double, 3> &start, const std::string &protocol, const std::string &dwell_units) {
+Cycle cycle_time(const Json &lines, const std::array<double, 3> &rapid, const std::array<double, 3> &start, const std::string &protocol,
+                 const std::string &dwell_units) {
     if (std::any_of(rapid.begin(), rapid.end(), [](double v) { return !(v > 0 && v <= 100000); }) ||
         std::any_of(start.begin(), start.end(), [](double v) { return !(std::fabs(v) <= 10000); }))
         throw ValueError("Enter three valid axis rapid rates and a starting position.");
@@ -72,7 +73,8 @@ Cycle cycle_time(const Json &lines, const std::array<double, 3> &rapid, const st
 
 double cycle_factor(const Cycle &cycle, double measured) {
     const double motion = cycle.cut + cycle.travel;
-    if (!std::isfinite(measured) || measured <= cycle.dwell || motion <= 0) throw ValueError("Enter the measured cycle duration, including dwell, for this preview.");
+    if (!std::isfinite(measured) || measured <= cycle.dwell || motion <= 0)
+        throw ValueError("Enter the measured cycle duration, including dwell, for this preview.");
     return (measured - cycle.dwell) / motion;
 }
 

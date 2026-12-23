@@ -17,7 +17,8 @@ struct Cycle {
     double cut = 0, travel = 0, dwell = 0;  // minutes
 };
 // lines: the program as posted. rapid: mm/min of X, Y and Z; start: the tool tip in work millimetres.
-Cycle cycle_time(const Json &lines, const std::array<double, 3> &rapid, const std::array<double, 3> &start, const std::string &protocol, const std::string &dwell_units);
+Cycle cycle_time(const Json &lines, const std::array<double, 3> &rapid, const std::array<double, 3> &start, const std::string &protocol,
+                 const std::string &dwell_units);
 // What the motion takes against the nominal rates, from a measured duration in minutes.
 double cycle_factor(const Cycle &cycle, double measured);
 

@@ -65,9 +65,14 @@ Json checked_sample(const Json &row) {
     const std::string result = words(row, "result");
     const auto plain = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'; };
     const bool sound = tool && entry_of(tool->at("operations"), words(row, "operation")) && entry_of(catalogue().at("materials"), words(row, "material")) &&
-                       text_up_to(id, 64) && !words(row, "id").empty() && [&] { const std::string text = words(row, "id"); return std::all_of(text.begin(), text.end(), plain); }() &&
-                       date_like(words(row, "date")) && (result == "pass" || result == "adjust" || result == "reject") && text_up_to(member(row, "stock"), 100) &&
-                       text_up_to(member(row, "notes"), 1000) && !trimmed(words(row, "notes")).empty() && text_up_to(member(row, "settings"), 300) && thickness &&
+                       text_up_to(id, 64) && !words(row, "id").empty() &&
+                       [&] {
+                           const std::string text = words(row, "id");
+                           return std::all_of(text.begin(), text.end(), plain);
+                       }() &&
+                       date_like(words(row, "date")) && (result == "pass" || result == "adjust" || result == "reject") &&
+                       text_up_to(member(row, "stock"), 100) && text_up_to(member(row, "notes"), 1000) && !trimmed(words(row, "notes")).empty() &&
+                       text_up_to(member(row, "settings"), 300) && thickness &&
                        (thickness->is_null() || (thickness->is_number() && std::isfinite(thickness->get<double>()) && thickness->get<double>() > 0));
     if (!sound) throw ValueError("A sample has missing or invalid values.");
     Json out = Json::object();
@@ -104,8 +109,10 @@ size_t import_samples(Json &samples, const Json &file) {
         const Json row = checked_sample(each);
         if (there.count(words(row, "id"))) continue;
         const auto same = std::find_if(fresh.begin(), fresh.end(), [&](const Json &other) { return other.at("id") == row.at("id"); });
-        if (same != fresh.end()) *same = row;
-        else fresh.push_back(row);
+        if (same != fresh.end())
+            *same = row;
+        else
+            fresh.push_back(row);
     }
     if (samples.size() + fresh.size() > SAMPLES) throw ValueError("Import would exceed the notebook limit of 1,000 samples.");
     for (const Json &each : fresh) samples.push_back(each);

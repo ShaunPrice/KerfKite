@@ -116,8 +116,8 @@ bool sequence(const std::vector<const Contour *> &contours, const Point &start, 
             if (!closed(*outer.path)) continue;
             for (size_t n = 0; n < items.size(); ++n) {
                 const Item &inner = items[n];
-                if (&outer == &inner || inner.box[0] < outer.box[0] || inner.box[1] < outer.box[1] || inner.box[2] > outer.box[2] || inner.box[3] > outer.box[3] ||
-                    !contains(*outer.path, inner.path->front()))
+                if (&outer == &inner || inner.box[0] < outer.box[0] || inner.box[1] < outer.box[1] || inner.box[2] > outer.box[2] ||
+                    inner.box[3] > outer.box[3] || !contains(*outer.path, inner.path->front()))
                     continue;
                 bool touches = false;
                 for (size_t i = 1; i < outer.path->size() && !touches; ++i)
@@ -296,8 +296,8 @@ std::string plan_request(const Document &document, Json &request) {
     }
     OrderReport report;
     request = plan_order(request, layers, options, report);
-    std::string out = "Nominal travel from XY zero: " + fixed(report.before, 1) + " to " + fixed(report.after, 1) + " mm. Removed " + std::to_string(report.removed) +
-                      " duplicate(s). " + std::to_string(report.skipped) + " protected operation(s).";
+    std::string out = "Nominal travel from XY zero: " + fixed(report.before, 1) + " to " + fixed(report.after, 1) + " mm. Removed " +
+                      std::to_string(report.removed) + " duplicate(s). " + std::to_string(report.skipped) + " protected operation(s).";
     if (report.oversize) out += " " + std::to_string(report.oversize) + " group(s) exceeded the planning limit and kept their original order.";
     return out;
 }

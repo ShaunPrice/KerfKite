@@ -11,14 +11,52 @@ namespace desktop {
 namespace machining {
 
 const std::vector<Field> FIELDS = {
-    {"stock_thickness", false}, {"operation", true},      {"tool_diameter", false}, {"stepover", false},   {"kerf", false},          {"interval", false},
-    {"hatch_angle", false},     {"crosshatch", false},    {"v_angle", false},       {"v_resolution", false}, {"knife_offset", false}, {"knife_lead", false},
-    {"dwell_units", true},      {"protocol", true},       {"width", false},         {"height", false},     {"mode", true},           {"feed", false},
-    {"power", false},           {"depth", false},         {"step", false},          {"safe", false},       {"plunge", false},        {"passes", false},
-    {"lead_in", false},         {"lead_out", false},      {"start_power", false},   {"end_power", false},  {"ramp_in", false},       {"ramp_out", false},
-    {"lead_shape", true},       {"laser_pattern", true},  {"laser_dash", false},    {"laser_gap", false},  {"laser_bridge_count", false}, {"drill_peck", false},
-    {"drill_point_angle", false}, {"router_entry", true}, {"entry_angle", false},   {"entry_radius", false}, {"pen_lift", true},     {"pen_dwell", false},
-    {"pen_up_power", false},    {"pen_nib", false},       {"pen_nib_angle", false}, {"pen_tip", false},
+    {"stock_thickness", false},
+    {"operation", true},
+    {"tool_diameter", false},
+    {"stepover", false},
+    {"kerf", false},
+    {"interval", false},
+    {"hatch_angle", false},
+    {"crosshatch", false},
+    {"v_angle", false},
+    {"v_resolution", false},
+    {"knife_offset", false},
+    {"knife_lead", false},
+    {"dwell_units", true},
+    {"protocol", true},
+    {"width", false},
+    {"height", false},
+    {"mode", true},
+    {"feed", false},
+    {"power", false},
+    {"depth", false},
+    {"step", false},
+    {"safe", false},
+    {"plunge", false},
+    {"passes", false},
+    {"lead_in", false},
+    {"lead_out", false},
+    {"start_power", false},
+    {"end_power", false},
+    {"ramp_in", false},
+    {"ramp_out", false},
+    {"lead_shape", true},
+    {"laser_pattern", true},
+    {"laser_dash", false},
+    {"laser_gap", false},
+    {"laser_bridge_count", false},
+    {"drill_peck", false},
+    {"drill_point_angle", false},
+    {"router_entry", true},
+    {"entry_angle", false},
+    {"entry_radius", false},
+    {"pen_lift", true},
+    {"pen_dwell", false},
+    {"pen_up_power", false},
+    {"pen_nib", false},
+    {"pen_nib_angle", false},
+    {"pen_tip", false},
 };
 
 namespace {
@@ -51,8 +89,10 @@ Json captured(const Json &settings) {
     Json out = Json::object();
     for (const Field &field : FIELDS) {
         const Json *found = member(settings, field.name);
-        if (field.text) out[field.name] = found && found->is_string() ? *found : Json("");
-        else if (found && found->is_number()) out[field.name] = *found;
+        if (field.text)
+            out[field.name] = found && found->is_string() ? *found : Json("");
+        else if (found && found->is_number())
+            out[field.name] = *found;
         else {
             const double number = found ? number_from(found) : 0;
             out[field.name] = std::isfinite(number) ? number : 0;
@@ -153,9 +193,10 @@ void assign_tool(Json &object, const Json &settings, double number, const std::s
 
 Json drilling_pattern(const Json &settings, const Json &pattern) {
     if (words(settings, "mode") != "router") refuse("Choose router mode to drill holes.");
-    const double x = value(pattern, "x"), y = value(pattern, "y"), columns = value(pattern, "columns"), rows = value(pattern, "rows"), dx = value(pattern, "dx"),
-                 dy = value(pattern, "dy"), diameter = value(settings, "tool_diameter"), radius = diameter / 2;
-    if (!std::isfinite(x) || !std::isfinite(y) || !(diameter >= 0.01 && diameter <= 100)) refuse("Enter a first hole centre and cutter diameter (0.01 to 100 mm).");
+    const double x = value(pattern, "x"), y = value(pattern, "y"), columns = value(pattern, "columns"), rows = value(pattern, "rows"),
+                 dx = value(pattern, "dx"), dy = value(pattern, "dy"), diameter = value(settings, "tool_diameter"), radius = diameter / 2;
+    if (!std::isfinite(x) || !std::isfinite(y) || !(diameter >= 0.01 && diameter <= 100))
+        refuse("Enter a first hole centre and cutter diameter (0.01 to 100 mm).");
     for (const double n : {columns, rows})
         if (!(n >= 1 && n <= 30) || n != std::floor(n)) refuse("Enter 1 to 30 rows and columns.");
     if ((columns > 1 && !(std::isfinite(dx) && dx >= diameter)) || (rows > 1 && !(std::isfinite(dy) && dy >= diameter)))
@@ -198,8 +239,10 @@ void take_preset(Json &settings, const Json &preset) {
         const Json *found = member(preset, field.name);
         if (!found) found = member(laser, field.name);
         if (!found) continue;
-        if (field.text ? found->is_string() : found->is_number()) settings[field.name] = *found;
-        else if (!field.text && std::isfinite(number_from(found))) settings[field.name] = number_from(found);
+        if (field.text ? found->is_string() : found->is_number())
+            settings[field.name] = *found;
+        else if (!field.text && std::isfinite(number_from(found)))
+            settings[field.name] = number_from(found);
     }
 }
 
@@ -247,14 +290,16 @@ Panel panel_of(const Json &settings) {
     out.safe = pen ? "Pen lift \xc2\xb7 mm" : "Clearance Z \xc2\xb7 mm";
     out.passes = pen ? "Times over each line" : "Laser passes";
     out.mode_hint =
-        laser   ? "Requires laser mode on the controller. S value must match your configured maximum; it is not a percentage."
-        : servo ? "The pen is lifted from the spindle or laser output and Z is not moved. Check which S values lift and lower the holder before putting a pen in."
-        : pen   ? "The spindle stays off. Z zero is where the pen touches the paper; the depth is how far the spring is pressed."
-                : "Z zero is the stock surface. Paths follow the cutter centre; this is not variable-depth V-carving.";
+        laser ? "Requires laser mode on the controller. S value must match your configured maximum; it is not a percentage."
+        : servo
+            ? "The pen is lifted from the spindle or laser output and Z is not moved. Check which S values lift and lower the holder before putting a pen in."
+        : pen ? "The spindle stays off. Z zero is where the pen touches the paper; the depth is how far the spring is pressed."
+              : "Z zero is the stock surface. Paths follow the cutter centre; this is not variable-depth V-carving.";
     if (router && operation == "vcarve") out.mode_hint = "Z zero is the stock surface. The depth follows the width of the artwork, as far as the depth set.";
     if (entry == "helix")
         out.entry_hint =
-            "Pocket only. Enter a centreline radius up to half the cutter diameter. Studio checks the spiral and the feed to each contour against pocket boundaries and "
+            "Pocket only. Enter a centreline radius up to half the cutter diameter. Studio checks the spiral and the feed to each contour against pocket "
+            "boundaries and "
             "islands.";
     else if (entry != "plunge")
         out.entry_hint = "Use a flat end mill. Ramp over complete laps of each closed contour, then finish one lap at the pass depth.";

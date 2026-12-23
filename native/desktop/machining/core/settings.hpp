@@ -45,7 +45,7 @@ void take_pen_defaults(Json &settings);
 
 // What the panel shows for these settings.
 struct Panel {
-    std::set<std::string> fields;  // the fields that matter
+    std::set<std::string> fields;            // the fields that matter
     std::string power, depth, safe, passes;  // their labels
     std::string mode_hint, entry_hint, pattern_hint;
 };
