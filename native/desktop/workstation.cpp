@@ -1,23 +1,52 @@
 #include "workstation.hpp"
 
 #include <QPointer>
+#include <clocale>
+#include <csignal>
 #include <utility>
+
+#include "child_process.hpp"
+#include "phone_monitor.hpp"
+#include "static_files.hpp"
 
 namespace kerfkite {
 namespace desktop {
 
 namespace {
 
+// As kerfkite-studio finds them (server/main.cpp): the phone pendant's TLS program and its page for a phone's browser.
 server::Options options(bool enable_hardware) {
     server::Options out;
     out.enable_hardware = enable_hardware;
+#ifdef _WIN32
+    const char *relay = "/kerfkite-pendant-tls.exe";
+#else
+    const char *relay = "/kerfkite-pendant-tls";
+#endif
+    const std::string here = server::program_directory("");
+    if (server::file_exists(here + relay)) out.pendant_tls = here + relay;
+    out.static_dir = server::find_static_dir("", (here + "/").c_str());
     return out;
+}
+
+// What a program that hosts the server has to set, where Qt has set otherwise.
+void settle_process() {
+    // Qt takes the user's language on Unix, and with it a decimal comma: the numbers of G-code and of the
+    // controller's answers would be written and read wrongly.
+    std::setlocale(LC_NUMERIC, "C");
+#ifndef _WIN32
+    std::signal(SIGPIPE, SIG_IGN);  // a phone that goes away in the middle of an answer must not end the program
+#endif
 }
 
 }  // namespace
 
 Workstation::Workstation(bool enable_hardware, server::MachineOptions machine, QObject *parent)
-    : QObject(parent), hardware_(enable_hardware), studio_(options(enable_hardware), std::move(machine)) {
+    : Workstation(options(enable_hardware), std::move(machine), parent) {}
+
+Workstation::Workstation(server::Options options, server::MachineOptions machine, QObject *parent)
+    : QObject(parent), hardware_(options.enable_hardware), studio_(options, std::move(machine)) {
+    settle_process();
     // In turn, as one browser's requests are: a jog asked for before a zero is sent before it.
     ordinary_.setMaxThreadCount(1);
     urgent_.setMaxThreadCount(1);
@@ -27,11 +56,15 @@ Workstation::~Workstation() { close(); }
 
 void Workstation::close() {
     ordinary_.clear();
-    if (server::truthy(server::member(studio_.device().status(), "active"))) {
+    const auto stop_job = [this] {
+        if (!server::truthy(server::member(studio_.device().status(), "active"))) return;
         Json stop = Json::object();
         stop["action"] = "reset";
         call("POST", "/api/command", stop);
-    }
+    };
+    stop_job();
+    studio_.monitor().disable();  // and then nothing a phone asks comes after the stop
+    stop_job();
     ordinary_.waitForDone();
     urgent_.waitForDone();
     studio_.device().disconnect();
