@@ -56,6 +56,7 @@ apt-get install -y -q --no-install-recommends libgtk-3-0 libwebkit2gtk-4.1-0 lib
 mkdir -p "$user/my programs"
 tar -C "$user/my programs" -xzf "$archive"
 exercise "$user/my programs/kerfkite/kerfkite-desktop" --step --screen
+"$user/my programs/kerfkite/kerfkite-desktop" --self-check | grep "^ok .*live camera"
 "$user/my programs/kerfkite/kerfkite-desktop" --self-check | grep -F "$user/my programs/kerfkite/qt/plugins/platforms/libqxcb.so"
 kept | cmp - /tmp/before
 echo "The packages install, upgrade, work and go."

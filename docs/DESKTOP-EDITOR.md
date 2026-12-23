@@ -43,7 +43,7 @@ Gamepads with the standard layout are read, without any added library: through e
 
 **Image and camera line tracing**, under **Images**, opens a camera when you press **Open camera**, and never by itself. **Capture frame** freezes one picture for tracing and for [camera registration](CAMERA-REGISTER.md), and releases the camera. Stopping it, folding the panel, going to another tab, minimising or closing the window releases it too. The picture stays in the program: nothing is stored or sent, and only paths you add are saved with the project.
 
-This needs Qt Multimedia when the program is built. Without it the panel says how to use a picture's file or a network camera instead.
+It uses Qt Multimedia, which the packages for Windows and macOS carry. On Linux it also needs the system's GStreamer and sound libraries; the Debian package recommends `libqt6multimedia6`. `kerfkite-desktop --self-check` says whether a camera can be opened. Without all that the panel says how to use a picture's file or a network camera instead.
 
 ## What it does not do
 

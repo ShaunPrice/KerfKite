@@ -416,6 +416,18 @@ void arrows() {
     CHECK(s.moved(1) && centre() != before);
 }
 
+// The computer's own cameras, where this build has a way to them: none is opened. What it says reaches the program also from
+// a file of its own.
+void own_cameras() {
+    const std::unique_ptr<artwork::CameraFeed> feed(artwork::system_camera(nullptr));
+    if (!feed || !feed->cameras().empty()) return;
+    QString said;
+    QObject::connect(feed.get(), &artwork::CameraFeed::failed, [&](const QString &why) { said = why; });
+    feed->open(QByteArray());
+    CHECK(said == "No camera was found.");
+    feed->close();
+}
+
 void an_assistants_window_has_no_pad() {
     Script pad;
     Bench b(false);
@@ -552,6 +564,7 @@ void test_devices() {
     pad_and_a_job();
     pad_and_an_alarm();
     pad_stops_a_jog();
+    own_cameras();
     arrows();
     an_assistants_window_has_no_pad();
     escape_from_anywhere();

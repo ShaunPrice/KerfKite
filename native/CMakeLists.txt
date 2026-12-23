@@ -126,7 +126,7 @@ endif()
 # The desktop editor (desktop/): a window over the core and the workstation's routes, in one program. Built with
 # -DKERFKITE_DESKTOP=ON where Qt 6 is installed, and linked to Qt's shared libraries, so that they stay files that
 # can be replaced (LGPL 3). Only Qt Core, Gui, Widgets and PrintSupport, and Multimedia for the camera where there is
-# one. Its document has no Qt in it and is tested everywhere.
+# one (which needs Qt Network). Its document has no Qt in it and is tested everywhere.
 option(KERFKITE_DESKTOP "Build the native desktop editor (needs Qt 6)" OFF)
 # Each part of the editor has its calculations in desktop/<part>/core (no Qt) and its panels in desktop/<part>/ui.
 file(GLOB KERFKITE_DESKTOP_CORE CONFIGURE_DEPENDS desktop/*/core/*.cpp)
@@ -152,7 +152,16 @@ if(KERFKITE_DESKTOP)
   # The live camera for tracing and registration, where Qt Multimedia is installed too; without it a picture's file is
   # chosen instead. -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Multimedia=ON leaves it out.
   find_package(Qt6Multimedia 6.4 QUIET)
-  if(Qt6Multimedia_FOUND)
+  if(Qt6Multimedia_FOUND AND UNIX AND NOT APPLE)
+    # A file of its own, loaded when it can be: Qt Multimedia asks for sound and video libraries that a Linux computer
+    # may be without, and the editor has to start there too.
+    add_library(kerfkite-camera MODULE desktop/artwork/ui/camera.cpp desktop/artwork/ui/camera.hpp)
+    set_target_properties(kerfkite-camera PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+    target_compile_definitions(kerfkite-camera PRIVATE KERFKITE_MULTIMEDIA KERFKITE_CAMERA_MODULE)
+    target_link_libraries(kerfkite-camera PRIVATE Qt6::Multimedia)
+    add_dependencies(kerfkite_window kerfkite-camera)
+    message(STATUS "kerfkite-desktop: live camera with Qt Multimedia ${Qt6Multimedia_VERSION}, loaded when it is there")
+  elseif(Qt6Multimedia_FOUND)
     target_compile_definitions(kerfkite_window PRIVATE KERFKITE_MULTIMEDIA)
     target_link_libraries(kerfkite_window PRIVATE Qt6::Multimedia)
     message(STATUS "kerfkite-desktop: live camera with Qt Multimedia ${Qt6Multimedia_VERSION}")
@@ -195,7 +204,7 @@ if(KERFKITE_DESKTOP)
   if(APPLE)
     # An application of its own, which says what it wants the camera for: macOS ends a program that asks without. Qt adds
     # its part of the asking when it finds that text (Qt 6.5 and later).
-    set_target_properties(kerfkite-desktop PROPERTIES MACOSX_BUNDLE ON MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist.in)
+    set_target_properties(kerfkite-desktop PROPERTIES MACOSX_BUNDLE ON MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/package/Info.plist.in)
     qt_finalize_target(kerfkite-desktop)
   endif()
   add_executable(kerfkite_window_selftest tests/window_selftest.cpp ${KERFKITE_DESKTOP_TESTS})

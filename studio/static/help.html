@@ -820,7 +820,7 @@ difference() {
 <p>Gamepads with the standard layout are read, without any added library: through evdev on Linux, XInput on Windows (Xbox pads and those that act as one) and the GameController framework on macOS. Try the mapping in the simulator first, and with the tool clear of the work the first time.</p>
 <h2>Camera</h2>
 <p><strong>Image and camera line tracing</strong>, under <strong>Images</strong>, opens a camera when you press <strong>Open camera</strong>, and never by itself. <strong>Capture frame</strong> freezes one picture for tracing and for <a href="#camera-register">camera registration</a>, and releases the camera. Stopping it, folding the panel, going to another tab, minimising or closing the window releases it too. The picture stays in the program: nothing is stored or sent, and only paths you add are saved with the project.</p>
-<p>This needs Qt Multimedia when the program is built. Without it the panel says how to use a picture's file or a network camera instead.</p>
+<p>It uses Qt Multimedia, which the packages for Windows and macOS carry. On Linux it also needs the system's GStreamer and sound libraries; the Debian package recommends <code>libqt6multimedia6</code>. <code>kerfkite-desktop --self-check</code> says whether a camera can be opened. Without all that the panel says how to use a picture's file or a network camera instead.</p>
 <h2>What it does not do</h2>
 <p>Signing in to a hosted Studio, and its file inbox, belong to the web service. STEP needs the add-on built with Open CASCADE (<a href="#surfaces-step">surfaces and STEP</a>); without it the program says so and does everything else.</p>
 <h2>Build and test</h2>
@@ -2172,7 +2172,7 @@ Include the ZIP in <code>SHA256SUMS.txt</code>. Extracting it produces the <code
 <p>KerfKite’s native desktop window code uses the project’s MIT licence. AppKit and WebKit come from macOS. The Linux window links the distribution's GTK 3 and loads its WebKitGTK when it starts; the package ships neither. Windows Setup redistributes Microsoft WebView2 SDK assemblies and the x64 loader from the pinned SDK NuGet package. The installer places the original Microsoft licence and third-party notices beside those files. The Microsoft Evergreen WebView2 Runtime is installed separately and has its own terms. The .NET Framework reference assemblies from the build are excluded from the installer. <a href="https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4314.35">Microsoft WebView2 SDK</a></p>
 <p>The desktop packages contain first-party programs, the editor's files with their bundled vendor notices, and a Go launcher. The launcher ships Go notices under <code>runtime-notices</code>. The C++ programs (<code>native/</code>: the workstation server, the HTTPS editor, the MCP assistant server and <code>kerfkite-cam</code>) are first-party code on the C++ standard library and the operating system; the phone pendant TLS relay (<code>packaging/pendant-tls</code>) is first-party Go on the Go standard library alone, under the same Go notices. The STEP add-on (<code>kerfkite-step</code>) is first-party code linked to Open CASCADE's shared libraries, which the package carries as separate files with their notices (below). Nothing is downloaded or installed on first launch, and no Python runtime or third-party Python package is part of a package. The Android release APK uses a dedicated project signing certificate. <a href="https://go.dev/LICENSE">Go licence</a></p>
 <h3>KerfKite Desktop</h3>
-<p>The native editor <code>kerfkite-desktop</code> is first-party code under MIT, linked dynamically to Qt 6 Core, Gui, Widgets and PrintSupport (© The Qt Company Ltd. and other contributors, GNU LGPL version 3). It is not in a release yet. A package that carries it:</p>
+<p>The native editor <code>kerfkite-desktop</code> is first-party code under MIT, linked dynamically to Qt 6 Core, Gui, Widgets, PrintSupport, Network and Multimedia (© The Qt Company Ltd. and other contributors, GNU LGPL version 3). It is not in a release yet. A package that carries it:</p>
 <ul>
 <li>keeps Qt's libraries and plugins as separate files that the user can replace, unmodified: <code>Qt6*.dll</code> and <code>plugins</code> on Windows, <code>Contents/Frameworks</code> and <code>Contents/PlugIns</code> on macOS, <code>qt</code> in the Linux archive. The Debian package has none and uses the distribution's.</li>
 <li>carries in <code>desktop-notices</code> a written notice that Qt is used and how to replace it, the texts of LGPL 3 and GPL 3, the notices of the third-party code inside Qt, and the SIL Open Font License 1.1 of each typeface inside the program (Cormorant Garamond, Lora and Montserrat). The guides inside the program include this page.</li>
@@ -7664,6 +7664,11 @@ python ../kerfkite-reference/validation/solid_kernel_check.py --tool build/nativ
 <td><strong>Keep</strong>, as decided below. The version is pinned in <code>desktop-editor.yml</code>; <code>aqtinstall</code> checks the download against the Qt project's checksums.</td>
 </tr>
 <tr>
+<td>Qt 6 Multimedia with Qt Network (LGPL 3), of the same version</td>
+<td>The live camera of <code>kerfkite-desktop</code>, through Media Foundation on Windows, AVFoundation on macOS and GStreamer on Linux</td>
+<td><strong>Keep</strong>, optional: a build without it does everything else. On Linux it is behind a file of its own, <code>kerfkite-camera.so</code>, so the editor starts on a computer without it. Qt's FFmpeg plugin and the FFmpeg libraries are left out of every package.</td>
+</tr>
+<tr>
 <td>What Qt carries inside those libraries: FreeType, HarfBuzz, libpng, libjpeg-turbo, zlib, PCRE2, double-conversion, MD4C, TinyCBOR and others</td>
 <td>Used by Qt only</td>
 <td>Comes with Qt. Every one with its licence is in <code>native/desktop/package/notices/QT-THIRD-PARTY.txt</code>, written from Qt's own source by <code>scripts/build_qt_notices.py</code>.</td>
@@ -7690,7 +7695,7 @@ python ../kerfkite-reference/validation/solid_kernel_check.py --tool build/nativ
 </tr>
 </tbody>
 </table>
-<p><strong>Qt 6 is kept</strong> for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided.</p>
+<p><strong>Qt 6 is kept</strong> for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided. Gamepads are read by code of our own through the operating system.</p>
 <h2>Licences by part</h2>
 <p>Where a component cannot be replaced, its licence comes with it. The way to keep that contained is to keep each such component inside one part of the product, behind a clear boundary, and to let each part carry only the licences of what it contains. The core never links a component that belongs to another part.</p>
 <table>

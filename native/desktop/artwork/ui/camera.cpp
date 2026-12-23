@@ -1,5 +1,10 @@
 #include "camera.hpp"
 
+#if !defined(KERFKITE_MULTIMEDIA) && defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+#include <QCoreApplication>
+#include <QLibrary>
+#endif
+
 #ifdef KERFKITE_MULTIMEDIA
 #include <QCamera>
 #include <QCameraDevice>
@@ -109,7 +114,19 @@ private:
 
 }  // namespace
 
+#ifdef KERFKITE_CAMERA_MODULE
+extern "C" Q_DECL_EXPORT CameraFeed *kerfkite_camera(QObject *parent) { return new QtCamera(parent); }
+#else
 CameraFeed *system_camera(QObject *parent) { return new QtCamera(parent); }
+#endif
+
+#elif defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+
+CameraFeed *system_camera(QObject *parent) {
+    // Null as well where this system has no Qt Multimedia, or not the sound and video libraries it asks for.
+    static const auto make = reinterpret_cast<CameraFeed *(*)(QObject *)>(QLibrary::resolve(QCoreApplication::applicationDirPath() + "/kerfkite-camera.so", "kerfkite_camera"));
+    return make ? make(parent) : nullptr;
+}
 
 #else
 

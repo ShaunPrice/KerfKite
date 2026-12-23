@@ -23,7 +23,7 @@ permissions:
 env:
   OCCT_TAG: V7_9_3
   OCCT_COMMIT: a016080bf6738d6aeae020badee4e888ad1540a5
-  # Windows and macOS: Qt's own build, its Core, Gui, Widgets and PrintSupport only. aqtinstall checks what it downloads
+  # Windows and macOS: Qt's own build, its base and Multimedia modules only. aqtinstall checks what it downloads
   # against the checksums of download.qt.io. native/desktop/package/notices/QT-THIRD-PARTY.txt is of the same version.
   # Linux: Ubuntu's Qt 6.4, the oldest the editor supports.
   QT: 6.8.3
@@ -62,7 +62,7 @@ jobs:
         run: |
           python -m pip install --quiet "$AQTINSTALL"
           if [ "$RUNNER_OS" = Windows ]; then set -- windows desktop "$QT" win64_msvc2022_64; else set -- mac desktop "$QT" clang_64; fi
-          python -m aqt install-qt "$@" --archives qtbase --outputdir "$RUNNER_TEMP/qt"
+          python -m aqt install-qt "$@" -m qtmultimedia --archives qtbase --outputdir "$RUNNER_TEMP/qt"
           config=$(find "$RUNNER_TEMP/qt/$QT" -name Qt6Config.cmake | head -1)
           prefix=$(dirname "$(dirname "$(dirname "$(dirname "$config")")")")
           if [ "$RUNNER_OS" = Windows ]; then prefix=$(cygpath -m "$prefix"); fi
@@ -71,7 +71,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends qt6-base-dev libgl-dev libgtk-3-dev dpkg-dev
+          sudo apt-get install -y -q --no-install-recommends qt6-base-dev qt6-multimedia-dev libgl-dev libgtk-3-dev dpkg-dev
       - name: Fetch Open CASCADE's source at the pinned commit
         shell: bash
         run: |

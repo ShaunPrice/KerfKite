@@ -3,7 +3,8 @@
     python scripts/build_qt_notices.py <qtbase source folder>
 
 Qt records each piece of other people's code in a qt_attribution.json beside it. This gathers those of Qt Core, Gui,
-Widgets and PrintSupport on Windows, macOS and Linux into native/desktop/package/notices/QT-THIRD-PARTY.txt. Run it
+Widgets, PrintSupport and Network on Windows, macOS and Linux into native/desktop/package/notices/QT-THIRD-PARTY.txt. Qt
+Multimedia, for the live camera, has other people's code only in its FFmpeg plugin, which no package carries. Run it
 again when desktop-editor.yml moves to another release of Qt.
 """
 
@@ -13,7 +14,7 @@ import re
 import sys
 
 OUTPUT = Path(__file__).resolve().parents[1] / "native/desktop/package/notices/QT-THIRD-PARTY.txt"
-MODULES = {"qtcore", "qtgui", "qtwidgets", "qtprintsupport"}
+MODULES = {"qtcore", "qtgui", "qtwidgets", "qtprintsupport", "qtnetwork"}
 OTHER_PLATFORMS = {"dejayvu", "wasm", "android"}  # beginnings of the Ids that only Android and WebAssembly have
 RULE = "=" * 100
 
@@ -30,7 +31,7 @@ def main():
     source = Path(sys.argv[1])
     version = re.search(r'QT_REPO_MODULE_VERSION "([\d.]+)"', (source / ".cmake.conf").read_text()).group(1)
     out = [
-        f"Third-party code in Qt {version}'s Core, Gui, Widgets and PrintSupport libraries and their plugins,",
+        f"Third-party code in Qt {version}'s Core, Gui, Widgets, PrintSupport and Network libraries and their plugins,",
         "from the attributions in Qt's own source. Some of it is on one platform only.",
         "",
     ]

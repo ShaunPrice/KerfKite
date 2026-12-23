@@ -30,7 +30,7 @@ signals:
     void failed(const QString &why);
 };
 
-CameraFeed *system_camera(QObject *parent);  // null in a build without Qt Multimedia. It opens nothing by itself.
+CameraFeed *system_camera(QObject *parent);  // null without Qt Multimedia. It opens nothing by itself.
 
 }  // namespace artwork
 }  // namespace desktop

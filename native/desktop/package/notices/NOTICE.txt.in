@@ -1,8 +1,9 @@
 KerfKite Desktop @KERFKITE_VERSION@ is KerfKite's own code, under the MIT licence (LICENSE).
 
 It uses Qt @Qt6_VERSION@: Copyright (C) The Qt Company Ltd. and other contributors, under the GNU Lesser General Public
-License version 3 (LGPL-3.0.txt, which adds to GPL-3.0.txt). Only Qt Core, Gui, Widgets and PrintSupport and their
-plugins are used, as shared libraries and unmodified. Where a package carries them, they are files of their own:
+License version 3 (LGPL-3.0.txt, which adds to GPL-3.0.txt). Only Qt Core, Gui, Widgets and PrintSupport, Qt
+Multimedia with Qt Network for the live camera, and their plugins are used, as shared libraries and unmodified. FFmpeg,
+which Qt Multimedia can use too, is not included. Where a package carries them, they are files of their own:
 
     Windows          Qt6*.dll beside kerfkite-desktop.exe, and the plugins folder
     macOS            Contents/Frameworks and Contents/PlugIns inside KerfKite Desktop.app
@@ -14,7 +15,7 @@ macOS, sign the application again afterwards: codesign --force --deep --sign - "
 take KerfKite Desktop apart to find faults in such a change.
 
 Qt's source: https://download.qt.io/archive/qt/@Qt6_VERSION_MAJOR@.@Qt6_VERSION_MINOR@/@Qt6_VERSION@/submodules/
-(qtbase-everywhere-src-@Qt6_VERSION@.tar.xz). The code of others inside Qt, and its licences: QT-THIRD-PARTY.txt.
+(qtbase-everywhere-src-@Qt6_VERSION@.tar.xz and qtmultimedia-everywhere-src-@Qt6_VERSION@.tar.xz). The code of others inside Qt, and its licences: QT-THIRD-PARTY.txt.
 
 The typefaces Cormorant Garamond, Lora and Montserrat are inside the program under the SIL Open Font License 1.1
 (CormorantGaramond-OFL.txt, Lora-OFL.txt, Montserrat-OFL.txt).

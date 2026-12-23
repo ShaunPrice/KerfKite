@@ -15,6 +15,8 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSCameraUsageDescription</key>
+  <string>KerfKite shows the camera's picture when you press Open camera, so that you can trace it or place artwork by it. The picture stays on this computer.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>When you ask it to, KerfKite Desktop pairs with a phone, reads a camera's picture and sends files to a receiver on your network.</string>
   <!-- A project's name ends in .cncstudio.json, and macOS goes by the last ending: KerfKite is offered for a JSON file

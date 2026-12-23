@@ -214,12 +214,12 @@ def linux_editor(pkg):
     return [f"{need} | {need.replace('t64', '', 1)}" if "t64" in need else need for need in needs]
 
 
-# What a Linux desktop has: the C and C++ libraries, the graphics drivers, X11, and what GTK 3 brings, which Studio's
-# window needs too. The rest of what Qt uses goes with a portable archive.
+# What a Linux desktop has: the C and C++ libraries, the graphics drivers, X11, and what GTK 3 and WebKitGTK bring, which
+# Studio's window needs too. Without sound (pulse) or GStreamer only the live camera is missing. The rest of what Qt uses goes with a portable archive.
 SYSTEM_LIBRARIES = re.compile(
     r"^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|stdc\+\+|gcc_s|GL|GLX|EGL|GLdispatch|gbm|drm|X11|X11-xcb|xcb"
     r"|wayland-client|glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|gthread-2\.0|fontconfig|freetype|harfbuzz|graphite2"
-    r"|expat|z|cups|dbus-1|xkbcommon|systemd)\.so.*)$"
+    r"|expat|z|cups|dbus-1|xkbcommon|systemd|pulse|gst\w+-1\.0)\.so.*)$"
 )
 QT_PLUGINS = (
     "platforms/libqxcb.so",
@@ -231,6 +231,10 @@ QT_PLUGINS = (
     "imageformats/libqico.so",
     "printsupport/libcupsprintersupport.so",
 )
+
+
+CAMERA = "kerfkite-camera.so"
+CAMERA_PLUGIN = "multimedia/libgstreamermediaplugin.so"
 
 
 def linux_qt(dest):
@@ -251,7 +255,11 @@ def linux_qt(dest):
     needed(dest / EDITOR)
     core = libraries["libQt6Core.so.6"]
     plugins = next(p for p in (core.parent / "qt6/plugins", core.parent.parent / "plugins") if p.is_dir())
-    for name in QT_PLUGINS:
+    carried = QT_PLUGINS
+    if (dest / CAMERA).is_file():  # through GStreamer, not through FFmpeg and all that it brings
+        needed(dest / CAMERA)
+        carried += (CAMERA_PLUGIN,)
+    for name in carried:
         (qt / "plugins" / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(plugins / name, qt / "plugins" / name)
         needed(plugins / name)
@@ -259,7 +267,7 @@ def linux_qt(dest):
         shutil.copy(file, qt / "lib" / name)
     (dest / "qt.conf").write_text("[Paths]\nPrefix = qt\nPlugins = plugins\n")
     owners = {}
-    for file in (*libraries.values(), *(plugins / name for name in QT_PLUGINS)):
+    for file in (*libraries.values(), *(plugins / name for name in carried)):
         for place in (file, file.resolve(), Path("/usr") / file.relative_to("/")):
             answer = subprocess.run(["dpkg", "-S", place], capture_output=True, text=True)
             if answer.returncode == 0:
@@ -315,8 +323,8 @@ def linux(work, out, native, arch, version, trial=None):
         im.resize((256, 256), Image.Resampling.LANCZOS).save(icon)
     editor = (dest / EDITOR).is_file()
     needs = ["xdg-utils", "ca-certificates", "libgl1", "libgtk-3-0", "libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37"]
-    # Wayland without X11 between, and WebP pictures.
-    recommends = "Recommends: qt6-wayland, qt6-image-formats-plugins\n" if editor else ""
+    # Wayland without X11 between, WebP pictures, and the live camera.
+    recommends = "Recommends: qt6-wayland, qt6-image-formats-plugins, libqt6multimedia6\n" if editor else ""
     if editor:
         needs += linux_editor(pkg)
     meta = pkg / "DEBIAN/control"

@@ -22,7 +22,7 @@ The desktop packages contain first-party programs, the editor's files with their
 
 ### KerfKite Desktop
 
-The native editor `kerfkite-desktop` is first-party code under MIT, linked dynamically to Qt 6 Core, Gui, Widgets and PrintSupport (© The Qt Company Ltd. and other contributors, GNU LGPL version 3). It is not in a release yet. A package that carries it:
+The native editor `kerfkite-desktop` is first-party code under MIT, linked dynamically to Qt 6 Core, Gui, Widgets, PrintSupport, Network and Multimedia (© The Qt Company Ltd. and other contributors, GNU LGPL version 3). It is not in a release yet. A package that carries it:
 
 * keeps Qt's libraries and plugins as separate files that the user can replace, unmodified: `Qt6*.dll` and `plugins` on Windows, `Contents/Frameworks` and `Contents/PlugIns` on macOS, `qt` in the Linux archive. The Debian package has none and uses the distribution's.
 * carries in `desktop-notices` a written notice that Qt is used and how to replace it, the texts of LGPL 3 and GPL 3, the notices of the third-party code inside Qt, and the SIL Open Font License 1.1 of each typeface inside the program (Cormorant Garamond, Lora and Montserrat). The guides inside the program include this page.
