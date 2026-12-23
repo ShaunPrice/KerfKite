@@ -3,6 +3,7 @@
 import argparse
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -39,32 +40,33 @@ def native_build(native, target):
     return folder
 
 
-def copy_native(folder, dest, step=True):
-    """The server, its programs and the editor's files; the STEP add-on too unless the installer offers it apart.
-    The assistant server (kerfkite-mcp) reads the template collection beside static/."""
+# The desktop editor and its Qt, in desktop/, where native/desktop/package/install.cmake put them. A folder without
+# them makes the packages of Studio alone.
+EDITOR = "kerfkite-desktop"
+
+
+def copy_native(folder, dest, parts=("step", "desktop")):
+    """The server, its programs and the editor's files, with the parts the installer does not offer apart: the STEP
+    add-on and the desktop editor. The assistant server (kerfkite-mcp) reads the template collection beside static/."""
     for item in folder.iterdir():
-        if item.name == "step":
-            if step:
+        if item.name in ("step", "desktop"):
+            if item.name in parts:
                 shutil.copytree(item, dest, dirs_exist_ok=True)
         elif item.is_dir():
             shutil.copytree(item, dest / item.name)
         else:
             shutil.copy2(item, dest)
     # A workflow's artifacts lose their file modes on the way down, so the programs are made executable again.
-    for program in (*NATIVE_PROGRAMS, "kerfkite-step"):
+    for program in (*NATIVE_PROGRAMS, "kerfkite-step", EDITOR):
         if (dest / program).is_file():
             (dest / program).chmod(0o755)
     shutil.copytree(ROOT / "studio/static", dest / "static", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(ROOT / "studio/builtin_templates.kkart", dest)
 
 
-def payload(dest, native, goos, arch):
-    """The launcher and what it starts: the workstation server and its programs."""
-    dest.mkdir(parents=True)
-    copy_native(native, dest, step=goos != "windows")
-    shutil.copy(ROOT / "LICENSE", dest)
+def go_notices(notices):
+    """The licences of Go's standard library, for the launcher and the relay."""
     goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip())
-    notices = dest / "runtime-notices"
     notices.mkdir()
     shutil.copy(goroot / "LICENSE", notices / "Go-LICENSE")
     # The standard library includes vendored packages with additional notices.
@@ -74,6 +76,15 @@ def payload(dest, native, goos, arch):
             target = notices / notice.relative_to(vendor)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(notice, target)
+
+
+def payload(dest, native, goos, arch):
+    """The launcher and what it starts: the workstation server and its programs."""
+    dest.mkdir(parents=True)
+    # Windows Setup has a component for each part, and on macOS the desktop editor is an application of its own.
+    copy_native(native, dest, {"windows": (), "darwin": ("step",), "linux": ("step", "desktop")}[goos])
+    shutil.copy(ROOT / "LICENSE", dest)
+    go_notices(dest / "runtime-notices")
     exe = dest / ("KerfKite.exe" if goos == "windows" else "KerfKite")
     flags = "-s -w" + (" -H=windowsgui" if goos == "windows" else "")
     run(
@@ -120,6 +131,8 @@ def mac(work, out, native, arch, version):
     )
     run("codesign", "--force", "--sign", "-", contents.parent)
     run("codesign", "--verify", "--strict", contents.parent)
+    if (native / "desktop").is_dir():
+        mac_editor(stage / "KerfKite Desktop.app", native)
     (stage / "Applications").symlink_to("/Applications")
     suffix = "Apple-Silicon" if arch == "arm64" else "Intel"
     run(
@@ -134,6 +147,143 @@ def mac(work, out, native, arch, version):
         stage,
         out / f"KerfKite-macOS-{suffix}.dmg",
     )
+
+
+def mac_editor(app, native):
+    """The desktop editor's application: the bundle CMake made, with Qt inside it, and what it starts or serves."""
+    shutil.copytree(native / "desktop" / f"{EDITOR}.app", app, symlinks=True)
+    programs, res = app / "Contents/MacOS", app / "Contents/Resources"
+    # Programs and libraries beside the program; everything else among the resources, or the signature does not hold.
+    shutil.copy2(native / "kerfkite-pendant-tls", programs)
+    if (native / "step").is_dir():
+        for item in (native / "step").iterdir():
+            if item.is_dir():
+                shutil.copytree(item, res / item.name)
+            else:
+                shutil.copy2(item, programs)
+    shutil.copytree(native / "desktop/desktop-notices", res / "desktop-notices")
+    shutil.copy(ROOT / "LICENSE", res)
+    go_notices(res / "runtime-notices")
+    (res / "static").mkdir()
+    for name in ("monitor.html", "monitor.js", "monitor.css"):  # the page for a phone's browser
+        shutil.copy2(ROOT / "studio/static" / name, res / "static")
+    shutil.copy2(ROOT / "studio/builtin_templates.kkart", res)
+    with Image.open(ICON) as im:
+        im.save(res / "KerfKite.icns")
+    for item in programs.iterdir():
+        item.chmod(0o755)
+    # Signed from the inside out: each library, framework and program, then the application.
+    code = [item for item in app.rglob("*.dylib") if not item.is_symlink()]
+    code += sorted((app / "Contents/Frameworks").glob("*.framework"))
+    code += [item for item in programs.iterdir() if item.name != EDITOR and item.suffix != ".dylib"]
+    for item in (*code, app):
+        run("codesign", "--force", "--sign", "-", item)
+    run("codesign", "--verify", "--deep", "--strict", app)
+
+
+# The project files of either editor. Their name ends in two parts, which a MIME type can go by.
+MIME = """<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-kerfkite-project">
+    <comment>KerfKite project</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="kerfkite-studio"/>
+    <glob pattern="*.cncstudio.json" weight="80"/>
+  </mime-type>
+</mime-info>
+"""
+
+
+def linux_editor(pkg):
+    """The desktop editor's menu entry and file type, and what its Debian package depends on."""
+    (pkg / "usr/share/applications/org.kerfkite.Desktop.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=KerfKite Desktop\nComment=Design, simulate and run CNC jobs\n"
+        f"Exec=/opt/kerfkite/{EDITOR} %f\nIcon=kerfkite-studio\nTerminal=false\nCategories=Graphics;Engineering;\n"
+        f"MimeType=application/x-kerfkite-project;\nStartupWMClass={EDITOR}\n"
+    )
+    mime = pkg / "usr/share/mime/packages/org.kerfkite.Desktop.xml"
+    mime.parent.mkdir(parents=True)
+    mime.write_text(MIME)
+    # The distribution's own Qt and C++ libraries, at the versions the program was built for.
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "debian").mkdir()
+        (Path(tmp) / "debian/control").touch()
+        line = subprocess.check_output(["dpkg-shlibdeps", "-O", pkg / "opt/kerfkite" / EDITOR], cwd=tmp, text=True)
+    needs = line.strip().removeprefix("shlibs:Depends=").split(", ")
+    # Ubuntu 24.04 and Debian 13 renamed some libraries with t64; either name does.
+    return [f"{need} | {need.replace('t64', '', 1)}" if "t64" in need else need for need in needs]
+
+
+# What a Linux desktop has: the C and C++ libraries, the graphics drivers, X11, and what GTK 3 brings, which Studio's
+# window needs too. The rest of what Qt uses goes with a portable archive.
+SYSTEM_LIBRARIES = re.compile(
+    r"^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|stdc\+\+|gcc_s|GL|GLX|EGL|GLdispatch|OpenGL|gbm|drm|X11|X11-xcb|xcb"
+    r"|wayland-client|glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|gthread-2\.0|fontconfig|freetype|harfbuzz|graphite2"
+    r"|expat|z|cups|dbus-1|xkbcommon|systemd)\.so.*)$"
+)
+QT_PLUGINS = (
+    "platforms/libqxcb.so",
+    "platforms/libqoffscreen.so",
+    "platforminputcontexts/libcomposeplatforminputcontextplugin.so",
+    "platforminputcontexts/libibusplatforminputcontextplugin.so",
+    "imageformats/libqjpeg.so",
+    "imageformats/libqgif.so",
+    "imageformats/libqico.so",
+    "printsupport/libcupsprintersupport.so",
+)
+
+
+def linux_qt(dest):
+    """For the portable archive: this computer's Qt in qt/ beside the desktop editor, unmodified and as separate files,
+    with the libraries it uses and the notice of each package they come from."""
+    qt = dest / "qt"
+    (qt / "lib").mkdir(parents=True)
+    libraries = {}
+
+    def needed(file):
+        # Those of the file itself are named; those behind them come along in its answer.
+        for line in subprocess.check_output(["ldd", file], text=True).splitlines():
+            found = re.match(r"\s*(\S+) => (/\S+)", line)
+            if found and not SYSTEM_LIBRARIES.match(found[1]):
+                libraries[found[1]] = Path(found[2])
+
+    needed(dest / EDITOR)
+    core = libraries["libQt6Core.so.6"]
+    plugins = next(p for p in (core.parent / "qt6/plugins", core.parent.parent / "plugins") if p.is_dir())
+    for name in QT_PLUGINS:
+        (qt / "plugins" / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(plugins / name, qt / "plugins" / name)
+        needed(plugins / name)
+    for name, file in sorted(libraries.items()):
+        shutil.copy(file, qt / "lib" / name)
+    (dest / "qt.conf").write_text("[Paths]\nPrefix = qt\nPlugins = plugins\n")
+    owners = {}
+    for file in (*libraries.values(), *(plugins / name for name in QT_PLUGINS)):
+        for place in (file, file.resolve(), Path("/usr") / file.relative_to("/")):
+            answer = subprocess.run(["dpkg", "-S", place], capture_output=True, text=True)
+            if answer.returncode == 0:
+                owners.setdefault(answer.stdout.split(": ")[0].split(":")[0], []).append(file.name)
+                break
+        else:
+            raise RuntimeError(f"No package owns {file}: its notice cannot be carried")
+    notices = qt / "notices"
+    notices.mkdir()
+    listing = [
+        "The libraries of this folder, unmodified, from these packages. The source of each is where its version is",
+        "",
+    ]
+    for package, files in sorted(owners.items()):
+        shutil.copy(Path("/usr/share/doc") / package / "copyright", notices / f"{package}.txt")
+        source, version = (
+            subprocess.check_output(
+                ["dpkg-query", "-W", "-f=${source:Package} ${source:Version}\n", package], text=True
+            )
+            .splitlines()[0]
+            .split()
+        )
+        listing.append(f"{package}: {', '.join(sorted(files))}")
+        listing.append(f"    https://launchpad.net/ubuntu/+source/{source}/{version}")
+    (notices / "PACKAGES.txt").write_text("\n".join(listing) + "\n")
 
 
 def linux(work, out, native, arch, version):
@@ -162,16 +312,24 @@ def linux(work, out, native, arch, version):
     icon.parent.mkdir(parents=True)
     with Image.open(ICON) as im:
         im.resize((256, 256), Image.Resampling.LANCZOS).save(icon)
+    editor = (dest / EDITOR).is_file()
+    needs = ["xdg-utils", "ca-certificates", "libgl1", "libgtk-3-0", "libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37"]
+    # Wayland without X11 between, and WebP pictures.
+    recommends = "Recommends: qt6-wayland, qt6-image-formats-plugins\n" if editor else ""
+    if editor:
+        needs += linux_editor(pkg)
     meta = pkg / "DEBIAN/control"
     meta.parent.mkdir()
     revision = 2 if version == "0.2.1" else 1
     meta.write_text(
         f"Package: kerfkite-studio\nVersion: {version}-{revision}\nArchitecture: {arch}\nSection: graphics\n"
         "Priority: optional\nMaintainer: KerfKite Studio contributors <maintainers@users.noreply.github.com>\n"
-        "Depends: xdg-utils, ca-certificates, libgl1, libgtk-3-0, libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37\n"
+        f"Depends: {', '.join(needs)}\n{recommends}"
         "Description: KerfKite CAD and machining simulator\n"
     )
     run("dpkg-deb", "--root-owner-group", "-Zxz", "--build", pkg, out / f"KerfKite-Linux-{arch}.deb")
+    if editor:
+        linux_qt(dest)
     run(
         "tar",
         "-C",
@@ -183,16 +341,37 @@ def linux(work, out, native, arch, version):
     )
 
 
-def windows(work, out, native, version):
+def deletions(folder, inside=True):
+    """NSIS's commands to take out exactly the files of a folder Setup put in, and the folders that leaves empty."""
+    lines = []
+    for item in sorted(folder.rglob("*") if inside else folder.glob("*.dll"), reverse=True):
+        lines.append(
+            f'  {"RMDir" if item.is_dir() else "Delete"} "$INSTDIR\\{str(item.relative_to(folder)).replace("/", chr(92))}"'
+        )
+    return "\n".join(lines)
+
+
+def windows(work, out, native, version, for_checks=False):
     payload(work / "payload", native, "windows", "amd64")
+    # The compiler's own libraries, which every program here uses.
+    installed = [f"!macro RemoveLibraries\n{deletions(native, inside=False)}\n!macroend"]
     if (native / "step").is_dir():
         # STEP import and export is a component the person chooses in Setup.
         shutil.copytree(native / "step", work / "step")
+    if (native / "desktop").is_dir():
+        # The desktop editor with its Qt is a component too.
+        shutil.copytree(native / "desktop", work / "desktop")
+        installed.append(f"!macro RemoveEditor\n{deletions(work / 'desktop')}\n!macroend")
+    (work / "installed.nsh").write_text("\n".join(installed) + "\n")
     run(sys.executable, HERE / "windows/build.py", work / "payload")
     with Image.open(ICON) as im:
         im.save(work / "app.ico", sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
     shutil.copy(HERE / "windows.nsi", work)
+    setup = "KerfKite-Windows-x64-Setup.exe"
     nsis_args = [f"-DSTUDIO_VERSION={version}", "windows.nsi"]
+    if for_checks:
+        setup = "KerfKite-Setup-for-checks.exe"
+        nsis_args.insert(0, "-DFOR_CHECKS")
     if shutil.which("makensis"):
         run("makensis", *nsis_args, cwd=work)
     else:
@@ -208,7 +387,7 @@ def windows(work, out, native, version):
             "makensis",
             *nsis_args,
         )
-    (work / "KerfKite-Windows-x64-Setup.exe").replace(out / "KerfKite-Windows-x64-Setup.exe")
+    (work / setup).replace(out / setup)
 
 
 def studio_version():
@@ -226,6 +405,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "targets", nargs="+", choices=["mac-arm64", "mac-amd64", "linux-arm64", "linux-amd64", "windows-amd64"]
     )
+    parser.add_argument(
+        "--setup-for-checks",
+        action="store_true",
+        help="make a Windows Setup that installs on any Windows, as GitHub's Windows Server; for the checks only",
+    )
     args = parser.parse_args()
     try:
         builds = {target: native_build(args.programs.resolve(), target) for target in args.targets}
@@ -239,6 +423,6 @@ if __name__ == "__main__":
             work = Path(tmp)
             platform, arch = target.split("-")
             if platform == "windows":
-                windows(work, out, native, version)
+                windows(work, out, native, version, args.setup_for_checks)
             else:
                 {"mac": mac, "linux": linux}[platform](work, out, native, arch, version)
