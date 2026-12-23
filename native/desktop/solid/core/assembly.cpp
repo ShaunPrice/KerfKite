@@ -41,7 +41,13 @@ std::string volume_text(double value) {
     if (!(value > 0)) return "0";
     const int whole = static_cast<int>(std::floor(std::log10(value))) + 1;
     const double unit = whole > 6 ? std::pow(10.0, whole - 6) : 1;
-    std::string out = text::fixed_exact(value / unit, std::max(0, std::min(9, 6 - whole)));
+    std::string out;
+    if (whole > 0) {
+        out = text::fixed_exact(value / unit, std::max(0, 6 - whole));
+    } else {
+        const std::string digits = text::fixed_exact(value * std::pow(10.0, 6 - whole), 0);
+        out = "0." + std::string(static_cast<size_t>(std::max(0, 6 - whole - static_cast<int>(digits.size()))), '0') + digits;
+    }
     if (unit > 1) out = text::fixed_exact(std::floor(value / unit + 0.5) * unit, 0);
     size_t point = out.find('.');
     if (point != std::string::npos) {
