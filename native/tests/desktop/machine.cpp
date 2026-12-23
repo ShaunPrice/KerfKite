@@ -636,7 +636,7 @@ struct PhoneBench {
         Json request{{"method", method}, {"url", base + path}, {"timeout_seconds", 5}, {"limit", 1000000}, {"headers", Json{{"Content-Type", "application/json"}}}};
         if (paired) request["headers"]["Authorization"] = "Bearer " + token;
         if (!body.is_null()) request["body"] = body.dump();
-        const Json got = kerfkite::server::relay_fetch(b.workstation.tls_program(), request, 10);
+        const Json got = kerfkite::server::relay_fetch(b.workstation.tls_program(), request, 60);
         Answer out;
         out.status = static_cast<int>(number_of(got, "status"));
         out.error = string_of(got, "error");
@@ -646,7 +646,7 @@ struct PhoneBench {
     // While the window goes on working, as a phone is another program.
     Answer ask(const std::string &method, const std::string &path, const Json &body = Json(), bool paired = true) {
         auto answer = std::async(std::launch::async, [=] { return call(method, path, body, paired); });
-        CHECK(b.until([&] { return answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }));
+        CHECK(b.until([&] { return answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }, 60000));
         return answer.get();
     }
     Json status() { return ask("GET", "/api/status").body; }

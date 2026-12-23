@@ -106,7 +106,7 @@ private:
         open_->camera.start();
     }
 
-    static constexpr const char *kRefused = "The system does not let KerfKite use the camera. Allow it in the system's privacy settings.";
+    [[maybe_unused]] static constexpr const char *kRefused = "The system does not let KerfKite use the camera. Allow it in the system's privacy settings.";
     std::unique_ptr<Open> open_;
     unsigned asked_ = 0;
     QElapsedTimer shown_;
