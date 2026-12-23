@@ -38,6 +38,13 @@ void Workstation::close() {
 }
 
 Json Workstation::call(const char *method, const std::string &path, const Json &data) {
+    if (alone_ && path.compare(0, 18, "/api/phone-monitor") == 0) {
+        const Json *action = server::member(data, "action");
+        Json out = Json::object();
+        if (action && *action == Json("status")) out["enabled"] = false;
+        else out["error"] = "Use the operator workstation for physical pairing.";
+        return out;
+    }
     http::Request request;
     request.method = method;
     request.path = request.target = path;

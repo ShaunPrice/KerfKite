@@ -33,6 +33,9 @@ public:
     // On a thread of its own: a stop does not queue behind anything asked before it, and what is still queued is
     // not sent after it.
     void stop(Answer answer);
+    bool idle() const { return ordinary_.activeThreadCount() == 0; }  // nothing asked is still to be answered
+    // For an assistant's window: no phone can be paired with it, which would open a port on the network.
+    void keep_to_itself() { alone_ = true; }
     // Ends what is under way: a running job is stopped and the controller disconnected.
     void close();
 
@@ -40,7 +43,7 @@ private:
     Json call(const char *method, const std::string &path, const Json &data);
     void ask_on(QThreadPool &pool, const char *method, std::string path, Json data, Answer answer, bool until_stop);
 
-    bool hardware_;
+    bool hardware_, alone_ = false;
     server::Studio studio_;
     std::atomic<unsigned> stops_{0};
     QThreadPool ordinary_, urgent_;
