@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QLineEdit>
 #include <QLocale>
+#include <QMenu>
+#include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -422,6 +424,9 @@ void by_keyboard() {
             ++failed;
         }
     }
+    for (const QAction *menu : b.window.menuBar()->actions()) CHECK(menu->menu() && !menu->menu()->isEmpty());
+    b.act("machine_probe_levelling");
+    CHECK(b.find<QToolButton>("tab_control")->isChecked() && b.button("levelProbe")->isVisible());
     b.find<QToolButton>("tab_design")->click();
     b.find<QToolButton>("tab_design")->setFocus();
     CHECK(press(Qt::Key_Down)->objectName() == "tab_3d_cad" && b.find<QToolButton>("tab_3d_cad")->isChecked());

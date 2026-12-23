@@ -295,7 +295,7 @@ void setup_tools_on_an_emulated_controller() {
     m.firmware.hit_limit_switch();
     m.nap = 20;
     CHECK(b.says("The macro stopped: ALARM:1"));
-    CHECK(bool_of(b.editor().status(), "position_lost") && !b.button("setupMacroRun")->isEnabled());
+    CHECK(b.until([&] { return bool_of(b.editor().status(), "position_lost") && !b.button("setupMacroRun")->isEnabled(); }));
     CHECK(refusal(b, "/api/setup/probe", plate).find("Unlock or Home") != std::string::npos);
 
     // Stop in the middle of a probe.
