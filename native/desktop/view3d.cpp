@@ -8,6 +8,9 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <tuple>
+
+#include "kerfkite/parallel.hpp"
 
 namespace kerfkite {
 namespace desktop {
@@ -22,6 +25,20 @@ QVector3D normal_of(const Mesh3D &mesh, const std::array<int, 3> &t) {
 }
 }  // namespace
 
+// Where a point is seen: yaw about Z, then pitch towards the eye. At 0, 0 the eye looks along +Y, with X to the right
+// and Z up.
+struct View3D::Eye {
+    double cy, sy, cp, sp, x, y, scale, distance;  // distance: of the eye, 0 for a parallel view
+    QVector3D centre;
+
+    QVector3D operator()(const QVector3D &point) const {
+        const double px = double(point.x()) - centre.x(), py = double(point.y()) - centre.y(), pz = double(point.z()) - centre.z();
+        const double across = px * cy - py * sy, along = px * sy + py * cy, up = pz * cp + along * sp, near = pz * sp - along * cp;
+        const double size = distance > 0 ? scale * distance / std::max(distance * 0.05, distance - near) : scale;
+        return QVector3D(static_cast<float>(x + across * size), static_cast<float>(y - up * size), static_cast<float>(near));
+    }
+};
+
 View3D::View3D(QWidget *parent) : QWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -34,27 +51,32 @@ void View3D::show(std::vector<Mesh3D> meshes, std::vector<Lines3D> lines) {
     meshes_ = std::move(meshes);
     lines_ = std::move(lines);
     feature_edges_.assign(meshes_.size(), {});
+    normals_.assign(meshes_.size(), {});
+    struct Side {
+        int low, high;
+        size_t triangle;
+    };
     for (size_t m = 0; m < meshes_.size(); ++m) {
         const Mesh3D &mesh = meshes_[m];
+        std::vector<QVector3D> &normals = normals_[m];
+        normals.reserve(mesh.triangles.size());
+        for (const auto &t : mesh.triangles) normals.push_back(normal_of(mesh, t));
         if (!mesh.edges) continue;
-        std::map<std::pair<int, int>, QVector3D> open;
-        const auto keep = [&](int a, int b) {
-            feature_edges_[m].push_back(mesh.points[static_cast<size_t>(a)]);
-            feature_edges_[m].push_back(mesh.points[static_cast<size_t>(b)]);
-        };
-        for (const auto &t : mesh.triangles) {
-            const QVector3D normal = normal_of(mesh, t);
-            for (int i = 0; i < 3; ++i) {
-                const int a = t[static_cast<size_t>(i)], b = t[static_cast<size_t>((i + 1) % 3)];
-                const auto other = open.find({b, a});
-                if (other == open.end()) open[{a, b}] = normal;
-                else {
-                    if (QVector3D::dotProduct(other->second, normal) < 0.866f) keep(a, b);
-                    open.erase(other);
-                }
+        std::vector<Side> sides;
+        sides.reserve(mesh.triangles.size() * 3);
+        for (size_t t = 0; t < mesh.triangles.size(); ++t)
+            for (size_t i = 0; i < 3; ++i) {
+                const int a = mesh.triangles[t][i], b = mesh.triangles[t][(i + 1) % 3];
+                sides.push_back({std::min(a, b), std::max(a, b), t});
             }
+        std::sort(sides.begin(), sides.end(),
+                  [](const Side &a, const Side &b) { return std::tie(a.low, a.high, a.triangle) < std::tie(b.low, b.high, b.triangle); });
+        for (size_t i = 0, next = 0; i < sides.size(); i = next) {
+            while (next < sides.size() && sides[next].low == sides[i].low && sides[next].high == sides[i].high) ++next;
+            if (next - i == 2 && QVector3D::dotProduct(normals[sides[i].triangle], normals[sides[i + 1].triangle]) >= 0.866f) continue;
+            feature_edges_[m].push_back(mesh.points[static_cast<size_t>(sides[i].low)]);
+            feature_edges_[m].push_back(mesh.points[static_cast<size_t>(sides[i].high)]);
         }
-        for (const auto &edge : open) keep(edge.first.first, edge.first.second);
     }
     bounds();
     if (was_empty || fitted_) fit();
@@ -85,17 +107,17 @@ void View3D::highlight(int mesh, int group) {
 }
 
 void View3D::look(View view) {
-    static const std::map<View, std::pair<double, double>> angles = {{View::Iso, {-45, 35}},  {View::Top, {0, 90}},   {View::Bottom, {0, -90}}, {View::Front, {0, 0}},
-                                                                     {View::Back, {180, 0}}, {View::Left, {90, 0}}, {View::Right, {-90, 0}}};
+    static const std::map<View, std::pair<double, double>> angles = {{View::Iso, {-45, 35}}, {View::Top, {0, 90}},   {View::Bottom, {0, -90}},
+                                                                     {View::Front, {0, 0}},  {View::Back, {180, 0}}, {View::Left, {90, 0}},
+                                                                     {View::Right, {-90, 0}}};
     std::tie(yaw_, pitch_) = angles.at(view);
     fit();
 }
 
 void View3D::turn(double yaw, double pitch) {
     yaw_ = std::fmod(yaw_ + yaw, 360);
-    pitch_ = std::max(-90.0, std::min(90.0, pitch_ + pitch));
+    pitch_ = std::max(-90.0, std::min(90.0, pitch_ + pitch));  // the scale stays: the work does not swell and shrink under the hand
     dirty_ = true;
-    if (fitted_) fit();
     update();
 }
 
@@ -124,28 +146,52 @@ void View3D::set_caption(const QString &text) {
     update();
 }
 
+View3D::Camera View3D::camera() const { return {yaw_, pitch_, scale_ / fitted_scale(), shift_}; }
+
+void View3D::set_camera(const Camera &camera) {
+    yaw_ = std::fmod(camera.yaw, 360);
+    pitch_ = std::max(-90.0, std::min(90.0, camera.pitch));
+    scale_ = fitted_scale() * camera.zoom;
+    shift_ = camera.shift;
+    fitted_ = camera.zoom == 1 && shift_.isNull();
+    dirty_ = true;
+    update();
+}
+
+// At which the corners of everything shown fill the view, from where the eye stands.
+double View3D::fitted_scale() const {
+    Eye project = eye();
+    project.x = project.y = 0;
+    project.scale = 1;
+    double across = 1e-3, up = 1e-3;
+    for (int corner = 0; corner < 8; ++corner) {
+        const QVector3D p = project(QVector3D(corner & 1 ? high_.x() : low_.x(), corner & 2 ? high_.y() : low_.y(), corner & 4 ? high_.z() : low_.z()));
+        across = std::max(across, std::fabs(static_cast<double>(p.x())));
+        up = std::max(up, std::fabs(static_cast<double>(p.y())));
+    }
+    return std::max(1e-3, std::min(1e4, 0.44 * std::min(width() / across, height() / up)));
+}
+
 void View3D::fit() {
-    const double radius = std::max(1e-3, static_cast<double>((high_ - low_).length()) / 2);
-    scale_ = std::max(1e-3, 0.46 * std::min(width(), height()) / radius);
+    scale_ = fitted_scale();
     shift_ = QPointF();
     fitted_ = true;
     dirty_ = true;
     update();
 }
 
-QVector3D View3D::project(const QVector3D &point) const {
-    const QVector3D p = point - centre_;
-    const double cy = std::cos(yaw_ * kDegrees), sy = std::sin(yaw_ * kDegrees), cp = std::cos(pitch_ * kDegrees), sp = std::sin(pitch_ * kDegrees);
-    // Yaw about Z, then pitch towards the eye: at 0, 0 the eye looks along +Y, with X to the right and Z up.
-    const double x = p.x() * cy - p.y() * sy, y = p.x() * sy + p.y() * cy;
-    const double up = p.z() * cp + y * sp, near = p.z() * sp - y * cp;
-    double scale = scale_;
-    if (perspective_) {
-        const double distance = std::max(1.0, 3.0 * static_cast<double>((high_ - low_).length()));
-        scale *= distance / std::max(distance * 0.05, distance - near);
-    }
-    return QVector3D(static_cast<float>(width() / 2.0 + shift_.x() + x * scale), static_cast<float>(height() / 2.0 + shift_.y() - up * scale), static_cast<float>(near));
+View3D::Eye View3D::eye(double ratio) const {
+    Eye out;
+    out.cy = std::cos(yaw_ * kDegrees), out.sy = std::sin(yaw_ * kDegrees), out.cp = std::cos(pitch_ * kDegrees), out.sp = std::sin(pitch_ * kDegrees);
+    out.x = (width() / 2.0 + shift_.x()) * ratio;
+    out.y = (height() / 2.0 + shift_.y()) * ratio;
+    out.scale = scale_ * ratio;
+    out.distance = perspective_ ? std::max(1.0, 3.0 * static_cast<double>((high_ - low_).length())) : 0;
+    out.centre = centre_;
+    return out;
 }
+
+QVector3D View3D::project(const QVector3D &point) const { return eye()(point); }
 
 QPointF View3D::to_screen(const QVector3D &point) const {
     const QVector3D p = project(point);
@@ -153,54 +199,74 @@ QPointF View3D::to_screen(const QVector3D &point) const {
 }
 
 void View3D::render() {
-    if (!dirty_ && image_.size() == size()) return;
+    const double ratio = devicePixelRatioF();
+    const int w = std::max(1, static_cast<int>(std::lround(width() * ratio))), h = std::max(1, static_cast<int>(std::lround(height() * ratio)));
+    if (!dirty_ && image_.size() == QSize(w, h)) return;
     dirty_ = false;
-    const int w = std::max(1, width()), h = std::max(1, height());
     image_ = QImage(w, h, QImage::Format_RGB32);
+    image_.setDevicePixelRatio(ratio);
     image_.fill(QColor("#152c38"));
     depth_.assign(static_cast<size_t>(w) * static_cast<size_t>(h), kNothing);
     auto *pixels = reinterpret_cast<QRgb *>(image_.bits());
     const int stride = static_cast<int>(image_.bytesPerLine() / 4);
+    const Eye project = eye(ratio);
     // The light stands at the eye, a little up and to the left.
-    const double cy = std::cos(yaw_ * kDegrees), sy = std::sin(yaw_ * kDegrees), cp = std::cos(pitch_ * kDegrees), sp = std::sin(pitch_ * kDegrees);
-    const QVector3D eye(static_cast<float>(-sy * cp), static_cast<float>(-cy * cp), static_cast<float>(sp));
-    const QVector3D right(static_cast<float>(cy), static_cast<float>(-sy), 0), above = QVector3D::crossProduct(eye, right);
-    const QVector3D light = (eye + above * 0.45f - right * 0.35f).normalized();
+    const double cy = project.cy, sy = project.sy, cp = project.cp, sp = project.sp;
+    const QVector3D towards(static_cast<float>(-sy * cp), static_cast<float>(-cy * cp), static_cast<float>(sp));
+    const QVector3D right(static_cast<float>(cy), static_cast<float>(-sy), 0), above = QVector3D::crossProduct(towards, right);
+    const QVector3D light = (towards + above * 0.45f - right * 0.35f).normalized();
+    std::vector<QVector3D> at;
     for (size_t m = 0; m < meshes_.size(); ++m) {
         const Mesh3D &mesh = meshes_[m];
-        std::vector<QVector3D> at(mesh.points.size());
-        for (size_t i = 0; i < at.size(); ++i) at[i] = project(mesh.points[i]);
-        for (size_t t = 0; t < mesh.triangles.size(); ++t) {
-            const auto &tri = mesh.triangles[t];
-            const QVector3D &a = at[static_cast<size_t>(tri[0])], &b = at[static_cast<size_t>(tri[1])], &c = at[static_cast<size_t>(tri[2])];
-            const double area = (double(b.x()) - a.x()) * (double(c.y()) - a.y()) - (double(b.y()) - a.y()) * (double(c.x()) - a.x());
-            if (std::fabs(area) < 1e-9) continue;
-            const int x0 = std::max(0, static_cast<int>(std::floor(std::min({a.x(), b.x(), c.x()})))), x1 = std::min(w - 1, static_cast<int>(std::ceil(std::max({a.x(), b.x(), c.x()}))));
-            const int y0 = std::max(0, static_cast<int>(std::floor(std::min({a.y(), b.y(), c.y()})))), y1 = std::min(h - 1, static_cast<int>(std::ceil(std::max({a.y(), b.y(), c.y()}))));
-            if (x0 > x1 || y0 > y1) continue;
-            const float lit = std::fabs(QVector3D::dotProduct(normal_of(mesh, tri), light));
-            const bool chosen = static_cast<int>(m) == lit_mesh_ && (lit_group_ < 0 || (t < mesh.groups.size() && mesh.groups[t] == lit_group_));
-            const QColor base = chosen ? QColor("#e0913f") : mesh.color;
-            const double shade = 0.28 + 0.72 * static_cast<double>(lit);
-            const QRgb color = qRgb(static_cast<int>(base.red() * shade), static_cast<int>(base.green() * shade), static_cast<int>(base.blue() * shade));
-            const double inverse = 1 / area;
-            for (int y = y0; y <= y1; ++y) {
-                const double py = y + 0.5;
-                for (int x = x0; x <= x1; ++x) {
-                    const double px = x + 0.5;
-                    const double u = ((b.x() - px) * (c.y() - py) - (b.y() - py) * (c.x() - px)) * inverse;
-                    const double v = ((c.x() - px) * (a.y() - py) - (c.y() - py) * (a.x() - px)) * inverse;
-                    const double r = 1 - u - v;
-                    if (u < 0 || v < 0 || r < 0) continue;
-                    const float z = static_cast<float>(u * a.z() + v * b.z() + r * c.z());
-                    float &held = depth_[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
-                    if (z <= held) continue;
-                    held = z;
-                    pixels[y * stride + x] = color;
+        const std::vector<QVector3D> &normals = normals_[m];
+        at.resize(mesh.points.size());
+        parallel::for_ranges(at.size(), parallel::threads_for(static_cast<double>(at.size()), 50000, at.size()), [&](size_t first, size_t last) {
+            for (size_t i = first; i < last; ++i) at[i] = project(mesh.points[i]);
+        });
+        const QColor lit("#e0913f");
+        // Each thread has rows of its own, so that the picture does not depend on how many there are.
+        const auto fill = [&](size_t first_row, size_t last_row) {
+            const float top = static_cast<float>(first_row), bottom = static_cast<float>(last_row);
+            for (size_t t = 0; t < mesh.triangles.size(); ++t) {
+                const auto &tri = mesh.triangles[t];
+                const QVector3D &a = at[static_cast<size_t>(tri[0])], &b = at[static_cast<size_t>(tri[1])], &c = at[static_cast<size_t>(tri[2])];
+                const float low = std::min({a.y(), b.y(), c.y()}), high = std::max({a.y(), b.y(), c.y()});
+                if (high < top || low > bottom) continue;
+                const float left = std::min({a.x(), b.x(), c.x()}), most = std::max({a.x(), b.x(), c.x()});
+                if (most < 0 || left > static_cast<float>(w)) continue;
+                // The pixels whose centres can be inside.
+                const int x0 = std::max(0, static_cast<int>(std::ceil(left - 0.5f))), x1 = std::min(w - 1, static_cast<int>(std::floor(most - 0.5f)));
+                const int y0 = std::max(static_cast<int>(first_row), static_cast<int>(std::ceil(low - 0.5f))),
+                          y1 = std::min(static_cast<int>(last_row) - 1, static_cast<int>(std::floor(high - 0.5f)));
+                if (x0 > x1 || y0 > y1) continue;
+                const double area = (double(b.x()) - a.x()) * (double(c.y()) - a.y()) - (double(b.y()) - a.y()) * (double(c.x()) - a.x());
+                if (std::fabs(area) < 1e-9) continue;
+                const double inverse = 1 / area, du = (double(b.y()) - c.y()) * inverse, dv = (double(c.y()) - a.y()) * inverse;
+                const bool chosen = static_cast<int>(m) == lit_mesh_ && (lit_group_ < 0 || (t < mesh.groups.size() && mesh.groups[t] == lit_group_));
+                const QColor &base = chosen ? lit : mesh.color;
+                const double shade = 0.28 + 0.72 * std::fabs(static_cast<double>(QVector3D::dotProduct(normals[t], light)));
+                const QRgb color = qRgb(static_cast<int>(base.red() * shade), static_cast<int>(base.green() * shade), static_cast<int>(base.blue() * shade));
+                for (int y = y0; y <= y1; ++y) {
+                    const double px = x0 + 0.5, py = y + 0.5;
+                    double u = ((b.x() - px) * (c.y() - py) - (b.y() - py) * (c.x() - px)) * inverse,
+                           v = ((c.x() - px) * (a.y() - py) - (c.y() - py) * (a.x() - px)) * inverse;
+                    float *held = &depth_[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x0)];
+                    QRgb *pixel = pixels + y * stride + x0;
+                    for (int x = x0; x <= x1; ++x, u += du, v += dv, ++held, ++pixel) {
+                        const double r = 1 - u - v;
+                        if (u < -1e-9 || v < -1e-9 || r < -1e-9) continue;
+                        const float z = static_cast<float>(u * a.z() + v * b.z() + r * c.z());
+                        if (z <= *held) continue;
+                        *held = z;
+                        *pixel = color;
+                    }
                 }
             }
-        }
+        };
+        const double work = static_cast<double>(mesh.triangles.size()) * 4 + static_cast<double>(w) * h / 4;
+        parallel::for_ranges(static_cast<size_t>(h), parallel::threads_for(work, 100000, static_cast<size_t>(h)), fill);
     }
+    const int thick = std::max(1, static_cast<int>(std::lround(ratio)));
     const float slack = 0.004f * std::max(1e-3f, (high_ - low_).length());
     const auto line = [&](const QVector3D &from, const QVector3D &to, QRgb color, bool in_front) {
         const QVector3D a = project(from), b = project(to);
@@ -220,8 +286,10 @@ void View3D::render() {
             const int x = static_cast<int>(a.x() + dx * t), y = static_cast<int>(a.y() + dy * t);
             if (x < 0 || y < 0 || x >= w || y >= h) continue;
             const float z = static_cast<float>(a.z() + (b.z() - a.z()) * t) + slack;
-            if (!in_front && z < depth_[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]) continue;
-            pixels[y * stride + x] = color;
+            for (int down = y; down < std::min(h, y + thick); ++down)
+                for (int across = x; across < std::min(w, x + thick); ++across)
+                    if (in_front || z >= depth_[static_cast<size_t>(down) * static_cast<size_t>(w) + static_cast<size_t>(across)])
+                        pixels[down * stride + across] = color;
         }
     };
     for (const auto &edges : feature_edges_)
@@ -257,8 +325,15 @@ void View3D::resizeEvent(QResizeEvent *) {
     if (fitted_) fit();
 }
 
+void View3D::zoom_at(double factor, const QPointF &at) {
+    const double before = scale_;
+    const QPointF from = at - QPointF(width() / 2.0, height() / 2.0) - shift_;
+    zoom(factor);
+    shift_ += from * (1 - scale_ / before);
+}
+
 void View3D::wheelEvent(QWheelEvent *event) {
-    zoom(std::pow(1.0015, event->angleDelta().y()));
+    zoom_at(std::pow(1.0015, event->angleDelta().y()), event->position());
     event->accept();
 }
 
@@ -297,6 +372,7 @@ void View3D::keyPressEvent(QKeyEvent *event) {
 Hit3D View3D::hit(const QPointF &at) const {
     Hit3D best;
     double nearest = -std::numeric_limits<double>::infinity();
+    const Eye project = eye();
     for (size_t m = 0; m < meshes_.size(); ++m) {
         const Mesh3D &mesh = meshes_[m];
         std::vector<QVector3D> on(mesh.points.size());
