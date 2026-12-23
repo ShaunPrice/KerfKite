@@ -203,7 +203,7 @@ void relief() {
     CHECK(b.says("Sampled stock preview"));
     CHECK(view->grab().toImage() != paths && view->hit(QPointF(view->width() / 2.0, view->height() / 2.0)).mesh >= 0);
     b.picture("surfaces-relief-3d");
-    set(b, "stock_thickness", 4);  // thinner than the cut is deep: the preview goes, and the stock is refused
+    set(b, "simulate_thickness", 4);  // thinner than the cut is deep: the preview goes, and the stock is refused
     CHECK(b.document().number("stock_thickness") == 4 && !b.editor().preview_current());
     b.press("simulateStock");
     CHECK(b.said() == "Generate a preview first");
@@ -469,6 +469,12 @@ void view() {
     QWheelEvent wheel(pointed, v.mapToGlobal(pointed), {}, {0, 240}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
     QApplication::sendEvent(&v, &wheel);
     CHECK((at(10, 10, 9) - pointed).manhattanLength() < .01 && at(30, 30, 9) != pointed);
+    const auto camera = v.camera();
+    v.turn(30, -10);
+    v.fit();
+    CHECK(std::fabs(v.camera().zoom - 1) < 1e-12);
+    v.set_camera(camera);
+    CHECK((at(10, 10, 9) - pointed).manhattanLength() < .01);
     v.set_perspective(true);
     CHECK(v.hit(at(20, 20, 9)).mesh == 1);
 }

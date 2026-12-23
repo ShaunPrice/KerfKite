@@ -7,7 +7,7 @@ namespace desktop {
 namespace surfaces {
 
 Drawing drawing_of(Editor &editor) {
-    const QString layer = editor.property("activeLayer").toString();  // the drawing part's, when it has chosen one
+    const QString layer = editor.property("active_layer").toString();  // set by the layers panel
     return {editor.document().objects(), editor.document().settings(), layer.isEmpty() ? "default" : text(layer), editor.selected()};
 }
 

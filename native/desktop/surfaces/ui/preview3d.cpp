@@ -26,10 +26,14 @@ public:
         column->addLayout(row);
         auto *label = new QLabel("Stock thickness");
         row->addWidget(label);
-        row->addWidget(thickness_ = number_field("stock_thickness", .01, 200, 10, 2, 1, "mm"));
+        row->addWidget(thickness_ = number_field("simulate_thickness", .01, 200, 10, 2, 1, "mm"));
         label->setBuddy(thickness_);
         thickness_->setAccessibleName("Stock thickness");
         row->addWidget(simulate_ = push("simulateStock", "Simulate sampled stock removal", &editor, [this] { simulate(); }));
+        row->addWidget(paths_ = new QCheckBox("Show paths"));
+        paths_->setObjectName("preview3d_paths");
+        paths_->setChecked(true);
+        connect(paths_, &QCheckBox::toggled, this, [this] { draw(); });
         row->addStretch(1);
         const std::pair<const char *, View3D::View> views[] = {{"Iso", View3D::View::Iso}, {"Top", View3D::View::Top}, {"Front", View3D::View::Front}, {"Right", View3D::View::Right}};
         for (const auto &[name, view] : views) row->addWidget(push((std::string("preview3d_") + name).c_str(), name, &editor, [this, view = view] { view_->look(view); }));
@@ -133,7 +137,9 @@ private:
         for (size_t i = 0; i < 4; ++i) lines[0].points.insert(lines[0].points.end(), {corners[i], corners[(i + 1) % 4]});
         const bool laser = words(job, "mode") == "laser";
         std::map<int, Lines3D> depths;
-        for (const Json &s : job.at("segments")) {
+        const size_t cuts = paths_->isChecked() ? job.at("segments").size() : 0;
+        for (size_t k = 0; k < cuts; ++k) {
+            const Json &s = job.at("segments").at(k);
             if (laser && s.size() > 5 && s.at(5).is_number() && s.at(5).get<double>() == 0) continue;
             const auto at = [&s](size_t i) { return static_cast<float>(s.at(i).get<double>()); };
             const float end = at(4), begin = s.size() > 6 && s.at(6).is_number() ? at(6) : end;
@@ -151,6 +157,7 @@ private:
     Editor &editor_;
     QDoubleSpinBox *thickness_;
     QPushButton *simulate_;
+    QCheckBox *paths_;
     View3D *view_;
     Json stock_;
     unsigned asked_ = 0;

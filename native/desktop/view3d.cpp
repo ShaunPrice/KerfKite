@@ -27,7 +27,7 @@ QVector3D normal_of(const Mesh3D &mesh, const std::array<int, 3> &t) {
 
 // Where a point is seen: yaw about Z, then pitch towards the eye. At 0, 0 the eye looks along +Y, with X to the right
 // and Z up.
-struct View3D::Camera {
+struct View3D::Eye {
     double cy, sy, cp, sp, x, y, scale, distance;  // distance: of the eye, 0 for a parallel view
     QVector3D centre;
 
@@ -114,7 +114,7 @@ void View3D::look(View view) {
 
 void View3D::turn(double yaw, double pitch) {
     yaw_ = std::fmod(yaw_ + yaw, 360);
-    pitch_ = std::max(-90.0, std::min(90.0, pitch_ + pitch));
+    pitch_ = std::max(-90.0, std::min(90.0, pitch_ + pitch));  // the scale stays: the work does not swell and shrink under the hand
     dirty_ = true;
     update();
 }
@@ -144,26 +144,42 @@ void View3D::set_caption(const QString &text) {
     update();
 }
 
-// The corners of everything shown, from where the eye stands now. Turning keeps the scale, so that the work does not
-// swell and shrink under the hand.
-void View3D::fit() {
-    shift_ = QPointF();
-    scale_ = 1;
-    const Camera at_one = camera();
+View3D::Camera View3D::camera() const { return {yaw_, pitch_, scale_ / fitted_scale(), shift_}; }
+
+void View3D::set_camera(const Camera &camera) {
+    yaw_ = std::fmod(camera.yaw, 360);
+    pitch_ = std::max(-90.0, std::min(90.0, camera.pitch));
+    scale_ = fitted_scale() * camera.zoom;
+    shift_ = camera.shift;
+    fitted_ = camera.zoom == 1 && shift_.isNull();
+    dirty_ = true;
+    update();
+}
+
+// At which the corners of everything shown fill the view, from where the eye stands.
+double View3D::fitted_scale() const {
+    Eye project = eye();
+    project.x = project.y = 0;
+    project.scale = 1;
     double across = 1e-3, up = 1e-3;
     for (int corner = 0; corner < 8; ++corner) {
-        const QVector3D p = at_one(QVector3D(corner & 1 ? high_.x() : low_.x(), corner & 2 ? high_.y() : low_.y(), corner & 4 ? high_.z() : low_.z()));
-        across = std::max(across, std::fabs(p.x() - at_one.x));
-        up = std::max(up, std::fabs(p.y() - at_one.y));
+        const QVector3D p = project(QVector3D(corner & 1 ? high_.x() : low_.x(), corner & 2 ? high_.y() : low_.y(), corner & 4 ? high_.z() : low_.z()));
+        across = std::max(across, std::fabs(static_cast<double>(p.x())));
+        up = std::max(up, std::fabs(static_cast<double>(p.y())));
     }
-    scale_ = std::max(1e-3, std::min(1e4, 0.44 * std::min(width() / across, height() / up)));
+    return std::max(1e-3, std::min(1e4, 0.44 * std::min(width() / across, height() / up)));
+}
+
+void View3D::fit() {
+    scale_ = fitted_scale();
+    shift_ = QPointF();
     fitted_ = true;
     dirty_ = true;
     update();
 }
 
-View3D::Camera View3D::camera(double ratio) const {
-    Camera out;
+View3D::Eye View3D::eye(double ratio) const {
+    Eye out;
     out.cy = std::cos(yaw_ * kDegrees), out.sy = std::sin(yaw_ * kDegrees), out.cp = std::cos(pitch_ * kDegrees), out.sp = std::sin(pitch_ * kDegrees);
     out.x = (width() / 2.0 + shift_.x()) * ratio;
     out.y = (height() / 2.0 + shift_.y()) * ratio;
@@ -173,7 +189,7 @@ View3D::Camera View3D::camera(double ratio) const {
     return out;
 }
 
-QVector3D View3D::project(const QVector3D &point) const { return camera()(point); }
+QVector3D View3D::project(const QVector3D &point) const { return eye()(point); }
 
 QPointF View3D::to_screen(const QVector3D &point) const {
     const QVector3D p = project(point);
@@ -191,12 +207,12 @@ void View3D::render() {
     depth_.assign(static_cast<size_t>(w) * static_cast<size_t>(h), kNothing);
     auto *pixels = reinterpret_cast<QRgb *>(image_.bits());
     const int stride = static_cast<int>(image_.bytesPerLine() / 4);
-    const Camera project = camera(ratio);
+    const Eye project = eye(ratio);
     // The light stands at the eye, a little up and to the left.
     const double cy = project.cy, sy = project.sy, cp = project.cp, sp = project.sp;
-    const QVector3D eye(static_cast<float>(-sy * cp), static_cast<float>(-cy * cp), static_cast<float>(sp));
-    const QVector3D right(static_cast<float>(cy), static_cast<float>(-sy), 0), above = QVector3D::crossProduct(eye, right);
-    const QVector3D light = (eye + above * 0.45f - right * 0.35f).normalized();
+    const QVector3D towards(static_cast<float>(-sy * cp), static_cast<float>(-cy * cp), static_cast<float>(sp));
+    const QVector3D right(static_cast<float>(cy), static_cast<float>(-sy), 0), above = QVector3D::crossProduct(towards, right);
+    const QVector3D light = (towards + above * 0.45f - right * 0.35f).normalized();
     std::vector<QVector3D> at;
     for (size_t m = 0; m < meshes_.size(); ++m) {
         const Mesh3D &mesh = meshes_[m];
@@ -351,7 +367,7 @@ void View3D::keyPressEvent(QKeyEvent *event) {
 Hit3D View3D::hit(const QPointF &at) const {
     Hit3D best;
     double nearest = -std::numeric_limits<double>::infinity();
-    const Camera project = camera();
+    const Eye project = eye();
     for (size_t m = 0; m < meshes_.size(); ++m) {
         const Mesh3D &mesh = meshes_[m];
         std::vector<QVector3D> on(mesh.points.size());
