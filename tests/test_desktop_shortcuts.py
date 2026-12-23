@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -41,6 +42,71 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertIn('Delete "$DESKTOP\\KerfKite Studio.lnk"', uninstall)
         studio = self.script.split("SecStudio", 1)[1].split("SectionEnd", 1)[0]
         self.assertIn('Delete "$DESKTOP\\KerfKite Studio.lnk"', studio)
+
+    def test_the_desktop_editor_is_a_component_that_goes_as_it_came(self):
+        editor = self.script.split('SecEditor\n', 1)[1].split("SectionEnd", 1)[0]
+        self.assertIn('CreateShortcut "$SMPROGRAMS\\KerfKite Desktop.lnk"', editor)
+        # Offered for .json files under Open with, never made the program that opens them.
+        self.assertIn('WriteRegStr HKCU "${EDITOR_KEY}\\SupportedTypes" ".json"', editor)
+        self.assertNotIn('"Software\\Classes\\.json"', self.script)
+        gone = self.script.split("!macro ForgetEditor", 1)[1].split("!macroend", 1)[0]
+        for what in (
+            "RemoveEditor",
+            "$SMPROGRAMS\\KerfKite Desktop.lnk",
+            "$DESKTOP\\KerfKite Desktop.lnk",
+            "${EDITOR_KEY}",
+        ):
+            self.assertIn(what, gone)
+        self.assertIn("!insertmacro ForgetEditor", self.script.split('Section "Uninstall"', 1)[1])
+
+    def test_only_a_setup_for_the_checks_leaves_out_the_edition_of_windows(self):
+        self.assertIn("!ifndef FOR_CHECKS\n  ClearErrors\n  InitPluginsDir", self.script)
+        self.assertIn("--check-windows", self.script)
+        workflows = {path.name: path.read_text() for path in (ROOT / ".github/workflows").glob("*.yml")}
+        self.assertEqual(
+            [name for name, text in workflows.items() if "--setup-for-checks" in text], ["desktop-editor.yml"]
+        )
+
+    @unittest.skipUnless(shutil.which("makensis"), "NSIS is not installed")
+    def test_installer_compiles_with_the_desktop_editor(self):
+        sys.path.insert(0, str(DESKTOP))
+        try:
+            import build
+        finally:
+            sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for name in (
+                "payload/KerfKite.exe",
+                "payload/LICENSE",
+                "desktop/kerfkite-desktop.exe",
+                "desktop/plugins/platforms/qwindows.dll",
+            ):
+                (work / name).parent.mkdir(parents=True, exist_ok=True)
+                (work / name).write_text("stand-in\n")
+            removal = build.deletions(work / "desktop")
+            self.assertEqual(
+                removal.splitlines(),
+                [
+                    '  Delete "$INSTDIR\\plugins\\platforms\\qwindows.dll"',
+                    '  RMDir "$INSTDIR\\plugins\\platforms"',
+                    '  RMDir "$INSTDIR\\plugins"',
+                    '  Delete "$INSTDIR\\kerfkite-desktop.exe"',
+                ],
+            )
+            (work / "installed.nsh").write_text(
+                f"!macro RemoveLibraries\n!macroend\n!macro RemoveEditor\n{removal}\n!macroend\n"
+            )
+            build.Image.new("RGBA", (256, 256), (17, 99, 104, 255)).save(work / "app.ico", sizes=[(16, 16), (256, 256)])
+            shutil.copy(DESKTOP / "windows.nsi", work)
+            for extra, name in (
+                ((), "KerfKite-Windows-x64-Setup.exe"),
+                (("-DFOR_CHECKS",), "KerfKite-Setup-for-checks.exe"),
+            ):
+                command = ["makensis", "-V2", "-WX", "-DSTUDIO_VERSION=0.0.0", *extra, "windows.nsi"]
+                run = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=300)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertTrue((work / name).is_file())
 
     @unittest.skipUnless(shutil.which("makensis"), "NSIS is not installed")
     def test_installer_compiles(self):
