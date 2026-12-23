@@ -106,7 +106,9 @@ void Document::clear() {
     past_.clear();
     held_ = 0;
     future_.clear();
+    kept_.clear();
     saved_ = ++revision_;
+    kept_since_ = false;
 }
 
 void Document::load(const std::string &text) {
@@ -132,7 +134,9 @@ void Document::load(const std::string &text) {
     past_.clear();
     held_ = 0;
     future_.clear();
+    kept_.clear();
     saved_ = ++revision_;
+    kept_since_ = false;
 }
 
 std::string Document::save() const {
@@ -208,6 +212,24 @@ void Document::set_extra(const std::string &name, Json value) {
     });
 }
 
+void Document::keep_extra(const std::string &name, Json value) {
+    if (extra(name) == value) return;
+    if (value.is_null()) state_.extras.erase(name);
+    else state_.extras[name] = std::move(value);
+    kept_.insert(name);
+    kept_since_ = true;
+}
+
+// Another state of the drawing, with what keep_extra holds as it is now.
+void Document::step_to(State state) {
+    for (const std::string &name : kept_) {
+        const Json *now = member(state_.extras, name.c_str());
+        if (now) state.extras[name] = *now;
+        else state.extras.erase(name);
+    }
+    state_ = std::move(state);
+}
+
 Json Document::metadata() const {
     const Json *found = member(rest_, "metadata");
     return found && found->is_object() ? *found : Json::object();
@@ -229,8 +251,8 @@ void Document::set(const std::string &name, Json value) {
 void Document::undo() {
     if (past_.empty()) return;
     held_ -= weight(past_.back());
-    future_.push_back(std::move(state_));
-    state_ = std::move(past_.back());
+    future_.push_back(state_);
+    step_to(std::move(past_.back()));
     past_.pop_back();
     ++revision_;
 }
@@ -238,8 +260,8 @@ void Document::undo() {
 void Document::redo() {
     if (future_.empty()) return;
     held_ += weight(state_);
-    past_.push_back(std::move(state_));
-    state_ = std::move(future_.back());
+    past_.push_back(state_);
+    step_to(std::move(future_.back()));
     future_.pop_back();
     ++revision_;
 }
@@ -330,8 +352,6 @@ Json Document::project() const {
 
 std::vector<std::string> Document::limits() const {
     std::vector<std::string> out;
-    const Json *order = member(state_.extras, "laserOrder");
-    if (order && is(member(*order, "enabled"), true)) out.push_back("its planned laser cut order");
     const Json *solid = member(state_.extras, "solidCAD"), *features = solid ? member(*solid, "features") : nullptr;
     if (features && features->is_array() && !features->empty()) out.push_back("its solid model");
     return out;
