@@ -115,13 +115,13 @@ void Canvas::paintEvent(QPaintEvent *) {
     for (double step : {10.0, 50.0}) {
         if (step * scale_ < 8) continue;
         QColor line = palette().color(QPalette::Text);
-        line.setAlphaF(step == 10 ? 0.07 : 0.16);
+        line.setAlphaF(step == 10 ? 0.07f : 0.16f);
         g.setPen(QPen(line, 0));
         for (double x = 0; x <= area_[0] + 1e-9; x += step) g.drawLine(to_screen({x, 0}), to_screen({x, area_[1]}));
         for (double y = 0; y <= area_[1] + 1e-9; y += step) g.drawLine(to_screen({0, y}), to_screen({area_[0], y}));
     }
     QColor edge = palette().color(QPalette::Text);
-    edge.setAlphaF(0.45);
+    edge.setAlphaF(0.45f);
     g.setPen(QPen(edge, 1));
     g.drawRect(area);
     const QPointF zero = to_screen({0, 0});
@@ -151,7 +151,7 @@ void Canvas::paintEvent(QPaintEvent *) {
     // The toolpath preview: the cutting moves of the generated program.
     if (show_preview_ && !preview_.empty()) {
         QColor cut(214, 72, 32);
-        cut.setAlphaF(0.85);
+        cut.setAlphaF(0.85f);
         g.setPen(QPen(cut, 1));
         for (const PreviewSegment &s : preview_) g.drawLine(to_screen({s.x0, s.y0}), to_screen({s.x1, s.y1}));
     }

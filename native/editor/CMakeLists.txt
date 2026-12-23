@@ -36,3 +36,8 @@ add_test(NAME editor-document COMMAND kerfkite-editor-tests)
 add_test(NAME editor-render COMMAND kerfkite-editor --render ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/layers.cncstudio.json
          ${CMAKE_CURRENT_BINARY_DIR}/editor-render.png 1000 700)
 set_tests_properties(editor-render PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32 AND DEFINED QT6_INSTALL_PREFIX AND NOT CMAKE_VERSION VERSION_LESS 3.22)
+  # Where it was built the editor finds Qt's libraries and its off-screen platform in Qt's own folders.
+  set_tests_properties(editor-render PROPERTIES ENVIRONMENT_MODIFICATION
+    "PATH=path_list_prepend:${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS};QT_PLUGIN_PATH=set:${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
+endif()

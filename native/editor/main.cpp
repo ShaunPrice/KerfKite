@@ -28,6 +28,11 @@
 #include <iterator>
 #include <string>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 #include "canvas.hpp"
 #include "document.hpp"
 #include "machining.hpp"
@@ -45,6 +50,10 @@ bool read_file(const std::string &path, std::string &out) {
 }
 
 void write_out(const std::string &text) {
+#ifdef _WIN32
+    // The bytes as they are: in text mode Windows would write each newline as a carriage return and a newline.
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     std::fwrite(text.data(), 1, text.size(), stdout);
     std::fflush(stdout);
 }
