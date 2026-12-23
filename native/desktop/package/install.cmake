@@ -9,7 +9,8 @@ if(WIN32)
   foreach(program kerfkite-desktop kerfkite_window_selftest)
     target_sources(${program} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/kerfkite.rc)
     if(MSVC)
-      target_sources(${program} PRIVATE ${KERFKITE_PACKAGE}/kerfkite.manifest)  # the linker joins it to its own
+      target_sources(${program} PRIVATE ${KERFKITE_PACKAGE}/kerfkite.manifest)
+      target_link_options(${program} PRIVATE /MANIFESTUAC:NO)  # that one says it
     else()
       target_compile_definitions(${program} PRIVATE $<$<COMPILE_LANGUAGE:RC>:KERFKITE_MANIFEST>)
     endif()
