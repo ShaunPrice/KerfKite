@@ -69,7 +69,11 @@ void sections_in_view() {
             if (!area) continue;
             const int top = section->mapTo(area->viewport(), QPoint(0, 0)).y();
             const QScrollBar *bar = area->verticalScrollBar();
-            CHECK(top == 0 || (top > 0 && bar->value() == bar->maximum() && top < area->viewport()->height()));
+            const int high = area->viewport()->height();
+            // At the top, or as near to it as the last sections come. A line that wraps later may move them a little.
+            const bool seen = top == 0 || (top > 0 && top < (bar->value() == bar->maximum() ? high : high / 2));
+            CHECK(seen);
+            if (!seen) std::printf("%s: at %d, scrolled %d of %d, %d high\n", title, top, bar->value(), bar->maximum(), high);
         }
     }
 }

@@ -14,6 +14,8 @@
    if(!reported)return 'Position unavailable';
    return `${status.position.basis==='WPos'?'Work':'Machine'}  ${reported}`;
  }
+ // Connected, but not yet told what the controller is set to: until then the driver refuses everything but a stop.
+ const asking=status=>!!status?.connected&&!status.active&&!status.error&&status.state==='Idle'&&status.ready===false;
  /* {text, level}: what the operator has to see for as long as it holds; empty when nothing stands in the way. */
  function notice(status){
    if(!status?.connected)return {text:status?.error||'',level:status?.error?'error':''};
@@ -22,6 +24,7 @@
        status.protocol==='marlin'?'Reset the controller, then disconnect and connect again.':'Waiting for the controller. If this stays, disconnect and connect again.';
      return {text:/Unlock|reconnect/i.test(status.error)?status.error:`${status.error}. ${next}`,level:'error'};
    }
+   if(asking(status))return {text:"Reading the controller's settings. If this stays, disconnect and connect again.",level:'warning'};
    if(status.state==='Alarm')return {text:'The controller is locked, as many are after they start. Use Home. If the machine has no homing switches, check that it is safe, use Unlock and set work zero.',level:'warning'};
    if(status.state==='Door open')return {text:'The safety door is open and the job is held. Close it, then use Resume.',level:'warning'};
    if(status.position_lost&&!status.active)return {text:"Work zero is not set: the controller has restarted, was stopped while moving, or had an axis's steps or direction changed. Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting.",level:'warning'};
@@ -32,7 +35,7 @@
    return !!before?.connected&&!now?.connected||!!now?.position_lost&&!before?.position_lost;
  }
  function allowed(status){
-   const connected=!!status?.connected,active=!!status?.active,idle=connected&&!active&&status.state==='Idle'&&!status.error;
+   const connected=!!status?.connected,active=!!status?.active,idle=connected&&!active&&status.state==='Idle'&&!status.error&&!asking(status);
    const recover=connected&&!active&&!!status.recoverable;
    return {
      home:idle||recover,

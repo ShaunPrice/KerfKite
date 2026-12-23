@@ -6,6 +6,7 @@
 #include <clocale>
 
 #include "../../desktop/form.hpp"
+#include "../../desktop/machine_view.hpp"
 #include "bench.hpp"
 
 #ifndef _WIN32
@@ -563,9 +564,20 @@ void real_machine() {
     real.workstation.close();
 }
 
+// Until the controller has told its settings only a stop is offered: the driver would refuse the rest.
+void before_its_settings() {
+    Json status{{"connected", true}, {"active", false}, {"error", nullptr}, {"state", "Idle"}, {"ready", false}, {"position_lost", false}};
+    const kerfkite::desktop::Allowed can = allowed(status);
+    CHECK(can.reset && !can.home && !can.unlock && !can.zero && !can.jog && !can.run && !can.hold && !can.resume);
+    CHECK(notice_of(status).text.find("Reading the controller's settings") == 0);
+    status["ready"] = true;
+    CHECK(allowed(status).run && allowed(status).zero && notice_of(status).text.empty());
+}
+
 }  // namespace
 
 void test_safety() {
+    before_its_settings();
     numbers_as_typed();
     every_language();
     hold_and_stop_wait_for_nothing();

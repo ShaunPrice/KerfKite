@@ -46,3 +46,10 @@ test('a confirmation is not for a machine connected since, or without its work z
   assert.ok(withdrawn(idle,{connected:false})&&withdrawn(idle,{...idle,position_lost:true}));
   assert.ok(!withdrawn({},idle)&&!withdrawn(idle,idle)&&!withdrawn({...idle,position_lost:true},{...idle,position_lost:true})&&!withdrawn({},{connected:false}));
 });
+test('A controller that has not told its settings yet is offered only the stop',()=>{
+  const status={connected:true,active:false,error:null,state:'Idle',ready:false,position_lost:false};
+  assert.deepEqual(Object.entries(allowed(status)).filter(([,on])=>on).map(([name])=>name),['reset']);
+  assert.match(notice(status).text,/^Reading the controller's settings/);
+  const ready={...status,ready:true};
+  assert.ok(allowed(ready).run&&allowed(ready).zero&&allowed(ready).jog&&allowed(ready).home);assert.equal(notice(ready).text,'');
+});

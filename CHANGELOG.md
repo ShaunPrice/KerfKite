@@ -18,6 +18,7 @@ None of this has been run on a physical machine. The machine driver was checked 
 ### Machine control: changed
 - Jobs are sent ahead into a GRBL controller's buffer, so short moves run into each other instead of stopping after each. See [How a job is sent](docs/PROTOCOLS.md#how-a-job-is-sent).
 - A job is refused when the controller has lost its work zero: after it restarts, or is stopped while moving. Set work zero or home first.
+- After connecting, the buttons wait until the controller has told its settings. Before, they were offered up to two seconds too soon and then refused.
 - An open safety door holds the job, and **Resume** continues it once the door is closed.
 - Alarms and errors are given in words as well as by number, the position is shown in work coordinates, and the machine panel says what is needed next and offers only what can be done.
 

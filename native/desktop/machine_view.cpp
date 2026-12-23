@@ -32,6 +32,13 @@ std::string coordinates(const Json &status, const char *name) {
     return out;
 }
 
+// Connected, but not yet told what the controller is set to: until then the driver refuses everything but a stop.
+bool asking(const Json &status) {
+    const auto found = status.find("ready");
+    return flag(status, "connected") && !flag(status, "active") && words(status, "error").empty() && words(status, "state") == "Idle" && found != status.end() && found->is_boolean() &&
+           !found->get<bool>();
+}
+
 }  // namespace
 
 std::string position_text(const Json &status) {
@@ -52,6 +59,7 @@ Notice notice_of(const Json &status) {
                                                                    : "Waiting for the controller. If this stays, disconnect and connect again.";
         return {error + ". " + next, true};
     }
+    if (asking(status)) return {"Reading the controller's settings. If this stays, disconnect and connect again.", false};
     if (state == "Alarm")
         return {"The controller is locked, as many are after they start. Use Home. If the machine has no homing switches, check that it is safe, "
                 "use Unlock and set work zero.",
@@ -69,7 +77,7 @@ Allowed allowed(const Json &status) {
     if (!flag(status, "connected")) return can;
     const std::string state = words(status, "state");
     const bool active = flag(status, "active"), faulted = !words(status, "error").empty();
-    const bool idle = !active && state == "Idle" && !faulted, recover = !active && flag(status, "recoverable");
+    const bool idle = !active && state == "Idle" && !faulted && !asking(status), recover = !active && flag(status, "recoverable");
     can.home = idle || recover;
     can.unlock = recover || (idle && flag(status, "simulated"));
     can.zero = can.jog = idle;
