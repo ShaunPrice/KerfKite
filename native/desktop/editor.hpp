@@ -126,6 +126,7 @@ void add_surfaces(Editor &);
 void add_solid(Editor &);
 void add_machine(Editor &);
 void add_workbench(Editor &);
+void connect_parts(Editor &);  // what they give one another (connect.cpp), when all of them are there
 
 }  // namespace desktop
 }  // namespace kerfkite

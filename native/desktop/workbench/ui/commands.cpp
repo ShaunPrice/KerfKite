@@ -35,7 +35,7 @@ using namespace workbench;
 
 namespace {
 
-Json member(const Json &object, const char *name) {
+Json field(const Json &object, const char *name) {
     if (!object.is_object()) return Json();
     const auto found = object.find(name);
     return found == object.end() ? Json() : *found;
@@ -84,15 +84,15 @@ public:
         if (chosen && solid && links.selected_script) out.feature = links.selected_script();
         if (const int index = editor_.selected(); chosen && !solid && index >= 0) {
             const Json &object = editor_.document().objects().at(static_cast<size_t>(index));
-            if (member(member(object, "scad"), "source").is_string()) {
+            if (field(field(object, "scad"), "source").is_string()) {
                 out.object = index;
                 out.original = object;
             }
         }
-        const Json scad = member(out.original, "scad");
-        out.overrides = out.object >= 0 ? member(scad, "overrides") : member(out.feature, "scriptParameters");
-        out.parameters = member(out.object >= 0 ? scad : Json(), "parameters");
-        if (out.parameters.is_null()) out.parameters = member(out.model, "parameters");
+        const Json scad = field(out.original, "scad");
+        out.overrides = out.object >= 0 ? field(scad, "overrides") : field(out.feature, "scriptParameters");
+        out.parameters = field(out.object >= 0 ? scad : Json(), "parameters");
+        if (out.parameters.is_null()) out.parameters = field(out.model, "parameters");
         out.source = string_of(out.feature, "source", string_of(scad, "source"));
         return out;
     }
@@ -170,8 +170,8 @@ public:
     void run(const Json &macro, const Told &told) {
         try {
             const std::string name = string_of(macro, "name"), kind = string_of(macro, "kind"), source = string_of(macro, "source");
-            if (words_of(name).empty() || !member(macro, "source").is_string() || source.size() > kMacroSource) throw ValueError("Supply a named macro with up to 64 KiB of source.");
-            const Json parameters = member(macro, "parameters").is_null() ? Json::object() : member(macro, "parameters");
+            if (words_of(name).empty() || !field(macro, "source").is_string() || source.size() > kMacroSource) throw ValueError("Supply a named macro with up to 64 KiB of source.");
+            const Json parameters = field(macro, "parameters").is_null() ? Json::object() : field(macro, "parameters");
             if (kind == "commands") {
                 const Json plan = macro_commands(source, parameters, editor_.document().number("width"), editor_.document().number("height"));
                 return told(text(run_commands(name, plan)), false);
@@ -210,11 +210,7 @@ private:
         if (!done) throw ValueError(refused);
     }
 
-    std::string layer() const {
-        const CadLinks &links = cad_links(editor_);
-        const std::string id = links.active_layer ? links.active_layer() : std::string();
-        return id.empty() ? "default" : id;
-    }
+    std::string layer() const { return editor_.document().active_layer(); }
 
     void add(const std::vector<Json> &shapes, const Json &scad = Json()) {
         const size_t first = editor_.document().objects().size();
@@ -312,7 +308,7 @@ private:
             finish_drawing(source, target, name, placed.at("paths"));
             return told(text("Applied drawing · " + sizes(result) + moved), false);
         }
-        if (!member(target.original, "powers").is_null() || !member(target.original, "depths").is_null())
+        if (!field(target.original, "powers").is_null() || !field(target.original, "depths").is_null())
             throw ValueError("This object contains per-vertex machining data. Use New to keep its machining data intact.");
         // The old source drawn again says how the object has been moved, turned and scaled since.
         compile(target.source, target, [this, source, result, target, name, told](const Json &old) {

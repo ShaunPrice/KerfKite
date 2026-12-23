@@ -7,8 +7,7 @@ namespace desktop {
 namespace surfaces {
 
 Drawing drawing_of(Editor &editor) {
-    const QString layer = editor.property("active_layer").toString();  // set by the layers panel
-    return {editor.document().objects(), editor.document().settings(), layer.isEmpty() ? "default" : text(layer), editor.selected()};
+    return {editor.document().objects(), editor.document().settings(), editor.document().active_layer(), editor.selected()};
 }
 
 bool apply(Editor &editor, const Change &change, QLabel *status) {

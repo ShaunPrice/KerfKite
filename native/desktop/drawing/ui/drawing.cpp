@@ -93,7 +93,6 @@ void add_drawing(Editor &editor) {
     add_properties(editor);
     add_layers(editor);
     add_objects(editor);
-    add_drilling(editor);
 
     // What the pointer did on the canvas.
     Canvas *canvas = &editor.canvas();

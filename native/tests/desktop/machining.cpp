@@ -145,8 +145,8 @@ void objects() {
     emit presets->activated(presets->currentIndex());
     CHECK(b.document().number("feed") == 900);
 
-    b.section("Router drilling", "machining-drilling");
     b.choose("mode", "laser");
+    b.section("Router drilling", "machining-drilling");
     b.press("addDrillHoles");
     CHECK(b.said().contains("router mode"));
     b.choose("mode", "router");

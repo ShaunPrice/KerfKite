@@ -52,15 +52,8 @@ void move_frame(Editor &editor, double x, double y) {
     }
 }
 
-std::string active_layer(Editor &editor) {
-    const std::string id = text(editor.property("active_layer").toString());
-    for (const Json &row : editor.document().layers())
-        if (row.at("id") == Json(id)) return id;
-    return "default";
-}
-
 void add_objects(Editor &editor, std::vector<Json> objects, bool laser) {
-    const std::string layer = active_layer(editor);
+    const std::string layer = editor.document().active_layer();
     editor.document().edit([&](Document::Parts &parts) {
         if (laser) {
             parts.settings["mode"] = "laser";

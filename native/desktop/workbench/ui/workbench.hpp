@@ -29,7 +29,6 @@ struct CadLinks {
     std::function<Json()> camera_state;
     std::function<void(const Json &)> restore_camera;
 
-    std::function<std::string()> active_layer;  // the layer new objects go on; empty: default
     // The outlines of words set `height` high with their lower left corner at 0, 0, for the text command: [path, ...].
     std::function<Json(const std::string &words, double height)> text_paths;
     std::function<std::string()> svg;  // the drawing as an SVG file, for an assistant's export

@@ -52,14 +52,6 @@ check('changing a polygon or gear that has been moved, turned and stretched',()=
   const changes=()=>pick([{teeth:whole(6,60)},{module:from(.3,5)},{bore:from(0,10)},{rotation:from(-90,90)},{pressureAngle:20},{sides:whole(2,30)},{backlash:.1}]);
   same('shape-editing.regenerate',[...objects.flatMap(o=>many(4,()=>[o,changes(),1000,1000])),...odd.map(o=>[o,{sides:7},1000,1000]),[objects[2],{sides:9},150,150]],editing.regenerate,1e-7);
 });
-check('drilling patterns and their refusals',()=>{
-  const run=fields=>{let click,made;const context={window:{},Math,Array,Number,Error,task:f=>f,message:()=>{},addGenerated:(name,paths,more)=>{made={name,paths,...more};},
-    $:id=>id==='addDrillHoles'?{set onclick(f){click=f;}}:{value:fields[id],valueAsNumber:typeof fields[id]==='number'?fields[id]:NaN}};
-    vm.runInNewContext(source('drill-editor.js'),context);click();return plain(made);};
-  const base={mode:'router',drillX:25,drillY:30,drillCols:2,drillRows:2,drillDX:12,drillDY:10,tool_diameter:4,depth:2.5,safe:3,plunge:80,power:9000,drill_peck:1,drill_point_angle:118};
-  same('drill-editor.pattern',[[base],...many(20,()=>[{...base,drillX:from(0,90),drillCols:whole(1,6),drillRows:whole(1,6),tool_diameter:from(.1,9)}]),
-    ...[{mode:'laser'},{drillX:null},{tool_diameter:0},{tool_diameter:101},{drillCols:0},{drillCols:31},{drillRows:1.5},{drillDX:3},{drillDX:3,drillCols:1},{drillDY:null},{drillDY:null,drillRows:1},{depth:null}].map(c=>[{...base,...c}])],run);
-});
 check('mirroring, arrays and the Bézier curve',()=>{
   const act=(id,object,answers)=>{const objects=[object];let click;
     const context={structuredClone,Math,Number,Error,Array,CNCOrnaments:{},task:f=>f,objects,selected:0,selectedObject:()=>objects[0],invalidate(){},draw(){},shape:()=>answers,addGenerated:(n,p)=>objects.push({name:n,paths:p}),prompt:()=>String(answers.shift()),

@@ -127,7 +127,7 @@ if(KERFKITE_DESKTOP)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets PrintSupport)
   set(CMAKE_AUTOMOC ON)
   set(CMAKE_AUTORCC ON)
-  add_library(kerfkite_window STATIC desktop/canvas.cpp desktop/canvas.hpp desktop/editor.hpp desktop/main_window.cpp desktop/main_window.hpp
+  add_library(kerfkite_window STATIC desktop/canvas.cpp desktop/canvas.hpp desktop/connect.cpp desktop/editor.hpp desktop/main_window.cpp desktop/main_window.hpp
     desktop/side_panel.cpp desktop/side_panel.hpp desktop/store.cpp desktop/view3d.cpp desktop/view3d.hpp desktop/workstation.cpp desktop/workstation.hpp
     ${KERFKITE_DESKTOP_UI})
   target_compile_definitions(kerfkite_window PUBLIC KERFKITE_VERSION="${KERFKITE_VERSION}")

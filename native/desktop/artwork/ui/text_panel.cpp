@@ -416,7 +416,7 @@ void TextPanel::relief(const char *kind) {
         editor_.workstation().ask("POST", "/api/artwork-relief", std::move(data), [this, index, revision, name](const Json &answer) {
             if (!answer.contains("path_depths")) return editor_.say(text(string_of(answer, "error")), true);
             if (revision != editor_.document().revision()) return editor_.say("The drawing changed meanwhile. Make the relief again.", true);
-            const std::string layer = active_layer(editor_);
+            const std::string layer = editor_.document().active_layer();
             const bool done = editor_.act([&] {
                 check_in_bed(editor_, outlines_of(answer.at("paths")));
                 editor_.document().edit([&](Document::Parts &parts) {

@@ -53,7 +53,6 @@ void add_geometry_editing(Editor &editor);
 void add_properties(Editor &editor);
 void add_layers(Editor &editor);
 void add_objects(Editor &editor);
-void add_drilling(Editor &editor);
 
 }  // namespace desktop
 }  // namespace kerfkite

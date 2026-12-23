@@ -498,31 +498,6 @@ void layers_and_properties() {
     CHECK(d.number("feed") == 77 && d.setting("operation") == Json("pocket"));
 }
 
-void drilling() {
-    Drawing b;
-    Document &d = b.document();
-    b.editor().act([&] {
-        d.edit([](Document::Parts &parts) {
-            for (const auto &[key, value] : {std::pair{"tool_diameter", 4.0}, {"depth", 2.5}, {"safe", 3.0}, {"plunge", 80.0}, {"power", 9000.0}, {"drill_peck", 1.0}}) parts.settings[key] = value;
-        });
-    });
-    b.editor().show_section("Drilling pattern");
-    for (const auto &[key, value] : {std::pair{"drillX", 25.0}, {"drillY", 30.0}, {"drillCols", 2.0}, {"drillRows", 2.0}, {"drillDX", 12.0}, {"drillDY", 10.0}}) b.set(key, value);
-    b.press("addDrillHoles");
-    CHECK(b.said().contains("4 drill locations") && b.name(0) == "Drilling · 2 × 2");
-    b.press("preview");
-    CHECK(b.says("Preview ready"));
-    CHECK(b.editor().preview().at("drill_holes").size() == 4);
-    int plunges = 0;
-    for (const Json &line : b.editor().preview().at("lines")) plunges += line.get<std::string>() == "G1 Z-2.500 F80.0";
-    CHECK(plunges == 4);
-    b.set("drillDX", 1);
-    b.press("addDrillHoles");
-    CHECK(b.said().contains("at least the cutter diameter") && b.count() == 1);
-    b.editor().act([&] { d.set("mode", "laser"); });
-    CHECK(!b.button("addDrillHoles")->isEnabled());
-}
-
 // Escape ends a tool or a drag, and stops a machine that runs whatever else it ended.
 void escape_stops() {
     Drawing b;
@@ -616,7 +591,6 @@ void test_drawing() {
     lines_and_corners();
     outlines();
     layers_and_properties();
-    drilling();
     escape_stops();
     large();
 }

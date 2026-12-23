@@ -373,7 +373,7 @@ void Modeller::transfer(const Transfer &how) {
                 const bool added = editor_.act([&] {
                     editor_.document().edit([&](Document::Parts &parts) {
                         Json object = Json::object();
-                        object["designLayerId"] = "default";
+                        object["designLayerId"] = editor_.document().active_layer();
                         object["name"] = "Solid \xc2\xb7 " + text(name);
                         object["paths"] = paths;
                         if (how.link) object["solidLink"] = link_for(paths, {how.x, how.y}, section, revision, digest);

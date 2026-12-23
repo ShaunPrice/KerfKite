@@ -28,9 +28,6 @@ void move_frame(Editor &editor, double x, double y);
 double field_number(Editor &editor, const char *name, double fallback);
 QString field_choice(Editor &editor, const char *name, const QString &fallback);
 
-// The layer new objects go on: the editor's property "active_layer", which the layers panel sets, while there is such a
-// layer; otherwise the Default one.
-std::string active_layer(Editor &editor);
 // Adds objects as one step to undo and selects the last; for use within Editor::act. With `laser`, the drawing is set to
 // laser lines.
 void add_objects(Editor &editor, std::vector<Json> objects, bool laser = false);

@@ -81,7 +81,8 @@ void typed_drawing() {
     CHECK(t.enter("rect 5000 3", "exceeds the work area") && t.line->text() == "rect 5000 3" && d.objects().size() == 3);
     CHECK(t.said->property("error").toBool());
     CHECK(t.enter("fly 3", "Unknown command") && t.enter("circle x", "finite numeric") && t.enter("zoom 0", "must be positive"));
-    CHECK(t.enter("text 8 Hello", "Text tab"));
+    CHECK(t.enter("text 8 30 40 Hello", "Added text.") && d.objects().size() == 4 && d.bounds(3)[0] >= 30 && d.bounds(3)[1] >= 38 && d.bounds(3)[3] < 48);
+    d.undo();
     CHECK(t.enter("help", "Command reference opened.") && b.find<QLabel>("cad-reference")->isVisible());
     b.picture("workbench-commands");
     key(t.line, Qt::Key_Escape);
@@ -104,12 +105,10 @@ void typed_drawing() {
     CHECK(t.line->text() == "rect 20 10 40 60");
     b.find<QToolButton>("cad-command-pick")->click();
     CHECK(b.canvas()->tool() == nullptr);
-    // Words are set by the part that has the letters.
     cad_links(b.editor()).text_paths = [](const std::string &words, double height) {
         const double w = static_cast<double>(words.size()) * height;
         return Json::parse("[[[0,0],[" + std::to_string(static_cast<int>(w)) + "," + std::to_string(static_cast<int>(height)) + "]]]");
     };
-    cad_links(b.editor()).active_layer = [] { return std::string("default"); };
     CHECK(t.enter("text 8 10 20 Hi  you", "Added text.") && d.objects().at(3).at("name") == Json("Hi  you") && near(d.bounds(3), {10, 20, 66, 28}));
     CHECK(t.enter("text 8 \"3 4 (x)\"", "Added text.") && d.objects().at(4).at("name") == Json("3 4 (x)"));
     CHECK(t.enter("text 0 a", "positive height") && t.enter("text 8", "Use text height"));
@@ -138,8 +137,9 @@ void views() {
     CHECK(std::fabs(canvas.scale() - fitted * 1.2) < 1e-6);
     CHECK(t.enter("view fit bed", "View · fit bed") && std::fabs(canvas.scale() - bed) < 1e-9);
     CHECK(b.document().objects() == before);
-    // The solid's views go to the part that has the solid; until it is there they say so.
-    CHECK(t.enter("view front", "3D CAD view is not open"));
+    // The solid's views go to the part that has the solid.
+    CHECK(t.enter("view front", "View · front") && b.find<QToolButton>("tab_3d_cad")->isChecked());
+    CHECK(t.enter("fit drawing", "View"));
     std::vector<std::string> asked;
     cad_links(b.editor()).camera = [&](const std::string &name, const std::vector<double> &arguments) { asked.push_back(name + QString::number(arguments.empty() ? 0 : arguments[0]).toStdString()); };
     CHECK(t.enter("view front", "View · front") && t.enter("orbit 15 10", "View") && t.enter("fit", "View · fit"));
@@ -201,8 +201,7 @@ void scripts() {
     CHECK(string_of(d.extra("solidCAD").at("features").at(0), "source") == "cube([40,30,8]);");
     const Json part = d.extra("solidCAD");
     CHECK(t.enter("cube([40,0,8]);", "ositive") && t.enter("cube([40,30,8]", "") && d.extra("solidCAD") == part);
-    CHECK(t.enter("edit", "Select a scripted drawing or solid feature"));
-    cad_links(b.editor()).selected_script = [&] { return d.extra("solidCAD").at("features").at(0); };
+    // The new feature is the chosen one.
     CHECK(t.enter("edit", "opened") && b.find<QLabel>("cad-script-target")->text() == "Editing feature · script1");
     source->setPlainText("module bore(x,y){ translate([x,y,-1]) cylinder(h=10,d=6,$fn=48); }\ndifference(){ cube([40,30,8]); bore(20,15); }");
     b.press("cad-script-preview");
@@ -278,7 +277,7 @@ void macros() {
     source->setPlainText("rect 5 6\npan 35 0\ncircle -1");
     b.press("cad-macro-run");
     CHECK(status->text().startsWith("Line 3: ") && d.objects() == objects && b.canvas()->scale() == scale);
-    source->setPlainText("rect 5 6\nzoom 2\nview top");
+    source->setPlainText("rect 5 6\nzoom 2\nview sideways");
     b.press("cad-macro-run");
     CHECK(status->text().startsWith("Line 3: ") && d.objects() == objects && std::fabs(b.canvas()->scale() - scale) < 1e-9);
     b.press("cad-macro-duplicate");
@@ -341,8 +340,8 @@ void finder() {
     CHECK(results->count() == 0 && b.find<QLabel>("toolFinderEmpty")->isVisible());
     // A field on another tab: its tab comes forward and it has the keyboard. Nothing is pressed.
     b.find<QToolButton>("tab_quote")->click();
-    query->setText("feed (mm");
-    CHECK(results->count() > 0 && results->item(0)->text().startsWith("Feed (mm/min)"));
+    query->setText("feed · mm");
+    CHECK(results->count() > 0 && results->item(0)->text().startsWith("Feed · mm/min"));
     picture(window, "workbench-finder");
     key(query, Qt::Key_Down);
     CHECK(results->currentRow() == (results->count() > 1 ? 1 : 0));
@@ -628,10 +627,10 @@ void assistant() {
     CHECK(string_of(call("workshop_command", R"({"line":"cube([4,5,6]);"})"), "message").find("Applied script1") == 0);
     // Controls are found by name; one that is folded away says what to open first.
     b.find<QToolButton>("tab_design")->click();
-    Json found = call("workshop_controls", R"({"query":"feed (mm"})");
+    Json found = call("workshop_controls", R"({"query":"feed · mm/min"})");
     CHECK(found.at("total") == Json(1) && found.at("controls").at(0).at("ref") == Json("feed") && found.at("controls").at(0).at("panel") == Json("tab_cam"));
     b.find<QToolButton>("tab_control")->click();
-    CHECK(call("workshop_controls", R"({"query":"feed (mm"})").at("controls").at(0).at("openFirst").at(0) == Json("tab_cam"));
+    CHECK(call("workshop_controls", R"({"query":"feed · mm/min"})").at("controls").at(0).at("openFirst").at(0) == Json("tab_cam"));
     CHECK(string_of(call("workshop_action", R"({"action":"fill","ref":"feed","value":"450"})"), "error").find("panel first") != std::string::npos);
     call("workshop_action", R"({"action":"click","ref":"tab_cam"})");
     CHECK(!call("workshop_action", R"({"action":"fill","ref":"feed","value":"450"})").contains("error") && b.document().number("feed") == 450);
@@ -655,7 +654,7 @@ void assistant() {
     const Json project = call("workshop_export", R"({"kind":"project"})");
     CHECK(string_of(project, "name").find(".cncstudio.json") != std::string::npos && bytes(project).find("pi-cnc-studio/1") != std::string::npos);
     const Json program = call("workshop_export", R"({"kind":"gcode"})");
-    CHECK(string_of(program, "error").find("solid model") != std::string::npos);  // the job this editor does not make yet
+    CHECK(program.contains("artifact") && bytes(program).compare(0, 8, "G21\nG90\n") == 0);  // the solid beside the drawing is no part of the job
     const Json model = call("workshop_export", R"({"kind":"stl"})");
     CHECK(model.contains("artifact") && bytes(model).size() == 84 + 12 * 50);
     state = call("workshop_action", R"({"action":"click","ref":"new","confirm":"yes"})");
@@ -665,7 +664,7 @@ void assistant() {
     open["action"] = "upload";
     open["value"] = project.at("artifact");
     CHECK(call("workshop_action", open.dump()).at("objects") == Json(1));
-    b.document().set_extra("solidCAD", Json());
+    b.editor().act([&] { b.document().set_extra("solidCAD", Json()); });
     const Json lines = call("workshop_export", R"({"kind":"gcode"})");
     CHECK(lines.contains("artifact") && bytes(lines).compare(0, 8, "G21\nG90\n") == 0);
     // A save dialog gets a new file of the folder, an open dialog the artifact given to it.

@@ -601,7 +601,9 @@ void curved() {
     CHECK(b.shows("sketch-status", "Cubic edge updated."));
     b.in<QCheckBox>("sketch-tangent-start")->setChecked(true);
     b.click("sketch-save-curve");
-    CHECK(b.until([&] { return b.shown("sketch-status") == "Cubic edge updated."; }));
+    CHECK(b.until([&] { return b.workstation.idle(); }));
+    b.until([] { return false; }, 50);  // its answer too
+    CHECK(b.shown("sketch-status") == "Cubic edge updated.");
     b.click("sketch-remove");
     CHECK(b.shown("sketch-status").contains("affected cubic edge"));
     b.click("sketch-apply");

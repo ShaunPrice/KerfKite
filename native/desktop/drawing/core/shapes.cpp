@@ -272,51 +272,6 @@ Json regenerated(const Json &o, const Json &changes, double width, double height
     return out;
 }
 
-Json drill_pattern(const Json &fields) {
-    const Json *mode = member(fields, "mode");
-    if (!mode || *mode != Json("router")) throw ValueError("Choose router mode to drill holes.");
-    const auto value = [&](const char *name) {
-        const Json *found = member(fields, name);
-        return found && found->is_number() ? found->get<double>() : std::numeric_limits<double>::quiet_NaN();
-    };
-    const double x = value("drillX"), y = value("drillY"), columns = value("drillCols"), rows = value("drillRows"), dx = value("drillDX"),
-                 dy = value("drillDY"), diameter = value("tool_diameter"), r = diameter / 2;
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(diameter) || diameter < .01 || diameter > 100)
-        throw ValueError(
-            "Enter a first hole centre and cutter diameter (0.01\xe2\x80\x93"
-            "100 mm).");
-    for (const double n : {columns, rows})
-        if (!(n >= 1 && n <= 30) || n != std::trunc(n))
-            throw ValueError(
-                "Enter 1\xe2\x80\x93"
-                "30 rows and columns.");
-    if ((columns > 1 && !(std::isfinite(dx) && dx >= diameter)) || (rows > 1 && !(std::isfinite(dy) && dy >= diameter)))
-        throw ValueError("For multiple holes, set the pitch to at least the cutter diameter.");
-    Paths paths;
-    for (int row = 0; row < rows; ++row)
-        for (int column = 0; column < columns; ++column) {
-            const double cx = x + (column ? column * dx : 0), cy = y + (row ? row * dy : 0);
-            Path circle;
-            for (int i = 0; i < 32; ++i) circle.push_back({cx + r * std::cos(i * kPi / 16), cy + r * std::sin(i * kPi / 16)});
-            paths.push_back(closed(std::move(circle)));
-        }
-    Json settings = Json::object();
-    settings["mode"] = "router";
-    settings["operation"] = "drill";
-    settings["router_entry"] = "plunge";
-    settings["tool_shape"] = "drill";
-    for (const char *key : {"tool_diameter", "depth", "safe", "plunge", "power", "drill_peck", "drill_point_angle"}) {
-        const double given = value(key);
-        if (!std::isfinite(given)) throw ValueError("Enter the drill settings before adding holes.");
-        settings[key] = number_json(given);
-    }
-    Json out = Json::object();
-    out["name"] = "Drilling \xc2\xb7 " + number_words(columns) + " \xc3\x97 " + number_words(rows);
-    out["paths"] = write_paths(paths);
-    out["operationSettings"] = std::move(settings);
-    return out;
-}
-
 Json mirrored(Json object) {
     const Box box = bounds(object.at("paths"));
     transform(object.at("paths"), {-1, 0, 0, 1, box[0] + box[2], 0});

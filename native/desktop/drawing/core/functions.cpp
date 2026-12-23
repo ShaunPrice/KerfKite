@@ -71,7 +71,6 @@ void add_drawing_functions(Functions &f) {
     f["shapes.gearDimensions"] = [](const Json &a) { return gear_dimensions(a.at(0)); };
     f["shape-editing.definition"] = [](const Json &a) { return shape_definition(a.at(0)); };
     f["shape-editing.regenerate"] = [](const Json &a) { return regenerated(a.at(0), a.at(1), number(a, 2), number(a, 3)); };
-    f["drill-editor.pattern"] = [](const Json &a) { return drill_pattern(a.at(0)); };
     f["advanced-editor.bezier"] = [](const Json &a) { return paths_json(bezier_path(number(a, 0), number(a, 1), number(a, 2), number(a, 3))); };
     f["advanced-editor.mirror"] = [](const Json &a) { return mirrored(a.at(0)); };
     f["advanced-editor.array"] = [](const Json &a) { return Json(array_copies(a.at(0), number(a, 1), number(a, 2), number(a, 3))); };

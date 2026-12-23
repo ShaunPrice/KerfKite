@@ -42,6 +42,7 @@ size_t points(const Json &object) {
 
 void lettering() {
     Bench b(false);
+    b.shape_box(20, 20, 60, 30);
     Document &d = b.document();
     b.editor().show_section("Text and 3D contours");
     b.press("addText");
@@ -122,16 +123,17 @@ void lettering() {
     // On the layer that is chosen, while there is such a layer.
     d.set_extra("designLayers", Json::parse(R"([{"id":"default","name":"Default","color":"#176a9a","visible":true,"output":true,"settings":{}},
         {"id":"plates","name":"Plates","color":"#c77829","visible":true,"output":true,"settings":{}}])"));
-    b.editor().setProperty("active_layer", "plates");
+    d.set_active_layer("plates");
     b.press("addText");
     CHECK(last(b).at("designLayerId") == Json("plates"));
-    b.editor().setProperty("active_layer", "gone");
+    d.set_active_layer("gone");
     b.press("addText");
     CHECK(last(b).at("designLayerId") == Json("default"));
 }
 
 void fonts() {
     Bench b(false);
+    b.shape_box(20, 20, 60, 30);
     auto *panel = b.find<TextPanel>("textPanel");
     QTemporaryDir folder;
     // A TrueType file is read by KerfKite's own reader: the same outlines as when it is bundled.
@@ -180,6 +182,7 @@ void fonts() {
 
 void solids() {
     Bench b(false);
+    b.shape_box(20, 20, 60, 30);
     auto *panel = b.find<TextPanel>("textPanel");
     QTemporaryDir folder;
     panel->export_xyz(folder.filePath("none.json"));
@@ -216,6 +219,7 @@ void solids() {
 
 void labels() {
     Bench b(false);
+    b.shape_box(20, 20, 60, 30);
     b.editor().show_section("Production labels");
     b.document().set("width", 500);
     b.document().set("height", 240);
@@ -270,6 +274,7 @@ void labels() {
 
 void images() {
     Bench b(false);
+    b.shape_box(20, 20, 60, 30);
     b.editor().show_section("Laser image engraving");
     CHECK(words(b, "rasterToneStatus") == "Choose an image or try the tonal wedge.");
     b.press("addRaster");
@@ -332,6 +337,7 @@ void images() {
 
 void tracing() {
     Bench b(false);
+    b.shape_box(20, 20, 60, 30);
     b.editor().show_section("Image line tracing");
     b.press("tracePreview");
     CHECK(words(b, "traceMessage") == "Choose an image first" && !b.button("traceAdd")->isEnabled());
@@ -373,6 +379,7 @@ void tracing() {
 
 void library() {
     Bench b(false);
+    b.shape_box(20, 20, 60, 30);
     b.press("openLibrary");
     auto *dialog = b.find<LibraryDialog>("libraryDialog");
     auto *grid = b.find<QListWidget>("libraryGrid");
