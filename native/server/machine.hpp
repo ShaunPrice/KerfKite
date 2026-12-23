@@ -5,6 +5,7 @@
 #ifndef KERFKITE_SERVER_MACHINE_HPP
 #define KERFKITE_SERVER_MACHINE_HPP
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -86,11 +87,16 @@ public:
     Json setup_report();
     void start_checked(const std::vector<std::string> &lines);
     const std::string &protocol() const { return protocol_; }
+    // Counts every stop. What was asked for before a stop is not sent after it: whoever works a job out before it
+    // takes the lock compares the count (machine_routes.cpp).
+    unsigned stops() const { return stops_; }
+    void refuse_waiting() { ++stops_; }
 
 private:
     MachineOptions options_;
     std::string protocol_ = "grbl";
     std::unique_ptr<Machine> driver_;
+    std::atomic<unsigned> stops_{0};
 };
 
 // studio.rotary.controller_rotary_axes: the rotary axes the current readback supports for this connection.

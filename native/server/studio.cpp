@@ -27,9 +27,9 @@ using json = Json;
 
 namespace {
 
-// The machine-control routes that hold the controller for the whole request.
-const std::set<std::string> kLockedRoutes = {"/api/connect", "/api/disconnect", "/api/arm",       "/api/disarm",
-                                             "/api/run",     "/api/command",    "/api/head",      "/api/level/probe",
+// The machine-control routes that hold the controller for the whole request. /api/run, /api/arm and
+// /api/level/probe work their job out first and hold it only then: a stop does not wait for a calculation.
+const std::set<std::string> kLockedRoutes = {"/api/connect", "/api/disconnect", "/api/disarm", "/api/command", "/api/head",
                                              "/api/level/collect", "/api/level/clear",
                                              "/api/setup/probe", "/api/setup/setting", "/api/setup/macro"};
 
