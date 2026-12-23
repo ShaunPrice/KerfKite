@@ -47,6 +47,12 @@ public:
     void pan(double dx, double dy);  // pixels
     void fit();
     void set_perspective(bool on);
+    struct Camera {
+        double yaw, pitch, zoom;  // degrees, and 1 where the view is fitted
+        QPointF shift;            // pixels
+    };
+    Camera camera() const;
+    void set_camera(const Camera &camera);
     Hit3D hit(const QPointF &at) const;
     QPointF to_screen(const QVector3D &point) const;
     QImage picture(const QSize &size);
@@ -68,6 +74,7 @@ protected:
 private:
     QVector3D project(const QVector3D &point) const;  // screen x and y, and depth: larger is nearer
     void bounds();
+    double fitted_scale() const;
     void render();
 
     std::vector<Mesh3D> meshes_;

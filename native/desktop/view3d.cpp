@@ -124,9 +124,25 @@ void View3D::set_caption(const QString &text) {
     update();
 }
 
-void View3D::fit() {
+View3D::Camera View3D::camera() const { return {yaw_, pitch_, fitted_ ? 1 : scale_ / fitted_scale(), shift_}; }
+
+void View3D::set_camera(const Camera &camera) {
+    yaw_ = std::fmod(camera.yaw, 360);
+    pitch_ = std::max(-90.0, std::min(90.0, camera.pitch));
+    scale_ = fitted_scale() * camera.zoom;
+    shift_ = camera.shift;
+    fitted_ = camera.zoom == 1 && shift_.isNull();
+    dirty_ = true;
+    update();
+}
+
+double View3D::fitted_scale() const {
     const double radius = std::max(1e-3, static_cast<double>((high_ - low_).length()) / 2);
-    scale_ = std::max(1e-3, 0.46 * std::min(width(), height()) / radius);
+    return std::max(1e-3, 0.46 * std::min(width(), height()) / radius);
+}
+
+void View3D::fit() {
+    scale_ = fitted_scale();
     shift_ = QPointF();
     fitted_ = true;
     dirty_ = true;
