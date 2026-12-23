@@ -4,6 +4,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QBoxLayout>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDir>
@@ -11,21 +12,25 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QUrl>
+#include <algorithm>
 #include <cmath>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScrollArea>
 #include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
+#include <QStyleHints>
 #include <QTimer>
 #include <QToolButton>
 
@@ -634,6 +639,34 @@ void MainWindow::run() {
     data["confirmed"] = confirmed_->isChecked();
     confirmed_->setChecked(false);  // for this job only
     send("/api/run", std::move(data), [this](const Json &answer) { say("Job sent: " + QString::number(static_cast<long long>(number_of(answer, "lines"))) + " lines."); });
+}
+
+// Tab goes as the eye does: the design tabs, the drawing, what is under it, then the machine's side. Of a row of tabs
+// it stops at the one in front; the arrow keys go on from there.
+bool MainWindow::focusNextPrevChild(bool next) {
+    if (QGuiApplication::styleHints()->tabFocusBehavior() != Qt::TabFocusAllControls) return QMainWindow::focusNextPrevChild(next);
+    std::vector<QWidget *> places[4];
+    QWidget *each = this;
+    while ((each = each->nextInFocusChain()) != this) {
+        if (!each->isVisibleTo(this) || !each->isEnabled() || each->focusProxy()) continue;
+        const auto *press = qobject_cast<QAbstractButton *>(each);
+        const bool one_of_many = press && press->group() && press->group()->exclusive();
+        if (one_of_many ? !press->isChecked() : (each->focusPolicy() & Qt::TabFocus) != Qt::TabFocus) continue;
+        const QWidget *column = each;
+        while (column && column->parentWidget() != split_) column = column->parentWidget();
+        const int at = column ? split_->indexOf(const_cast<QWidget *>(column)) : -1;
+        places[at < 0 || at > 2 ? 2 : at == 2 ? 3 : at].push_back(each);
+    }
+    std::vector<QWidget *> stops;
+    for (const auto &place : places) stops.insert(stops.end(), place.begin(), place.end());
+    const auto now = std::find(stops.begin(), stops.end(), focusWidget());
+    if (stops.empty() || now == stops.end()) return QMainWindow::focusNextPrevChild(next);
+    const size_t count = stops.size();
+    QWidget *to = stops[(static_cast<size_t>(now - stops.begin()) + (next ? 1 : count - 1)) % count];
+    to->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+    for (QWidget *up = to->parentWidget(); up; up = up->parentWidget())
+        if (auto *area = qobject_cast<QScrollArea *>(up)) area->ensureWidgetVisible(to, 10, 30);
+    return true;
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {

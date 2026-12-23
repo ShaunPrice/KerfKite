@@ -86,6 +86,7 @@ void SidePanel::add_tab(Tab tab, const QString &name) {
     column->setContentsMargins(2, 2, 6, 2);
     column->addStretch(1);
     auto *scroll = new QScrollArea;
+    scroll->setAccessibleName(name);
     scroll->setWidget(content);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);

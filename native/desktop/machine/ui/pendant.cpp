@@ -5,6 +5,7 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QBoxLayout>
+#include <QButtonGroup>
 #include <QGridLayout>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -35,10 +36,11 @@ const char *jog_key(int key) {
     }
 }
 
-// Whether the keys belong to what has the focus: a field, a list, a slider or a menu.
+// Whether the keys belong to what has the focus: a field, a list, a slider, a menu or the names of the tabs.
 bool typing() {
     if (QApplication::activeModalWidget() || QApplication::activePopupWidget()) return true;
     const QWidget *focus = QApplication::focusWidget();
+    if (const auto *press = qobject_cast<const QAbstractButton *>(focus)) return press->group();
     return qobject_cast<const QLineEdit *>(focus) || qobject_cast<const QAbstractSpinBox *>(focus) || qobject_cast<const QComboBox *>(focus) ||
            qobject_cast<const QTextEdit *>(focus) || qobject_cast<const QPlainTextEdit *>(focus) || qobject_cast<const QAbstractItemView *>(focus) ||
            qobject_cast<const QAbstractSlider *>(focus);

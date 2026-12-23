@@ -52,6 +52,7 @@ protected:
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
     void changeEvent(QEvent *) override;
+    bool focusNextPrevChild(bool next) override;
 
 private:
     class Host;

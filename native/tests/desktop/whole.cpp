@@ -381,6 +381,52 @@ std::string unlike(const Json &got, const Json &want, const std::string &at = "$
     return got == want ? "" : at + ": " + got.dump() + " for " + want.dump();
 }
 
+// Every control is reached with Tab alone, column by column, and the tabs' names with the arrow keys.
+void by_keyboard() {
+    Bench b(false);
+    b.window.resize(1280, 800);
+    b.window.activateWindow();
+    b.press("rectangle");
+    const auto press = [](int key) {
+        QWidget *on = QApplication::focusWidget();
+        QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, key == Qt::Key_Tab ? "\t" : "");
+        QApplication::sendEvent(on, &event);
+        QApplication::processEvents();
+        return QApplication::focusWidget();
+    };
+    for (const char *front : {"tab_design", "tab_properties", "tab_3d_cad", "tab_control", "tab_quote"}) {
+        b.find<QToolButton>(front)->click();
+        settle(b);
+        auto *start = b.find<QToolButton>("tab_cam")->isChecked() ? b.find<QToolButton>("tab_cam") : b.find<QToolButton>(front);
+        start->setFocus();
+        std::vector<QWidget *> order;
+        do {
+            order.push_back(QApplication::focusWidget());
+            press(Qt::Key_Tab);
+        } while (QApplication::focusWidget() != start && order.size() < 400);
+        CHECK(order.size() < 400);
+        QStringList columns;
+        for (QWidget *each : order) {
+            const QString column = each->window() != &b.window                            ? "elsewhere"
+                                   : b.find<QWidget>("design_tabs")->isAncestorOf(each)   ? "design"
+                                   : b.find<QWidget>("machine_tabs")->isAncestorOf(each) ? "machine"
+                                                                                         : "";
+            if (!column.isEmpty() && (columns.isEmpty() || columns.back() != column)) columns << column;
+        }
+        columns.removeDuplicates();
+        CHECK(columns.size() == 2);
+        for (QWidget *each : b.window.findChildren<QWidget *>()) {
+            if (each->window() != &b.window || !each->isVisible() || !each->isEnabled() || each->focusProxy() || each->objectName().startsWith("tab_")) continue;
+            if ((each->focusPolicy() & Qt::TabFocus) != Qt::TabFocus || std::find(order.begin(), order.end(), each) != order.end()) continue;
+            std::printf("  %s: Tab does not reach %s %s\n", front, each->metaObject()->className(), each->objectName().toUtf8().constData());
+            ++failed;
+        }
+    }
+    b.find<QToolButton>("tab_design")->click();
+    b.find<QToolButton>("tab_design")->setFocus();
+    CHECK(press(Qt::Key_Down)->objectName() == "tab_3d_cad" && b.find<QToolButton>("tab_3d_cad")->isChecked());
+}
+
 void set_field(Bench &b, const std::string &name, const Json &value) {
     QWidget *field = b.window.findChild<QWidget *>(QString::fromStdString(name));
     if (!field) return check(false, ("no " + name).c_str(), __LINE__);
@@ -473,6 +519,7 @@ void made_as_the_web_editor_makes_it() {
 void test_whole() {
     made_as_the_web_editor_makes_it();
     between_parts();
+    by_keyboard();
     small_screen();
     sections_in_view();
     contrast();

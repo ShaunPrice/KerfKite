@@ -5,6 +5,7 @@
 #include <QPlainTextEdit>
 #include <QSlider>
 #include <QTableWidget>
+#include <QToolButton>
 #include <clocale>
 #include <future>
 
@@ -424,6 +425,11 @@ void keyboard_pendant() {
     CHECK(label(b, "pendantStatus").startsWith("The drawing has the keyboard"));
     View3D solid(&b.window);
     press(&solid, Qt::Key_Up);
+    rest(b, 200);
+    CHECK(m.firmware.moved == 0);
+    auto *tab = b.find<QToolButton>("tab_control");
+    tab->setFocus();
+    press(tab, Qt::Key_Left);  // from tab to tab
     rest(b, 200);
     CHECK(m.firmware.moved == 0);
     auto *panel = b.find<QCheckBox>("pendantEnabled");
