@@ -82,5 +82,16 @@ void SidePanel::show_tab(Tab tab) {
     stack_->setCurrentIndex(page.index);
 }
 
+QWidget *SidePanel::page(const QToolButton *button) const {
+    for (const auto &each : pages_)
+        if (each.second.button == button) return qobject_cast<QScrollArea *>(stack_->widget(each.second.index))->widget();
+    return nullptr;
+}
+
+QString SidePanel::shown() const {
+    const auto *button = group_->checkedButton();
+    return button ? button->objectName() : QString();
+}
+
 }  // namespace desktop
 }  // namespace kerfkite

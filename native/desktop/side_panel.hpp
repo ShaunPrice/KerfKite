@@ -36,6 +36,8 @@ public:
     bool has(Tab tab) const { return pages_.count(tab) > 0; }
     void add_section(Tab tab, Section *section);
     void show_tab(Tab tab);
+    QWidget *page(const QToolButton *button) const;  // what the tab of this button holds, or null
+    QString shown() const;                           // the name of the button of the tab in front
 
 private:
     struct Page {

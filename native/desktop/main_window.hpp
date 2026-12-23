@@ -21,6 +21,7 @@ class QMenu;
 class QProgressBar;
 class QPushButton;
 class QSlider;
+class QSplitter;
 class QTimer;
 
 namespace kerfkite {
@@ -41,12 +42,16 @@ public:
     bool export_to(const QString &file);  // the current preview's G-code
     Document &document() { return document_; }
     Editor &editor();
+    void restore_layout();                       // the size, the columns and the tabs as they were left
+    void set_program(const QString &name);       // in the title, after the drawing's name
+    void set_appearance(const QString &wanted);  // "light", "dark", or "system" to follow the desktop; kept
 
 protected:
     void closeEvent(QCloseEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
+    void changeEvent(QEvent *) override;
 
 private:
     class Host;
@@ -57,6 +62,13 @@ private:
     void menus();
     QMenu *menu(const QString &name);
     QPushButton *button(const char *name, const QString &label);  // `name` finds it again, in tests and by style
+
+    void add_appearance();
+    void show_appearance(const QString &wanted);
+    void set_colours();  // of what has a meaning, to be read on a light or a dark window
+    void save_layout();
+    void fill_recent();
+    void remember(const QString &file);
 
     bool act(const std::function<void()> &change);  // a change of the drawing; a refusal goes to the message line
     void changed();
@@ -76,7 +88,7 @@ private:
     Workstation &workstation_;
     Document document_;
     Store store_;
-    QString file_;
+    QString file_, program_ = "KerfKite";
     Json status_ = Json::object(), preview_, request_;
     unsigned long long previewed_ = 0;
     bool polling_ = false, leaving_ = false, previewing_ = false, runnable_ = false;
@@ -102,7 +114,10 @@ private:
     std::map<std::string, QAction *> named_;
     std::vector<QAction *> actions_;
     std::map<QString, QMenu *> menus_;
-    QMenu *import_, *export_;
+    QMenu *import_, *export_, *recent_;
+    QSplitter *split_;
+    QString look_ = "system";
+    int dark_ = -1;  // what the colours are set for; -1: not yet
     QCheckBox *confirmed_;
     QLabel *summary_, *state_, *position_, *notice_, *pointer_;
     QSlider *scrub_;
