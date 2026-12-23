@@ -338,9 +338,9 @@ void images() {
 void tracing() {
     Bench b(false);
     b.shape_box(20, 20, 60, 30);
-    b.editor().show_section("Image line tracing");
+    b.editor().show_section("Image and camera line tracing");
     b.press("tracePreview");
-    CHECK(words(b, "traceMessage") == "Choose an image first" && !b.button("traceAdd")->isEnabled());
+    CHECK(words(b, "traceMessage") == "Choose an image or capture a frame first" && !b.button("traceAdd")->isEnabled());
     // A ring drawn into a file, opened as an operator drops it on the window.
     QImage ring(80, 60, QImage::Format_RGB32);
     ring.fill(Qt::white);
@@ -351,7 +351,7 @@ void tracing() {
     const QString file = folder.filePath("ring.png");
     CHECK(ring.save(file) && b.editor().open_file(file));
     CHECK(words(b, "traceMessage").startsWith("Loaded 80 × 60 pixels") && words(b, "rasterToneStatus").startsWith("ring.png"));
-    b.editor().show_section("Image line tracing");
+    b.editor().show_section("Image and camera line tracing");
     b.press("tracePreview");
     CHECK(words(b, "traceMessage") == "2 closed contours · 10 vertices · 100 × 75 mm image area. Inspect before adding.");
     look(b, "traceMessage", "artwork-trace");

@@ -5,6 +5,7 @@
 #include <QMenu>
 #include <QWindow>
 
+#include "../../desktop/artwork/ui/image_panel.hpp"
 #include "../../desktop/machine/ui/panels.hpp"
 #include "bench.hpp"
 
@@ -419,9 +420,126 @@ void an_assistants_window_has_no_pad() {
     CHECK(b.find<QComboBox>("pendantDevice")->count() == 1 && pad.reads == 0 && b.find<QLabel>("pendantStatus")->text().contains("assistant"));
 }
 
+// ---- the camera ---------------------------------------------------------------------------------------------------
+
+// A camera that does what the test says, and counts what is asked of it.
+class ScriptedCamera : public artwork::CameraFeed {
+public:
+    std::vector<Name> cameras() override {
+        ++listed;
+        return {{"one", "Webcam"}, {"two", "Microscope"}};
+    }
+    void open(const QByteArray &id) override {
+        ++opened;
+        on = true;
+        last = id;
+    }
+    void close() override { on = false; }
+    void show(QColor colour) {
+        QImage picture(1280, 720, QImage::Format_RGB32);
+        picture.fill(Qt::white);
+        for (int y = 200; y < 500; ++y)
+            for (int x = 400; x < 900; ++x) picture.setPixelColor(x, y, colour);
+        emit frame(picture);
+    }
+    int listed = 0, opened = 0;
+    bool on = false;
+    QByteArray last;
+};
+
+void live_camera() {
+    Bench b(false);
+    const auto words = [&](const char *name) { return b.find<QLabel>(name)->text(); };
+    auto *panel = b.window.findChild<artwork::TracePanel *>("cameraTracePanel");
+    auto *camera = new ScriptedCamera;
+    panel->use_camera(camera);
+    auto *video = b.find<QWidget>("traceVideo");
+    b.editor().show_section("Image and camera line tracing");
+    QApplication::processEvents();
+    // Looking at the panel opens nothing, and asks for nothing.
+    CHECK(camera->opened == 0 && camera->listed == 0 && !video->isVisible() && !b.button("traceCapture")->isEnabled() && !b.button("traceStop")->isEnabled());
+    CHECK(!b.find<QLabel>("traceCameraHint")->isVisible());
+    b.press("traceCamera");
+    CHECK(camera->on && camera->last.isEmpty() && words("traceMessage") == "Waiting for the camera…" && !b.button("traceCamera")->isEnabled() && !b.button("traceCapture")->isEnabled());
+    camera->show(Qt::gray);
+    CHECK(video->isVisible() && b.button("traceCapture")->isEnabled() && words("traceMessage") == "Camera open. Capture freezes one image and releases the camera.");
+    CHECK(panel->source().width == 0 && b.document().objects().empty());  // a live picture is only shown
+    camera->show(Qt::black);
+    if (!pictures.isEmpty()) {
+        rest(b, 50);
+        panel->grab().save(pictures + "/camera-live.png");
+    }
+    b.press("traceCapture");
+    CHECK(!camera->on && !video->isVisible() && b.button("traceCamera")->isEnabled() && words("traceMessage").startsWith("Loaded 384 × 216 pixels"));
+    // The frozen picture is the one that registration has, and what is traced comes from it.
+    TraceSource &shared = TraceSource::of(b.editor());
+    CHECK(shared.picture().size() == QSize(384, 216) && shared.name() == "Camera capture" && qGray(shared.picture().pixel(200, 100)) < 40);
+    b.press("tracePreview");
+    CHECK(words("traceMessage").startsWith("1 closed contours"));
+    b.press("traceAdd");
+    CHECK(b.document().objects().size() == 1 && string_of(b.document().objects().at(0), "name") == "Image contours · Camera capture");
+    CHECK(b.document().project().dump().size() < 4000);  // the lines, not the picture
+    // A frame that comes late, from a camera that was let go, shows and enables nothing.
+    camera->show(Qt::black);
+    CHECK(!video->isVisible() && !b.button("traceCapture")->isEnabled());
+    // Stopped by its button, before and after the first picture.
+    for (const bool shown : {false, true}) {
+        b.press("traceCamera");
+        if (shown) camera->show(Qt::black);
+        b.press("traceStop");
+        CHECK(!camera->on && !video->isVisible() && words("traceMessage") == "Camera stopped.");
+    }
+    // Another camera: the one before is let go, and the other opened only when it is asked for.
+    b.press("traceCamera");
+    auto *choice = b.find<QComboBox>("traceCameraChoice");
+    CHECK(choice->count() == 3 && choice->itemText(2) == "Microscope");
+    choice->setCurrentIndex(2);
+    CHECK(!camera->on);
+    b.press("traceCamera");
+    CHECK(camera->on && camera->last == "two" && choice->currentIndex() == 2);
+    // It is let go when the panel is folded or hidden, when the window is minimised, when a file is loaded, and when the window closes.
+    b.editor().show_section("Text and 3D contours");
+    CHECK(!camera->on);
+    b.editor().show_section("Image and camera line tracing");
+    QApplication::processEvents();
+    CHECK(!camera->on);  // and not opened again by itself
+    b.press("traceCamera");
+    panel->window()->showMinimized();
+    QApplication::processEvents();
+    CHECK(!camera->on);
+    panel->window()->showNormal();
+    QApplication::processEvents();
+    b.press("traceCamera");
+    camera->show(Qt::black);
+    b.press("camera-reg-demo");
+    CHECK(!camera->on && !video->isVisible() && shared.name() == "Registration teaching card");
+    // Refused, or taken by another program.
+    b.press("traceCamera");
+    emit camera->failed("The system does not let KerfKite use the camera.");
+    CHECK(!camera->on && b.button("traceCamera")->isEnabled() && words("traceMessage") == "Camera unavailable or permission denied. The system does not let KerfKite use the camera." &&
+          b.said() == words("traceMessage"));
+    b.press("traceCamera");
+    CHECK(camera->on);
+    b.window.hide();
+    QApplication::processEvents();
+    CHECK(!camera->on);
+    b.window.show();
+    // An assistant's window has none, and a build without Qt Multimedia says what to do instead.
+    b.workstation.keep_to_itself();
+    const int opened = camera->opened, listed = camera->listed;
+    b.press("traceCamera");
+    CHECK(camera->opened == opened && camera->listed == listed && words("traceMessage").contains("assistant"));
+    panel->use_camera(nullptr);
+    b.editor().show_section("Image and camera line tracing");
+    QApplication::processEvents();
+    CHECK(!b.button("traceCamera")->isVisible() && b.find<QLabel>("traceCameraHint")->isVisible());
+    b.workstation.close();
+}
+
 }  // namespace
 
 void test_devices() {
+    live_camera();
     pad_steps();
     pad_goes_away();
     pad_elsewhere();

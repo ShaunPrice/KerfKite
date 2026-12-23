@@ -74,7 +74,7 @@ The Python service was ported to the native programs under rule 5 and removed in
 
 ## The editor in the C++ application
 
-**Qt 6 is kept** for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided.
+**Qt 6 is kept** for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided. Qt Multimedia (LGPL 3) is optional: a build that finds it shows the live camera, one without it does everything else. Its FFmpeg plugin brings the FFmpeg libraries (LGPL 2.1 or later as the Qt project builds them), so a package that includes it has to carry their notices as well. Gamepads are read by code of our own through the operating system.
 
 ## Licences by part
 

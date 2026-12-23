@@ -289,8 +289,8 @@ TracePanel::TracePanel(Editor &editor) : editor_(editor) {
     setObjectName("cameraTracePanel");
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(4, 0, 4, 4);
-    column->addWidget(hint("Choose shape outlines or stroke centrelines. Centrelines use pixel skeletonization, split at junctions, and keep open strokes open. This editor traces image files; "
-                           "to trace from a camera, take the picture first and open its file here."));
+    column->addWidget(hint("Choose shape outlines or stroke centrelines. Centrelines use pixel skeletonization, split at junctions, and keep open strokes open. "
+                           "Use Camera bed registration to place a trace from measured landmarks."));
     column->addWidget(push("traceImage", "Choose an image…", this, [this] {
         const QString file = ask_open(editor_, "Choose an image", kPictures);
         if (file.isEmpty()) return;
@@ -300,6 +300,35 @@ TracePanel::TracePanel(Editor &editor) : editor_(editor) {
             status_->setText(e.what());
         }
     }));
+    camera_box_ = new QWidget;
+    auto *camera = new QVBoxLayout(camera_box_);
+    camera->setContentsMargins(0, 0, 0, 0);
+    auto *choosing = new QHBoxLayout;
+    camera->addLayout(choosing);
+    choosing->addWidget(camera_choice_ = choice_field("traceCameraChoice", {{"", "The usual camera"}}), 1);
+    camera_choice_->setAccessibleName("Camera");
+    choosing->addWidget(push("traceCameraFind", "Find cameras", this, [this] {
+        list_cameras();
+        if (!camera_on_) status_->setText(camera_choice_->count() > 1 ? "Choose a camera and open it." : "No camera was found.");
+    }));
+    auto *buttons = new QHBoxLayout;
+    camera->addLayout(buttons);
+    buttons->addWidget(camera_open_ = push("traceCamera", "Open camera", this, [this] { open_camera(); }));
+    buttons->addWidget(camera_capture_ = push("traceCapture", "Capture frame", this, [this] { capture(); }));
+    buttons->addWidget(camera_stop_ = push("traceStop", "Stop camera", this, [this] { stop_camera("Camera stopped."); }));
+    camera->addWidget(video_ = new Proof("traceVideo", "Live picture of the camera", 220));
+    camera->addWidget(hint("The live picture stays in this window: it is not stored or sent. Capture frame freezes one picture and releases the camera."));
+    column->addWidget(camera_box_);
+    column->addWidget(camera_hint_ = hint("This build of KerfKite does not open cameras itself. Take the picture with the computer's or phone's own camera program and choose its file above, or get a "
+                                          "network camera's picture under Camera bed registration."));
+    camera_hint_->setObjectName("traceCameraHint");
+    video_->hide();
+    camera_capture_->setEnabled(false);
+    camera_stop_->setEnabled(false);
+    connect(camera_choice_, &QComboBox::currentIndexChanged, this, [this] {
+        if (camera_on_) stop_camera("Another camera is chosen. Open it to see its picture.");
+    });
+    use_camera(system_camera(this));
     auto *fields = new QFormLayout;
     fields->setRowWrapPolicy(QFormLayout::WrapLongRows);
     column->addLayout(fields);
@@ -322,7 +351,7 @@ TracePanel::TracePanel(Editor &editor) : editor_(editor) {
     column->addWidget(push("tracePreview", "Preview trace", this, [this] { preview(); }));
     column->addWidget(add_ = push("traceAdd", "Add preview to project", this, [this] { add(); }));
     column->addWidget(proof_ = new Proof("traceCanvas", "Traced vector contour preview", 220));
-    column->addWidget(status_ = hint("Choose an image."));
+    column->addWidget(status_ = hint("Choose an image or capture a camera frame."));
     status_->setObjectName("traceMessage");
     for (QDoubleSpinBox *box : {threshold_, least_, width_, height_}) connect(box, &QDoubleSpinBox::valueChanged, this, [this] { stale(); });
     connect(light_, &QCheckBox::toggled, this, [this] { stale(); });
@@ -344,6 +373,7 @@ void TracePanel::stale() {
 void TracePanel::load(const QString &file) { show_image(read_image(file), QFileInfo(file).fileName()); }
 
 void TracePanel::show_image(const QImage &image, const QString &name) {
+    stop_camera();
     if (image.width() < 1 || image.height() < 1) throw ValueError("The image could not be read.");
     const double scale = std::min(1.0, static_cast<double>(kTraceSide) / std::max(image.width(), image.height()));
     const int width = std::max(1, static_cast<int>(image.width() * scale + .5)), height = std::max(1, static_cast<int>(image.height() * scale + .5));
@@ -355,10 +385,87 @@ void TracePanel::show_image(const QImage &image, const QString &name) {
     status_->setText(QString("Loaded %1 × %2 pixels. Set physical dimensions, then preview.").arg(width).arg(height));
 }
 
+// ---- the camera
+
+void TracePanel::use_camera(CameraFeed *camera) {
+    stop_camera();
+    delete camera_;
+    camera_ = camera;
+    camera_box_->setVisible(camera_);
+    camera_hint_->setVisible(!camera_);
+    if (!camera_) return;
+    camera_->setParent(this);
+    connect(camera_, &CameraFeed::frame, this, [this](const QImage &picture) {
+        if (!camera_on_) return;
+        if (frame_.isNull()) {
+            video_->show();
+            camera_capture_->setEnabled(true);
+            status_->setText("Camera open. Capture freezes one image and releases the camera.");
+        }
+        frame_ = picture;
+        video_->show_image(picture);
+    });
+    connect(camera_, &CameraFeed::failed, this, [this](const QString &why) {
+        if (!camera_on_) return;
+        stop_camera("Camera unavailable or permission denied. " + why);
+        editor_.say(status_->text(), true);
+    });
+}
+
+void TracePanel::list_cameras() {
+    if (editor_.workstation().alone()) return;
+    const QVariant chosen = camera_choice_->currentData();
+    const QSignalBlocker quiet(camera_choice_);
+    while (camera_choice_->count() > 1) camera_choice_->removeItem(1);
+    for (const CameraFeed::Name &each : camera_->cameras()) camera_choice_->addItem(each.name, QString::fromLatin1(each.id.toHex()));
+    camera_choice_->setCurrentIndex(std::max(0, camera_choice_->findData(chosen)));
+}
+
+void TracePanel::open_camera() {
+    if (!camera_) return;
+    stop_camera();
+    if (editor_.workstation().alone()) return status_->setText("No camera is opened in an assistant's window.");
+    list_cameras();
+    camera_on_ = true;
+    camera_open_->setEnabled(false);
+    camera_stop_->setEnabled(true);
+    status_->setText("Waiting for the camera…");
+    camera_->open(QByteArray::fromHex(camera_choice_->currentData().toString().toLatin1()));
+}
+
+void TracePanel::capture() {
+    const QImage picture = frame_;
+    stop_camera();
+    try {
+        if (picture.isNull()) throw ValueError("Wait for a camera frame");
+        show_image(picture, "Camera capture");
+    } catch (const std::exception &e) {
+        status_->setText(e.what());
+    }
+}
+
+void TracePanel::stop_camera(const QString &said) {
+    if (camera_on_) camera_->close();
+    camera_on_ = false;
+    frame_ = QImage();
+    video_->clear();
+    video_->hide();
+    camera_open_->setEnabled(true);
+    camera_capture_->setEnabled(false);
+    camera_stop_->setEnabled(false);
+    if (!said.isEmpty()) status_->setText(said);
+}
+
+// Folded away, behind another tab, minimised or closed: nobody sees the picture any more.
+void TracePanel::hideEvent(QHideEvent *event) {
+    if (camera_on_) stop_camera("Camera stopped.");
+    Panel::hideEvent(event);
+}
+
 void TracePanel::preview() {
     stale();
     try {
-        if (!source_.width) throw ValueError("Choose an image first");
+        if (!source_.width) throw ValueError("Choose an image or capture a frame first");
         const Mask mask = threshold_mask(source_.rgba, source_.width, source_.height, threshold_->value(), light_->isChecked());
         centre_ = mode_->currentData() == "centerline";
         Outlines found = centre_ ? centrelines(mask, source_.width, source_.height, least_->value()) : contours(mask, source_.width, source_.height, least_->value());

@@ -109,7 +109,8 @@ if(KERFKITE_GO)
 endif()
 # The desktop editor (desktop/): a window over the core and the workstation's routes, in one program. Built with
 # -DKERFKITE_DESKTOP=ON where Qt 6 is installed, and linked to Qt's shared libraries, so that they stay files that
-# can be replaced (LGPL 3). Only Qt Core, Gui, Widgets and PrintSupport. Its document has no Qt in it and is tested everywhere.
+# can be replaced (LGPL 3). Only Qt Core, Gui, Widgets and PrintSupport, and Multimedia for the camera where there is
+# one. Its document has no Qt in it and is tested everywhere.
 option(KERFKITE_DESKTOP "Build the native desktop editor (needs Qt 6)" OFF)
 # Each part of the editor has its calculations in desktop/<part>/core (no Qt) and its panels in desktop/<part>/ui.
 file(GLOB KERFKITE_DESKTOP_CORE CONFIGURE_DEPENDS desktop/*/core/*.cpp)
@@ -132,6 +133,23 @@ if(KERFKITE_DESKTOP)
     ${KERFKITE_DESKTOP_UI})
   target_compile_definitions(kerfkite_window PUBLIC KERFKITE_VERSION="${KERFKITE_VERSION}")
   target_link_libraries(kerfkite_window PUBLIC kerfkite_document kerfkite_server Qt6::Widgets Qt6::PrintSupport)
+  # The live camera for tracing and registration, where Qt Multimedia is installed too; without it a picture's file is
+  # chosen instead. -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Multimedia=ON leaves it out.
+  find_package(Qt6Multimedia 6.4 QUIET)
+  if(Qt6Multimedia_FOUND)
+    target_compile_definitions(kerfkite_window PRIVATE KERFKITE_MULTIMEDIA)
+    target_link_libraries(kerfkite_window PRIVATE Qt6::Multimedia)
+    message(STATUS "kerfkite-desktop: live camera with Qt Multimedia ${Qt6Multimedia_VERSION}")
+  else()
+    message(STATUS "kerfkite-desktop: no live camera (Qt Multimedia was not found)")
+  endif()
+  if(APPLE)
+    # Gamepads by the system's own framework.
+    enable_language(OBJCXX)
+    target_sources(kerfkite_window PRIVATE desktop/machine/ui/pads_mac.mm)
+    set_source_files_properties(desktop/machine/ui/pads_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc" SKIP_AUTOMOC ON)
+    target_link_libraries(kerfkite_window PUBLIC "-framework GameController" "-framework Foundation")
+  endif()
   # The icon, the guides and the pictures in them are part of the program: help needs no other file and no network.
   file(GLOB KERFKITE_GUIDES CONFIGURE_DEPENDS ../docs/*.md)
   list(APPEND KERFKITE_GUIDES ${CMAKE_CURRENT_SOURCE_DIR}/../README.md)
@@ -158,6 +176,12 @@ if(KERFKITE_DESKTOP)
   qt_add_resources(kerfkite_window kerfkite_files PREFIX /kerfkite FILES ${KERFKITE_FILES})
   add_executable(kerfkite-desktop WIN32 desktop/main.cpp)
   target_link_libraries(kerfkite-desktop PRIVATE kerfkite_window)
+  if(APPLE)
+    # An application of its own, which says what it wants the camera for: macOS ends a program that asks without. Qt adds
+    # its part of the asking when it finds that text (Qt 6.5 and later).
+    set_target_properties(kerfkite-desktop PROPERTIES MACOSX_BUNDLE ON MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist.in)
+    qt_finalize_target(kerfkite-desktop)
+  endif()
   add_executable(kerfkite_window_selftest tests/window_selftest.cpp ${KERFKITE_DESKTOP_TESTS})
   target_link_libraries(kerfkite_window_selftest PRIVATE kerfkite_window)
   set(CMAKE_AUTOMOC OFF)

@@ -492,7 +492,7 @@ void CameraRegistration::teach(bool with_lens) {
     marker_changed();
     solve();
     if (!with_lens)
-        info_->setText("Teaching card solved from four turquoise targets. Preview its dark rectangle in Image tracing, then place the trace on the bed.");
+        info_->setText("Teaching card solved from four turquoise targets. Preview its dark rectangle in Image and camera line tracing, then place the trace on the bed.");
 }
 
 }  // namespace desktop

@@ -28,6 +28,7 @@ None of this has been run on a physical machine. The machine driver was checked 
 
 ### Native desktop editor: first stage
 - `kerfkite-desktop` is a native window over the C++ core, with no browser, server or port: basic shapes, projects, machining preview, G-code export and machine control. It builds from source with Qt 6 and is in no installer yet. See [Native desktop editor](docs/DESKTOP-EDITOR.md).
+- It jogs from a gamepad by the web editor's rules, with STOP and feed hold on the gamepad, and takes a picture to trace from a live camera where it is built with Qt Multimedia. **Esc** stops a running job from any dialog or menu.
 
 ### Pocket 0.6.0
 - **Stop** acts at the first tap, without a question, and is never disabled while the phone is paired. It was unavailable while the status was out of date or another action was waiting. The browser monitor's Stop is the same.
