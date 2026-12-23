@@ -2,7 +2,7 @@
 // refusals and holds on controllers that take time, wait and answer as Grbl 1.1 and Marlin do. The scripts of
 // machine_selftest.cpp check single replies; these check that a job a workshop would run comes through.
 //
-// Nothing here opens a port.
+// Nothing here opens a port: the one check of the serial link has a pseudo-terminal at its other end.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -15,6 +15,12 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#endif
 
 #include "firmware_emulator.hpp"
 #include "kerfkite/errors.hpp"
@@ -579,6 +585,104 @@ void limits() {
     }
 }
 
+void settings_that_move_the_zero() {
+    GrblBench b;
+    CHECK(b.ready());
+    b.command("jog", jog("X", 10, 1000));
+    CHECK(b.finished(5));
+    b.command("zero");
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+    b.pass(6);
+    CHECK(std::fabs(b.status().at("work_position").at("x").get<double>()) < 1e-6);
+    // What measures no distance leaves the zero where it was, and so does a value the controller has already.
+    b.machine->start({"$110=4000", "$$"});
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+    b.machine->start({"$100=80", "$$"});
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+    b.machine->start({"$100=100", "$$"});
+    CHECK(b.finished(5));
+    b.pass(6);
+    // The machine has not moved, and is no longer at zero.
+    CHECK(std::fabs(b.status().at("work_position").at("x").get<double>() + 2) < 1e-3);
+    CHECK(b.status().at("position_lost") == Json(true));
+    b.command("zero");
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+    b.machine->start({"$3=1", "$$"});  // X now runs the other way
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(true));
+    // Each axis by itself: Z on a touch plate does not answer for X.
+    b.command("zero");
+    CHECK(b.finished(5));
+    b.machine->start({"$100=90", "$102=410", "$$"});
+    CHECK(b.finished(5));
+    b.machine->start({"G10 L20 P1 Z0"});
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(true));
+    b.machine->start({"G10 L20 P1 X0"});
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+    {
+        // Homing finds the machine again, not a work zero kept in millimetres of the old size.
+        emulated::GrblSetup setup;
+        setup.homing = true;
+        setup.homing_seconds = 2;
+        GrblBench h(setup);
+        CHECK(h.state("Alarm") && h.ready());
+        h.command("home");
+        CHECK(h.finished(10) && h.state("Idle", 2));
+        h.command("zero");
+        CHECK(h.finished(5));
+        h.machine->start({"$101=81", "$$"});
+        CHECK(h.finished(5) && h.status().at("position_lost") == Json(true));
+        h.command("home");
+        CHECK(h.finished(10) && h.state("Idle", 2) && h.status().at("position_lost") == Json(true));
+        h.command("zero");
+        CHECK(h.finished(5) && h.status().at("position_lost") == Json(false));
+    }
+    {
+        MarlinBench m;
+        CHECK(m.ready());
+        m.command("zero");
+        CHECK(m.finished(5) && m.status().at("position_lost") == Json(false));
+        m.machine->start_checked({"M203 X400", "M503"});
+        CHECK(m.finished(5) && m.status().at("position_lost") == Json(false));
+        m.machine->start_checked({"M92 Y81", "M503"});
+        CHECK(m.finished(5) && m.status().at("position_lost") == Json(true));
+        m.command("home");
+        CHECK(m.finished(60) && m.status().at("position_lost") == Json(true));
+        m.command("zero");
+        CHECK(m.finished(5) && m.status().at("position_lost") == Json(false));
+    }
+}
+
+#ifndef _WIN32
+// Two programs, or two copies of this one, never have one controller between them.
+void one_program_a_port() {
+    const int controller = ::posix_openpt(O_RDWR | O_NOCTTY);
+    CHECK(controller >= 0 && ::grantpt(controller) == 0 && ::unlockpt(controller) == 0);
+    const std::string port = ::ptsname(controller);
+    {
+        const auto first = kerfkite::server::open_serial(port);
+        CHECK(!refusal([&] { kerfkite::server::open_serial(port); }).empty());
+        first->write("?");
+        char sent = 0;
+        CHECK(::read(controller, &sent, 1) == 1 && sent == '?');
+    }
+    CHECK(refusal([&] { kerfkite::server::open_serial(port)->write("?"); }).empty());  // given back
+    ::close(controller);
+}
+#endif
+
+void asleep() {
+    // The computer sleeps in the middle of a job: awake again, it does not go on with it.
+    GrblBench b;
+    CHECK(b.ready());
+    b.machine->start(circle(3000, 0.2, 1500));
+    b.pass(3);
+    const size_t before = b.firmware.executed.size();
+    b.clock.now = b.clock.now + 600;
+    CHECK(b.finished(2));
+    CHECK_TEXT(text(b.status().at("error")), "Status timeout");
+    CHECK(b.firmware.resets == 1 && b.firmware.executed.size() < before + 40);
+}
+
 void probing() {
     GrblBench b;
     CHECK(b.ready());
@@ -736,6 +840,11 @@ int main() {
     unheard_stop();
     refused_lines();
     limits();
+    settings_that_move_the_zero();
+#ifndef _WIN32
+    one_program_a_port();
+#endif
+    asleep();
     probing();
     positions();
     lost_position();

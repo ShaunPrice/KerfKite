@@ -152,8 +152,8 @@ json validate_machine(Studio &studio, const json &project, const Prepared &job) 
     const bool rotary = truthy(&job.rotary);
     if (rotary) validate_rotary_machine(job.rotary, status);
     if (flag(status, "position_lost"))
-        throw ValueError("The controller does not know its work zero: it has restarted, or was stopped while moving. Set work zero again, or home a "
-                         "machine that keeps its zero, before running");
+        throw ValueError("The controller does not know its work zero: it has restarted, was stopped while moving, or had an axis's steps or direction "
+                         "changed. Set work zero again before running. Homing does instead on a machine that keeps its zero, but not after a changed setting");
     const json *settings_field = member(status, "settings");
     const json settings = settings_field && settings_field->is_object() ? *settings_field : json::object();
     const std::string mode = text_of(member(project, "mode"), "");

@@ -148,7 +148,7 @@ Marlin uses different initialization, acknowledgements, homing and zero commands
 
 Many GRBL machines with homing switches start **locked**, and every machine locks after a limit switch, a failed probe or an alarm. The machine panel says which, in words beside the alarm's number. Choose **Home**; on a machine without homing switches check that it is clear and safe to move, choose **Unlock alarm**, and set work zero. There is no need to disconnect. **Reset / abort** works the same way: afterwards the state reads **Stopped** until you home or unlock.
 
-**Work zero is not set** appears when the controller has restarted, or was stopped while it was moving. It no longer knows for certain where the work is, so Studio refuses a job until you set work zero on X, Y and Z, or home the machine. Jogging still works. Homing brings back the zero kept in a controller's memory: check it with the tool clear of the work.
+**Work zero is not set** appears when the controller has restarted, or was stopped while it was moving. It no longer knows for certain where the work is, so Studio refuses a job until you set work zero on X, Y and Z, or home the machine. It also appears when an axis's steps per millimetre or direction has been changed ($100 to $102, $3, or M92): the controller counts its position in steps, so work zero is then somewhere else, and homing does not bring it back. Set it again. Jogging still works. Homing brings back the zero kept in a controller's memory: check it with the tool clear of the work.
 
 A single command the controller refuses, such as a jog beyond its soft limits, is reported once and stops nothing.
 

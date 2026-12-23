@@ -595,8 +595,12 @@ private:
                 refuse(8);
                 return;
             }
-            if (line.compare(0, 4, "$32=") == 0) laser = std::atof(line.c_str() + 4);
-            else written[std::atoi(line.c_str() + 1)] = std::atof(line.c_str() + line.find('=') + 1);
+            const int number = std::atoi(line.c_str() + 1);
+            const double value = std::atof(line.c_str() + line.find('=') + 1);
+            // The position is kept in steps: with another size of step it reads otherwise, though nothing has moved.
+            if (number >= 100 && number <= 102) at[number - 100] *= (written.count(number) ? written.at(number) : number == 102 ? 400 : 80) / value;
+            if (number == 32) laser = value;
+            else written[number] = value;
             writing_until_ = until_ = time_ + setup_.write_seconds;
             wait_ = Wait::Dwell;
         } else {

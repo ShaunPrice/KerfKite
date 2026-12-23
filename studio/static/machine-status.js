@@ -24,7 +24,7 @@
    }
    if(status.state==='Alarm')return {text:'The controller is locked, as many are after they start. Use Home. If the machine has no homing switches, check that it is safe, use Unlock and set work zero.',level:'warning'};
    if(status.state==='Door open')return {text:'The safety door is open and the job is held. Close it, then use Resume.',level:'warning'};
-   if(status.position_lost&&!status.active)return {text:'Work zero is not set: the controller has restarted, or was stopped while moving. Set it again, or home a machine that keeps its zero, before you run a job.',level:'warning'};
+   if(status.position_lost&&!status.active)return {text:"Work zero is not set: the controller has restarted, was stopped while moving, or had an axis's steps or direction changed. Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting.",level:'warning'};
    return {text:'',level:''};
  }
  function allowed(status){

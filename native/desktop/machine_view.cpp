@@ -58,8 +58,8 @@ Notice notice_of(const Json &status) {
                 false};
     if (state == "Door open") return {"The safety door is open and the job is held. Close it, then use Resume.", false};
     if (flag(status, "position_lost") && !flag(status, "active"))
-        return {"Work zero is not set: the controller has restarted, or was stopped while moving. Set it again, or home a machine that keeps its "
-                "zero, before you run a job.",
+        return {"Work zero is not set: the controller has restarted, was stopped while moving, or had an axis's steps or direction changed. Set it again "
+                "before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting.",
                 false};
     return {};
 }
