@@ -261,8 +261,6 @@ test('the same project and G-code after the panels’ own steps',{skip:skip||(ca
     if(refused!==null){refusals++;assert.ok(answer.error,`${i} ${step}: the web editor refuses (${refused})`);assert.equal(answer.error,refused.replace('–',' to ').replace('–',' to '),`${i} ${step}`);continue;}
     assert.ok(answer.value,`${i} ${step}: ${answer.error}`);
     const state=p.json("({settings:editorSettings(),objects})");
-    // layers.js reads this choice as a number and leaves an object of a pen job with none; the desktop editor keeps it.
-    for(const [k,o] of state.objects.entries())if(o.operationSettings&&'pen_lift' in o.operationSettings&&o.operationSettings.pen_lift===null)o.operationSettings.pen_lift=answer.value.objects[k].operationSettings.pen_lift;
     near(answer.value.objects,state.objects,1e-12,`${i} ${step} objects`);
     for(const [k,v] of Object.entries(state.settings))near(answer.value.settings[k],v,1e-12,`${i} ${step} ${k}`);
     done[step]=(done[step]??0)+1;
