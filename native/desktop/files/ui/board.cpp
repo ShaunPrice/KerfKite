@@ -73,7 +73,7 @@ public:
         overlap_ = number(tools, "Overlap", "pcb-overlap", 0, 90, 20, 1, 5, "%");
         add_row(tools, "Direction", direction_ = choice_field("pcb-direction", {{"climb", "Climb"}, {"conventional", "Conventional"}}));
         arc_ = number(tools, "Arc tolerance", "pcb-arc", .0005, .1, .005, 4, .001, "mm");
-        tools->addRow(clip_ = check("pcb-clip", "Cut the isolation off at the board outline", false));
+        tools->addRow(clip_ = check("pcb-clip", "Cut the isolation off\nat the board outline", false));
         column->addWidget(new Section("Engraving tool", tool, true));
 
         auto *drilling = new QWidget;

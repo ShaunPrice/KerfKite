@@ -31,7 +31,7 @@ Levelling::Levelling(Editor &editor) : editor_(editor) {
     feed_ = field("Probe feed", number_field("levelFeed", 1, 200, 25, 0, 1, "mm/min"));
     clearance_ = field("Probe clearance Z", number_field("levelClearance", .5, 25, 2, 1, .5, "mm"));
     depth_ = field("Probe depth", number_field("levelDepth", .1, 5, 1, 1, .1, "mm"));
-    column->addWidget(confirmed_ = new QCheckBox("Probe connected and tested, spindle stopped,\nwork zero set at the stock surface"));
+    column->addWidget(confirmed_ = new QCheckBox("Probe connected and tested,\nspindle stopped, work zero set at\nthe stock surface"));
     confirmed_->setObjectName("levelConfirmed");
     confirmed_->setAccessibleName("Probe connected and tested, spindle stopped, work zero set at the stock surface");
     column->addWidget(probe_ = push("levelProbe", "Probe surface", &editor, [this] { probe(); }));
@@ -49,7 +49,7 @@ Levelling::Levelling(Editor &editor) : editor_(editor) {
     column->addWidget(state_ = new QLabel("No surface probed"));
     state_->setObjectName("levelState");
     state_->setWordWrap(true);
-    column->addWidget(use_ = new QCheckBox("Follow the probed surface when running"));
+    column->addWidget(use_ = new QCheckBox("Follow the probed surface\nwhen running"));
     use_->setObjectName("levelUse");
     use_->setEnabled(false);
     editor.add_run_options([this](const Json &) {

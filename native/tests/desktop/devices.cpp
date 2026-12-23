@@ -387,8 +387,8 @@ void pad_stops_a_jog() {
 void arrows() {
     Shop s;
     const auto centre = [&] { return s.b.canvas()->to_world(QPointF(100, 100)); };
-    const QPointF before = centre();
     s.enable();
+    s.looks();
     // Through the window's own handle, as the system sends it, and with a tool on the drawing.
     const auto sent = [&](int each) {
         QKeyEvent event(QEvent::KeyPress, each, Qt::NoModifier);
@@ -398,22 +398,29 @@ void arrows() {
     for (CanvasTool *each : {static_cast<CanvasTool *>(nullptr), &tool}) {
         s.b.canvas()->set_tool(each);
         s.b.canvas()->setFocus();
+        const QPointF before = centre();
         sent(Qt::Key_Right);
         sent(Qt::Key_Up);
+        CHECK(centre() == before);  // before the panel, with its new words, is laid out again and takes room from the drawing
         s.looks();
-        CHECK(s.moved(0) && centre() == before && s.enabled() && s.says().startsWith("The drawing has the keyboard"));
+        CHECK(s.moved(0) && s.enabled() && s.says().startsWith("The drawing has the keyboard"));
     }
     s.b.canvas()->set_tool(nullptr);
     s.b.find<QCheckBox>("pendantEnabled")->setFocus();
+    const QPointF still = centre();
     sent(Qt::Key_Right);
-    CHECK(s.b.until([&] { return s.says() == "X 1 mm requested"; }) && s.settled() && s.moved(1) && centre() == before);
+    CHECK(centre() == still);
+    CHECK(s.b.until([&] { return s.says() == "X 1 mm requested"; }) && s.settled() && s.moved(1));
     key(s.b.find<QCheckBox>("pendantEnabled"), Qt::Key_Right, Qt::ShiftModifier);
     s.looks();
     CHECK(s.moved(1));
     s.enable(false);
-    key(s.b.canvas(), Qt::Key_Right);
     s.looks();
-    CHECK(s.moved(1) && centre() != before);
+    const QPointF before = centre();
+    key(s.b.canvas(), Qt::Key_Right);
+    CHECK(centre() != before);
+    s.looks();
+    CHECK(s.moved(1));
 }
 
 // The computer's own cameras, where this build has a way to them: none is opened. What it says reaches the program also from

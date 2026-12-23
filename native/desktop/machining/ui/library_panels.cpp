@@ -38,6 +38,7 @@ public:
         form->addRow(row_label("Cut"), cut_ = named_choice("toolLibraryCut", "Cut", CUTS));
         auto *machine_group = new QWidget;
         QFormLayout *machine_form = narrow_form(machine_group);
+        machine_form->setContentsMargins(0, 4, 0, 4);
         machine_form->addRow(row_label("Rigidity"), rigidity_ = named_choice("toolLibraryRigidity", "Rigidity", RIGIDITIES));
         machine_form->addRow(row_label(QString("Lowest spindle speed \xc2\xb7 rev/min")),
                              low_ = new Number("toolLibraryMinRpm", "Lowest spindle speed, rev/min", 100, 100000, 10000, 100));
@@ -54,6 +55,7 @@ public:
 
         auto *edit_group = new QWidget;
         QFormLayout *edit = narrow_form(edit_group);
+        edit->setContentsMargins(0, 4, 0, 4);
         edit->addRow(row_label("Name"), name_ = line_field("toolLibraryName", "Name of the tool", "", 80));
         edit->addRow(row_label("Shape"), shape_ = named_choice("toolLibraryShape", "Shape", TOOL_SHAPES));
         edit->addRow(row_label(QString("Diameter \xc2\xb7 mm")), diameter_ = new Number("toolLibraryDiameter", "Diameter, mm", .05, 100, 3, .1));
@@ -290,7 +292,7 @@ QWidget *order_panel(Editor &editor) {
     const struct {
         const char *name, *label;
         bool OrderOptions::*value;
-    } rows[] = {{"laser-order-enabled", "Plan compatible line cuts within each layer", &OrderOptions::enabled},
+    } rows[] = {{"laser-order-enabled", "Plan compatible line cuts\nwithin each layer", &OrderOptions::enabled},
                 {"laser-order-nearest", "Minimise travel", &OrderOptions::nearest},
                 {"laser-order-inside", "Inside before outside", &OrderOptions::inside},
                 {"laser-order-dedupe", "Remove exact duplicate paths", &OrderOptions::dedupe}};

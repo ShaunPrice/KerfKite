@@ -57,7 +57,7 @@ public:
     Hit3D hit(const QPointF &at) const;
     QPointF to_screen(const QVector3D &point) const;
     QImage picture(const QSize &size);
-    QSize minimumSizeHint() const override { return {240, 180}; }
+    QSize minimumSizeHint() const override { return {200, 180}; }
     void set_caption(const QString &text);  // in a corner, or what an empty view says
 
 signals:

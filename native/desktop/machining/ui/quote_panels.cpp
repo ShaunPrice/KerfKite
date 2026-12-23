@@ -181,7 +181,7 @@ public:
         column->addLayout(form);
         form->addRow(heading(QString("Axis rapid rates \xc2\xb7 mm/min")));
         for (int i = 0; i < 3; ++i) form->addRow(row_label(kAxes[i]), rapid_[i] = field("time-rapid", i, "rapid rate, mm/min", 1, 100000, 100));
-        form->addRow(heading(QString("Starting position \xc2\xb7 work coordinates, mm")));
+        form->addRow(heading(QString("Starting position,\nwork coordinates, mm")));
         for (int i = 0; i < 3; ++i) form->addRow(row_label(kAxes[i]), start_[i] = field("time-start", i, "starting position, mm", -10000, 10000, 1));
         column->addWidget(push("time-estimate", "Estimate current preview", &editor, [this] { attempt(editor_, [&] { show_time(); }); }));
         form = narrow_form();

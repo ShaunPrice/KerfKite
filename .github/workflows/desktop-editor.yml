@@ -77,7 +77,7 @@ jobs:
         run: |
           git clone --quiet --depth 1 --branch "$OCCT_TAG" https://github.com/Open-Cascade-SAS/OCCT.git "$RUNNER_TEMP/occt-src"
           test "$(git -C "$RUNNER_TEMP/occt-src" rev-parse HEAD)" = "$OCCT_COMMIT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: occt
         with:
           path: ${{ runner.temp }}/occt
@@ -87,6 +87,12 @@ jobs:
         if: steps.occt.outputs.cache-hit != 'true'
         shell: bash
         run: cmake -DSOURCE="$RUNNER_TEMP/occt-src" -DBUILD="$RUNNER_TEMP/occt-build" -DPREFIX="$RUNNER_TEMP/occt" -P native/step/open-cascade.cmake
+      # Kept at once: it takes half an hour, and does not change with what fails after it.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.occt.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/occt
+          key: ${{ steps.occt.outputs.cache-primary-key }}
       - name: Build
         shell: bash
         run: |
@@ -166,7 +172,6 @@ jobs:
           mv "$RUNNER_TEMP/occt" "$RUNNER_TEMP/occt-away"
           python validation/desktop_editor_smoke.py "$editor/Contents/MacOS/kerfkite-desktop" --step
           python validation/installer_smoke.py "dist/Applications/KerfKite Studio.app/Contents/MacOS/KerfKite" --step
-          mv "$RUNNER_TEMP/occt-away" "$RUNNER_TEMP/occt"  # for the cache
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os != 'Windows'
         with:

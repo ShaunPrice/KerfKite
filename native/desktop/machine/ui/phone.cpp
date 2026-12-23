@@ -39,7 +39,7 @@ Phone::Phone(Editor &editor) : editor_(editor) {
     auto *column = new QVBoxLayout(this);
     column->addWidget(hint("Connect your phone over Wi-Fi, USB tethering or Bluetooth tethering. Use this computer's address on that connection. Each phone command goes "
                            "through this program, and ends with it."));
-    column->addWidget(plaintext_ = new QCheckBox("Unencrypted pairing, for an older phone or\na phone's browser"));
+    column->addWidget(plaintext_ = new QCheckBox("Unencrypted pairing, for an older\nphone or a phone's browser"));
     plaintext_->setObjectName("phone-plaintext");
     plaintext_->setAccessibleName("Unencrypted pairing");
     plaintext_->setToolTip("For Pocket 0.4.1 and earlier or a phone browser");

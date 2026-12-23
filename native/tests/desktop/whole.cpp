@@ -49,6 +49,7 @@ void small_screen() {
         }
     }
     CHECK(tabs >= 14 && words > 60);
+    CHECK(b.window.width() <= 1024);  // no tab makes it wider
     b.act("design_panel");  // the drawing gets the room of the design tabs
     CHECK(!b.find<SidePanel>("design_tabs")->isVisible() && b.find<QPushButton>("stop")->isVisible());
     b.editor().show_section("Layers and cutting order");

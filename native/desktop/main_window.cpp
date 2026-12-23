@@ -275,10 +275,10 @@ QWidget *MainWindow::workspace() {
     connect(buttons_["preview"], &QPushButton::clicked, this, &MainWindow::generate);
     row->addWidget(button("export_gcode", "Export G-code…"));
     connect(buttons_["export_gcode"], &QPushButton::clicked, this, [this] { named_["export"]->trigger(); });
-    row->addWidget(new QLabel("Cut"));
     scrub_ = new QSlider(Qt::Horizontal);
     scrub_->setObjectName("scrub");
     scrub_->setAccessibleName("How much of the cut is shown");
+    scrub_->setToolTip("How much of the cut is shown");
     scrub_->setRange(0, 1000);
     scrub_->setValue(1000);
     row->addWidget(scrub_, 1);
@@ -897,9 +897,9 @@ void MainWindow::set_colours() {
     QString sheet = "QLabel#notice{padding:8px;border-radius:4px;" + warm + "}QLabel#notice[error=\"true\"]{" + red + "}"
                     "QPushButton#stop{background:#b3261e;color:white;font-weight:bold;padding:10px;border-radius:4px}"
                     "QPushButton#stop:disabled{" + either("background:#d9c3c1;color:#6f5653", "background:#4a3533;color:#b59a97") + "}"
-                    "QLabel[error=\"true\"]{color:" + either("#b3261e", "#ff9a8f") + "}QLabel[hint=\"true\"]{color:" + either("#5a6b74", "#a9bac2") + "}"
+                    "QLabel[error=\"true\"]{color:" + either("#b3261e", "#ff9a8f") + "}QLabel[hint=\"true\"]{color:" + either("#4a5a62", "#a9bac2") + "}"
                     "QLabel[caution=\"true\"]{color:" + either("#8a4b10", "#ecb873") + "}"
-                    "QLabel[heading=\"true\"]{font-weight:bold;padding-top:6px;color:" + either("#5a6b74", "#a9bac2") + "}"
+                    "QLabel[heading=\"true\"]{font-weight:bold;padding-top:6px;color:" + either("#4a5a62", "#a9bac2") + "}"
                     "QLabel#costResult{padding:8px;border-radius:4px;" + either("background:#eaf0f4;color:#1f343d", "background:#2f3d45;color:#e3edf1") + "}";
     for (const auto &[status, look] : {std::pair{"avoid", red}, {"conditional", warm}, {"candidate", green}})
         sheet += QString("QFrame#guide-verdict[status=\"%1\"]{border-radius:4px;%2}QFrame#guide-verdict[status=\"%1\"] QLabel{%3}")

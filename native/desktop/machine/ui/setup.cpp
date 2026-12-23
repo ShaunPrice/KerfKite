@@ -52,7 +52,7 @@ TouchPlate::TouchPlate(Editor &editor) : editor_(editor) {
     more->addRow("Cutter diameter", tool_ = named(number_field("setupProbeTool", .1, 25, 3.175, 3, .001, "mm"), "Cutter diameter"));
     more->addRow("Cutter is within this of the plate's faces", inset_ = named(number_field("setupProbeInset", 5, 40, 15, 0, 1, "mm"), "Cutter is within this of the plate's faces"));
     corner_->hide();
-    column->addWidget(confirmed_ = new QCheckBox("Plate in place, lead tested, spindle stopped"));
+    column->addWidget(confirmed_ = new QCheckBox("Plate in place, lead tested,\nspindle stopped"));
     confirmed_->setObjectName("setupProbeConfirmed");
     column->addWidget(run_ = push("setupProbeRun", "Probe and set work zero", &editor, [this] { probe(); }));
     column->addWidget(state_ = hint(QString()));
@@ -119,6 +119,7 @@ ControllerSettings::ControllerSettings(Editor &editor) : QObject(&editor), edito
     second->addWidget(hint("Mark the axis, move it a known distance with the jog buttons or a macro, and measure how far it went. The steps per millimetre are corrected by "
                            "commanded ÷ measured. A longer move gives a better correction."));
     auto *form = new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     second->addLayout(form);
     form->addRow("Axis", axis_ = choice_field("setupCalAxis", {{"X", "X"}, {"Y", "Y"}, {"Z", "Z"}}));
     axis_->setAccessibleName("Axis");

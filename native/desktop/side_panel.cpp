@@ -25,7 +25,7 @@ protected:
             const int needed = layout()->hasHeightForWidth() ? layout()->totalHeightForWidth(width()) : layout()->totalMinimumSize().height();
             if (needed != minimumHeight()) setMinimumHeight(needed);
             if (auto *area = parentWidget() ? qobject_cast<QScrollArea *>(parentWidget()->parentWidget()) : nullptr) {
-                const int least = std::min(330, layout()->totalMinimumSize().width() + area->verticalScrollBar()->sizeHint().width());
+                const int least = std::min(340, layout()->totalMinimumSize().width() + area->verticalScrollBar()->sizeHint().width());
                 if (least != area->minimumWidth()) area->setMinimumWidth(least);
             }
         }

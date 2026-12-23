@@ -1,6 +1,7 @@
 #include "stage.hpp"
 
 #include <QBoxLayout>
+#include <QGridLayout>
 
 #include "../../form.hpp"
 
@@ -16,6 +17,7 @@ Stage::Stage(Modeller &modeller) : modeller_(modeller), view_(new View3D) {
     column->addLayout(top);
     auto *title = new QLabel("Solid modeller");
     title->setStyleSheet("font-size:16px;font-weight:bold");
+    title->setWordWrap(true);
     top->addWidget(title, 1);
     top->addWidget(guide_ = push("solid-guide", "Guided plate tutorial", this, [this] { modeller_.begin_lesson(); }));
 
@@ -42,10 +44,10 @@ Stage::Stage(Modeller &modeller) : modeller_(modeller), view_(new View3D) {
     column->addWidget(view_, 1);
     column->addWidget(hint(QString::fromUtf8("Millimetres \xc2\xb7 Drag to turn \xc2\xb7 Shift-drag to move \xc2\xb7 Scroll to zoom")));
 
-    auto *tools = new QHBoxLayout;
+    auto *tools = new QGridLayout;
     column->addLayout(tools);
-    tools->addWidget(push("solid-fit", "Fit isometric", this, [this] { view_->look(View3D::View::Iso); }));
-    tools->addWidget(push("solid-top", "Top view", this, [this] { view_->look(View3D::View::Top); }));
+    tools->addWidget(push("solid-fit", "Fit isometric", this, [this] { view_->look(View3D::View::Iso); }), 0, 0);
+    tools->addWidget(push("solid-top", "Top view", this, [this] { view_->look(View3D::View::Top); }), 0, 1);
     auto *looks = choice_field("cad-view-solid", {{"", "View orientation"},
                                                   {"iso", "Isometric (Num 0)"},
                                                   {"front", "Front (Num 1)"},
@@ -61,7 +63,7 @@ Stage::Stage(Modeller &modeller) : modeller_(modeller), view_(new View3D) {
         looks->setCurrentIndex(0);
         view_->setFocus();
     });
-    tools->addWidget(looks, 1);
+    tools->addWidget(looks, 1, 0, 1, 2);
     auto *work = new QHBoxLayout;
     column->addLayout(work);
     work->addWidget(rebuild_ = push("solid-build", "Rebuild", this, [this] { modeller_.rebuild(); }));
@@ -72,15 +74,14 @@ Stage::Stage(Modeller &modeller) : modeller_(modeller), view_(new View3D) {
                             });
                         });
                     }));
-    auto *measures = new QHBoxLayout;
+    auto *measures = new QGridLayout;
     column->addLayout(measures);
-    measures->addWidget(new QLabel("Overall size (mm)"));
-    measures->addWidget(size_ = new QLabel);
+    measures->addWidget(new QLabel("Overall size (mm)"), 0, 0);
+    measures->addWidget(size_ = new QLabel, 0, 1);
     size_->setObjectName("solid-size");
-    measures->addSpacing(12);
-    measures->addWidget(new QLabel(QString::fromUtf8("Volume (mm\xc2\xb3)")));
-    measures->addWidget(volume_ = new QLabel);
-    measures->addStretch(1);
+    measures->addWidget(new QLabel(QString::fromUtf8("Volume (mm\xc2\xb3)")), 1, 0);
+    measures->addWidget(volume_ = new QLabel, 1, 1);
+    measures->setColumnStretch(1, 1);
     volume_->setObjectName("solid-volume");
     for (QLabel *measure : {size_, volume_}) {
         measure->setStyleSheet("font-weight:bold");

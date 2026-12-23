@@ -52,7 +52,7 @@ bool typing() {
 Pendant::Pendant(Editor &editor) : editor_(editor) {
     setFocusPolicy(Qt::ClickFocus);  // a click beside the fields gives the keys to the pendant
     auto *column = new QVBoxLayout(this);
-    column->addWidget(enabled_ = new QCheckBox("Enable manual keyboard / gamepad jogging"));
+    column->addWidget(enabled_ = new QCheckBox("Enable manual keyboard /\ngamepad jogging"));
     enabled_->setObjectName("pendantEnabled");
     auto *grid = new QGridLayout;
     column->addLayout(grid);

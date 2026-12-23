@@ -134,7 +134,7 @@ public:
             for (QPushButton *button : {move_, scale_}) button->setEnabled(editor_.selected() >= 0);
         });
         connect(&editor.canvas(), &Canvas::shape_dropped, this, [this](const QString &shape, double x, double y) {
-            auto *button = findChild<ShapeButton *>(shape);
+            auto *button = dynamic_cast<ShapeButton *>(findChild<QPushButton *>(shape));  // what is dropped may name any button
             if (!button) return;
             const Document &document = editor_.document();
             const bool gear = shape == "gear";

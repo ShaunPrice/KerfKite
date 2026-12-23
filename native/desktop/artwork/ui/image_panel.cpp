@@ -3,6 +3,7 @@
 #include <QBoxLayout>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QTimer>
 #include <cmath>
@@ -311,11 +312,11 @@ TracePanel::TracePanel(Editor &editor) : editor_(editor) {
         list_cameras();
         if (!camera_on_) status_->setText(camera_choice_->count() > 1 ? "Choose a camera and open it." : "No camera was found.");
     }));
-    auto *buttons = new QHBoxLayout;
+    auto *buttons = new QGridLayout;
     camera->addLayout(buttons);
-    buttons->addWidget(camera_open_ = push("traceCamera", "Open camera", this, [this] { open_camera(); }));
-    buttons->addWidget(camera_capture_ = push("traceCapture", "Capture frame", this, [this] { capture(); }));
-    buttons->addWidget(camera_stop_ = push("traceStop", "Stop camera", this, [this] { stop_camera("Camera stopped."); }));
+    buttons->addWidget(camera_open_ = push("traceCamera", "Open camera", this, [this] { open_camera(); }), 0, 0);
+    buttons->addWidget(camera_capture_ = push("traceCapture", "Capture frame", this, [this] { capture(); }), 0, 1);
+    buttons->addWidget(camera_stop_ = push("traceStop", "Stop camera", this, [this] { stop_camera("Camera stopped."); }), 1, 0, 1, 2);
     camera->addWidget(video_ = new Proof("traceVideo", "Live picture of the camera", 220));
     camera->addWidget(hint("The live picture stays in this window: it is not stored or sent. Capture frame freezes one picture and releases the camera."));
     column->addWidget(camera_box_);

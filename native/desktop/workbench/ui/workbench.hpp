@@ -55,6 +55,8 @@ void open_lessons(Editor &, const QString &place = QString());
 // A window beside the main one. It never takes the main window's STOP away: it is not modal, and Escape stops a
 // running job (MainWindow::eventFilter) before it closes anything.
 class Beside : public QDialog {
+    Q_OBJECT
+
 public:
     Beside(Editor &editor, const char *name, const QString &title, const QSize &size);
     void bring();  // shows it in front
