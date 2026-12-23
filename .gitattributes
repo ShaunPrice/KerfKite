@@ -1,0 +1,3 @@
+# The web editor's files are put into programs, and its tests cut functions out of them: the same bytes on Windows too.
+studio/static/** text=auto eol=lf
+tests/js/** text=auto eol=lf
