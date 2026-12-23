@@ -60,7 +60,7 @@ public:
         auto *end = new QHBoxLayout;
         right->addLayout(end);
         end->addWidget(solve_ = push("assembly-solve", "Solve && check", this, [this] { attempt([&] { solve(); }); }));
-        end->addWidget(push("assembly-apply", "Save to project", this, [this] { attempt([&] { save(); }); }));
+        end->addWidget(push("assembly-apply", "Save assembly to project", this, [this] { attempt([&] { save(); }); }));
         end->addWidget(push("assembly-close", "Close", this, [this] { close(); }));
         connect(&editor_, &Editor::document_replaced, this, [this] { close(); });
 

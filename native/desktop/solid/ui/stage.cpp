@@ -72,13 +72,15 @@ Stage::Stage(Modeller &modeller) : modeller_(modeller), view_(new View3D) {
             export_stl(modeller_.editor(), file, [this, file](const QString &trouble) { modeller_.say(trouble.isEmpty() ? "Exported " + file + "." : trouble, !trouble.isEmpty()); });
         });
     }));
-    work->addStretch(1);
-    work->addWidget(new QLabel("Overall size (mm)"));
-    work->addWidget(size_ = new QLabel);
+    auto *measures = new QHBoxLayout;
+    column->addLayout(measures);
+    measures->addWidget(new QLabel("Overall size (mm)"));
+    measures->addWidget(size_ = new QLabel);
     size_->setObjectName("solid-size");
-    work->addSpacing(12);
-    work->addWidget(new QLabel(QString::fromUtf8("Volume (mm\xc2\xb3)")));
-    work->addWidget(volume_ = new QLabel);
+    measures->addSpacing(12);
+    measures->addWidget(new QLabel(QString::fromUtf8("Volume (mm\xc2\xb3)")));
+    measures->addWidget(volume_ = new QLabel);
+    measures->addStretch(1);
     volume_->setObjectName("solid-volume");
     for (QLabel *measure : {size_, volume_}) {
         measure->setStyleSheet("font-weight:bold");
@@ -133,10 +135,10 @@ bool Stage::eventFilter(QObject *watched, QEvent *event) {
     const auto *key = static_cast<QKeyEvent *>(event);
     if (key->modifiers() & (Qt::AltModifier | Qt::ControlModifier | Qt::MetaModifier)) return false;
     if (key->modifiers() & Qt::KeypadModifier) {
-        static const std::pair<int, View3D::View> pad[] = {{Qt::Key_0, View3D::View::Iso},  {Qt::Key_1, View3D::View::Front}, {Qt::Key_9, View3D::View::Back},  {Qt::Key_3, View3D::View::Right},
-                                                           {Qt::Key_4, View3D::View::Left}, {Qt::Key_7, View3D::View::Top},   {Qt::Key_2, View3D::View::Bottom}};
+        static const std::pair<int, const char *> pad[] = {{Qt::Key_0, "iso"},  {Qt::Key_1, "front"}, {Qt::Key_9, "back"},  {Qt::Key_3, "right"},
+                                                           {Qt::Key_4, "left"}, {Qt::Key_7, "top"},   {Qt::Key_2, "bottom"}};
         for (const auto &each : pad)
-            if (key->key() == each.first) return view_->look(each.second), true;
+            if (key->key() == each.first) return camera(modeller_.editor(), each.second), true;
     }
     if (key->key() == Qt::Key_F) return view_->fit(), true;
     if (!(key->modifiers() & Qt::ShiftModifier)) return false;

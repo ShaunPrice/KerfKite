@@ -4,7 +4,6 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
-#include <QRadioButton>
 #include <QToolButton>
 
 #include "../../desktop/solid/ui/solid.hpp"
@@ -18,7 +17,9 @@ namespace {
 
 struct Shop : Bench {
     Shop() : Bench(false) { tab("3d_cad"); }
-    ~Shop() { pages(false); }
+    ~Shop() {
+        for (QDialog *each : window.findChildren<QDialog *>()) delete each;
+    }
     void tab(const char *name) {
         find<QToolButton>((std::string("tab_") + name).c_str())->click();
         QApplication::processEvents();
@@ -102,8 +103,11 @@ struct Shop : Bench {
             return true;
         });
     }
-    void pages(bool) {
-        for (QDialog *each : window.findChildren<QDialog *>()) delete each;
+    // Opens the folded group that holds a field.
+    static void unfold(QWidget *page, const char *inside) {
+        for (QWidget *up = page->findChild<QWidget *>(inside); up && up != page; up = up->parentWidget())
+            if (up->property("checkable").toBool()) up->setProperty("checked", true);
+        QApplication::processEvents();
     }
     void shot(const char *name, QWidget *of) {
         if (!pictures.isEmpty()) of->grab().save(pictures + "/" + name + ".png");
@@ -499,15 +503,7 @@ void constrained() {
         for (int k = 0; k < 2; ++k) b.type(("solid-f-point-" + std::to_string(i + 1) + "-" + std::to_string(k)).c_str(), corners[i][k]);
     b.click("solid-sketch");
     QWidget *page = b.page("sketch-dialog");
-    b.in<QWidget>("sketch-dialog");
-    for (auto *box : page->findChildren<QCheckBox *>()) Q_UNUSED(box);
-    // The section of relations is folded until it is wanted.
-    const auto open = [&](const char *inside) {
-        for (QWidget *up = page->findChild<QWidget *>(inside); up && up != page; up = up->parentWidget())
-            if (up->property("checkable").toBool()) up->setProperty("checked", true);
-        QApplication::processEvents();
-    };
-    open("sketch-relation-kind");
+    b.unfold(page, "sketch-relation-kind");
     const auto count = [&] { return b.in<QComboBox>("sketch-rel-list")->count(); };
     const auto relate = [&](const char *kind, int a, int second, const char *value, const char *y) {
         const int had = count();
@@ -517,8 +513,7 @@ void constrained() {
         if (*value) b.type("sketch-val", value);
         if (*y) b.type("sketch-fixed-y", y);
         b.click("sketch-add-rel");
-        const bool grew = b.until([&] { return count() == had + 1; }, 3000);
-        return grew;
+        return b.until([&] { return count() == had + 1; });
     };
     CHECK(relate("fixed", 0, -1, "0", "0"));
     CHECK(relate("fixed", 1, -1, "plate_width", "0"));
@@ -546,7 +541,7 @@ void constrained() {
     CHECK(b.reopen() && b.shows("solid-volume", "3,360"));
     b.click("solid-sketch");
     page = b.page("sketch-dialog");
-    open("sketch-relation-kind");
+    b.unfold(page, "sketch-relation-kind");
     CHECK(count() == 6);
     b.pick("sketch-rel-list", 5);
     b.click("sketch-remove-rel");
@@ -570,8 +565,7 @@ void curved() {
     b.click("solid-sketch");
     QWidget *page = b.page("sketch-dialog");
     b.pick("sketch-vertex", 2);
-    for (QWidget *up = page->findChild<QWidget *>("sketch-control-0-0"); up && up != page; up = up->parentWidget())
-        if (up->property("checkable").toBool()) up->setProperty("checked", true);
+    b.unfold(page, "sketch-control-0-0");
     b.type("sketch-control-0-0", "40/3");
     b.type("sketch-control-0-1", "10+arch_rise");
     b.type("sketch-control-1-0", "20/3");
@@ -587,8 +581,7 @@ void curved() {
     b.click("solid-sketch");
     page = b.page("sketch-dialog");
     b.pick("sketch-vertex", 2);
-    for (QWidget *up = page->findChild<QWidget *>("sketch-control-0-0"); up && up != page; up = up->parentWidget())
-        if (up->property("checkable").toBool()) up->setProperty("checked", true);
+    b.unfold(page, "sketch-control-0-0");
     CHECK(b.in<QLineEdit>("sketch-control-0-1")->text() == "10+arch_rise");
     b.type("sketch-control-0-0", "14");
     b.type("sketch-control-0-1", "18");

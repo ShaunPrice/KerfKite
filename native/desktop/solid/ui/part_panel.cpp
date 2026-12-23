@@ -87,8 +87,8 @@ PartPanel::PartPanel(Modeller &modeller) : modeller_(modeller), parameters_(new 
     list_ = new QListWidget;
     list_->setObjectName("solid-tree");
     list_->setAccessibleName("Feature history");
-    list_->setMinimumHeight(110);
-    list_->setMaximumHeight(180);
+    list_->setMinimumHeight(90);
+    list_->setMaximumHeight(150);
     column->addWidget(list_);
     connect(list_, &QListWidget::currentRowChanged, this, [this](int now) {
         if (now >= 0 && now != modeller_.index()) modeller_.choose(now);
@@ -368,7 +368,7 @@ void PartPanel::form() {
     vector(form_, {"X" + degree, "Y" + degree, "Z" + degree}, "solid-f-rotation", list_of(feature, "rotation", 3), of("rotation"));
     pattern(form_, feature);
 
-    auto *actions = new QHBoxLayout;
+    auto *actions = new QGridLayout;
     form_->addLayout(actions);
     const auto move = [this](int by) {
         const size_t from = static_cast<size_t>(modeller_.index()), to = static_cast<size_t>(modeller_.index() + by);
@@ -379,9 +379,9 @@ void PartPanel::form() {
     up->setEnabled(index > 0);
     down->setEnabled(index + 1 < static_cast<int>(all.size()));
     const bool off = feature.contains("enabled") && feature.at("enabled") == Json(false);
-    actions->addWidget(up);
-    actions->addWidget(down);
-    actions->addWidget(button("solid-suppress", off ? "Enable" : "Suppress", [this, off] { change([off](Json &f) { f["enabled"] = off; }); }));
+    actions->addWidget(up, 0, 0);
+    actions->addWidget(down, 0, 1);
+    actions->addWidget(button("solid-suppress", off ? "Enable" : "Suppress", [this, off] { change([off](Json &f) { f["enabled"] = off; }); }), 1, 0);
     actions->addWidget(button("solid-remove", "Remove", [this] {
         const size_t gone = static_cast<size_t>(modeller_.index());
         modeller_.edit([gone](Json &model) {
@@ -390,7 +390,7 @@ void PartPanel::form() {
                 if (i != gone) left.push_back(model.at("features").at(i));
             model["features"] = std::move(left);
         });
-    }));
+    }), 1, 1);
 }
 
 void PartPanel::open_sketch() {

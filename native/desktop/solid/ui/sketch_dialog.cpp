@@ -55,6 +55,12 @@ public:
         fitted_ = true;
         update();
     }
+    // The solver may have moved points out of the picture.
+    void keep_in_view() {
+        if (drag_ != Drag::None) return;
+        for (const P2 &p : sketch_.coords)
+            if (!rect().contains(to_screen(p).toPoint())) return fit();
+    }
     QPointF to_screen(const P2 &p) const { return {width() / 2.0 + (p[0] - middle_.x()) * scale_, height() / 2.0 - (p[1] - middle_.y()) * scale_}; }
     QPointF to_world(const QPointF &p) const { return {(p.x() - width() / 2.0) / scale_ + middle_.x(), middle_.y() - (p.y() - height() / 2.0) / scale_}; }
 
@@ -485,6 +491,7 @@ private:
                 try {
                     const std::string told = sketch_.take(trial, report);
                     if (!quiet || !told.empty()) tell(told);
+                    plane_->keep_in_view();
                     if (trial.kind == Trial::Kind::Relations) {
                         list_relations();
                         if (trial.action != "remove") list_->setCurrentIndex(static_cast<int>(trial.at));
