@@ -230,7 +230,7 @@ Dogbones dogbone(const Path &path, double radius, const DogboneOptions &options)
             double delta = angle(to) - first;
             while (delta > kPi) delta -= 2 * kPi;
             while (delta < -kPi) delta += 2 * kPi;
-            const int count = std::max(2, static_cast<int>(std::ceil(std::fabs(delta) / (kPi / 2) * options.steps)));
+            const int count = std::max(2, static_cast<int>(std::ceil(std::fabs(delta) / (kPi / 2) * options.steps - 1e-9)));
             for (int k = 1; k < count; ++k)
                 out.path.push_back({c[0] + radius * std::cos(first + delta * k / count), c[1] + radius * std::sin(first + delta * k / count)});
         };
