@@ -370,6 +370,15 @@ unsigned stops_before(Studio &studio, const Request &request) {
 void still_wanted(Studio &studio, unsigned stops) {
     if (studio.device().stops() != stops) throw RuntimeError("Not sent: the machine was stopped first.");
 }
+// Before the controller is held. A stop also takes back what the controller has said of itself: the stop is then the reason.
+json machine_takes(Studio &studio, const json &project, const Prepared &job, unsigned stops) {
+    try {
+        return validate_machine(studio, project, job);
+    } catch (const std::exception &) {
+        still_wanted(studio, stops);
+        throw;
+    }
+}
 
 void add_machine_routes(Studio &studio) {
     Studio *s = &studio;
@@ -401,7 +410,7 @@ void add_machine_routes(Studio &studio) {
         Prepared job;
         job.planar = generate(project);
         job.lines = job.planar.lines;
-        validate_machine(*s, project, job);
+        machine_takes(*s, project, job, stops);
         json request_plan = json::object();
         for (const char *key : {"spacing", "margin", "clearance", "depth", "feed", "plate"})
             if (data.contains(key)) request_plan[key] = data.at(key);
@@ -534,7 +543,7 @@ void add_machine_routes(Studio &studio) {
         const bool tiled = tile && !tile->is_null();
         if (tiled && is_true(leveled)) throw ValueError("A tiled job cannot follow a probed surface; run it without levelling");
         const json project = tiled ? tile_project(data, *tile) : data.at("project");
-        const json status = validate_machine(*s, project, job);
+        const json status = machine_takes(*s, project, job, stops);
         const json surface = !tiled && is_true(leveled) ? probed_surface(*s) : json();
         const std::vector<std::string> lines =
             tiled ? tile_lines(job.lines, *tile) : is_true(leveled) ? levelled(surface, job.planar, levelling_project(data), status) : job.lines;
