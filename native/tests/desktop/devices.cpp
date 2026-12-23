@@ -3,10 +3,13 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
+#include <QWindow>
 
+#include "../../desktop/machine/ui/panels.hpp"
 #include "bench.hpp"
 
 using namespace bench;
+using kerfkite::desktop::machine::PadState;
 
 namespace {
 
@@ -78,8 +81,354 @@ void escape_from_anywhere() {
     b.workstation.close();
 }
 
+// ---- the gamepad --------------------------------------------------------------------------------------------------
+
+// A gamepad that does what the test says.
+struct Script {
+    PadState now;
+    bool there = true;
+    int reads = 0, pulled_at = -1;  // it is pulled out at that reading of it
+};
+class ScriptedPads : public PadReader {
+public:
+    explicit ScriptedPads(Script &script) : script_(script) {}
+    std::vector<Name> list() override { return script_.there ? std::vector<Name>{{"pad", "Scripted gamepad"}} : std::vector<Name>(); }
+    std::optional<PadState> read(const std::string &id) override {
+        if (++script_.reads == script_.pulled_at) script_.there = false;
+        if (id != "pad" || !script_.there) return std::nullopt;
+        return script_.now;
+    }
+
+private:
+    Script &script_;
+};
+
+// The window with an emulated GRBL controller, whose time runs faster than the clock, and the pendant in view.
+struct Shop {
+    static MachineOptions options(emulated::Clock &clock, emulated::Grbl &firmware, std::atomic<int> &nap) {
+        MachineOptions out;
+        out.open = [&firmware](const std::string &) { return std::make_unique<emulated::EmulatedLink>(firmware, 0.01); };
+        out.ports = [] { return std::vector<PortInfo>{{"FAKE", "emulated firmware"}}; };
+        out.clock = [&clock] { return clock.now.load(); };
+        out.wait = [&firmware, &nap] {
+            firmware.pause(0.0002);
+            QThread::usleep(static_cast<unsigned long>(nap.load()));
+            return false;
+        };
+        return out;
+    }
+    explicit Shop(emulated::GrblSetup setup = emulated::GrblSetup()) : firmware(clock, setup), b(true, options(clock, firmware, nap)) {
+        auto *port = b.find<QComboBox>("port");
+        CHECK(b.until([&] { return port->findData("FAKE") >= 0; }));
+        port->setCurrentIndex(port->findData("FAKE"));
+        b.press("connect");
+        CHECK(b.until([&] { return b.state() == (setup.homing ? "Alarm" : "Idle"); }));
+        if (b.until([&] { return b.window.findChild<FirstSetup *>("firstSetup") && b.find<FirstSetup>("firstSetup")->isVisible(); }, setup.homing ? 1500 : 15000)) b.press("setup-later");
+        b.window.activateWindow();
+        b.editor().show_section("Manual and pendant control");
+        QApplication::processEvents();
+        b.window.findChild<Pendant *>()->use_pads(std::make_unique<ScriptedPads>(pad));
+        choose("pendantDevice", "pad");
+        b.canvas()->setFocus();
+    }
+    ~Shop() { b.workstation.close(); }
+    void choose(const char *name, const QString &data) {
+        auto *box = b.find<QComboBox>(name);
+        CHECK(box->findData(data) >= 0);
+        box->setCurrentIndex(box->findData(data));
+    }
+    void enable(bool on = true) {
+        if (on) {  // the operator is at this window: a question answered before took the keyboard from it
+            b.window.activateWindow();
+            CHECK(b.until([&] { return b.window.isActiveWindow(); }));
+        }
+        b.find<QCheckBox>("pendantEnabled")->setChecked(on);
+    }
+    bool enabled() { return b.find<QCheckBox>("pendantEnabled")->isChecked(); }
+    QString says() { return b.find<QLabel>("pendantStatus")->text(); }
+    void looks(int milliseconds = 120) { rest(b, milliseconds); }  // several looks at the pad
+    void hold(bool down = true) { pad.now.buttons[4] = down; }
+    void stick(double x, double y = 0, double z = 0) { pad.now.axes = {x, y, 0, z}; }
+    void arm() {  // as the panel asks for it
+        hold(false);
+        stick(0);
+        enable();
+        looks();
+        hold();
+        looks();
+    }
+    bool settled() {
+        return b.until([&] { return b.state() == "Idle" && !bool_of(b.editor().status(), "commanding") && !bool_of(b.editor().status(), "active"); });
+    }
+    bool moved(double much) { return std::fabs(firmware.moved - much) < 1e-6; }
+    void job() {
+        CHECK(b.until([&] { return b.button("zero")->isEnabled(); }));
+        b.press("zero");
+        CHECK(settled());
+        b.press("rectangle");
+        b.document().set("width", 300);
+        b.document().set("height", 200);
+        b.find<QDoubleSpinBox>("feed")->setValue(300);
+        b.press("preview");
+        CHECK(b.says("Preview ready"));
+        b.find<QCheckBox>("confirmed")->setChecked(true);
+        CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+        b.press("run");
+        CHECK(b.until([&] { return b.state() == "Run"; }));
+    }
+
+    std::atomic<int> nap{20};  // microseconds a turn of the transport's loop takes: more, to catch the machine in a move
+    emulated::Clock clock;
+    emulated::Grbl firmware;
+    Script pad;
+    Bench b;
+};
+
+void pad_steps() {
+    Shop s;
+    // Off, it does nothing, whatever is pressed.
+    s.hold();
+    s.stick(1);
+    s.pad.now.buttons[kerfkite::desktop::machine::kPadStop] = true;
+    s.looks();
+    CHECK(s.pad.reads == 0 && s.moved(0) && s.firmware.resets == 0);
+    s.pad.now = PadState();
+    // A stick that is stuck, and a button that is held, when it is switched on.
+    s.hold();
+    s.stick(1);
+    s.enable();
+    CHECK(s.says().startsWith("Enabled. Release the gamepad button"));
+    s.looks();
+    s.hold(false);
+    s.looks();
+    s.hold();
+    s.looks(300);
+    CHECK(s.moved(0) && s.enabled());
+    // Centred once, a push is one step: 1 mm at most, however long the pad then reports the same.
+    s.choose("pendantStep", "10");
+    s.stick(.59);
+    s.looks();
+    CHECK(s.moved(0));
+    s.stick(.61);
+    CHECK(s.b.until([&] { return s.says() == "X 1 mm requested"; }) && s.settled() && s.moved(1));
+    s.looks(1200);
+    CHECK(s.moved(1) && std::fabs(s.firmware.at[0] - 1) < 1e-6);
+    // The other axes: up is away from the operator, and only one moves.
+    s.stick(0);
+    s.looks();
+    s.stick(.7, -.9, -1);
+    CHECK(s.b.until([&] { return s.says() == "Y 1 mm requested"; }) && s.settled() && s.moved(2));
+    s.choose("pendantMapping", "xyz");
+    CHECK(!s.enabled() && s.says().startsWith("Mapping changed"));
+    s.looks(300);
+    CHECK(s.moved(2));
+    s.choose("pendantStep", "0.1");
+    s.arm();
+    s.stick(.7, -.9, 1);
+    CHECK(s.b.until([&] { return s.says() == "Z -0.1 mm requested"; }) && s.settled() && s.moved(2.1));
+    // Without the hold-to-jog button, and with another one.
+    s.stick(0);
+    s.hold(false);
+    s.looks(300);
+    s.stick(1);
+    s.looks(300);
+    s.pad.now.buttons[5] = true;
+    s.looks(300);
+    CHECK(s.moved(2.1));
+    s.pad.now.buttons[5] = false;
+    // Let go before the machine has said that it is idle: nothing is sent.
+    s.arm();
+    s.pad.reads = 0;
+    s.stick(1);
+    CHECK(s.b.until([&] { return s.pad.reads >= 2; }));
+    s.hold(false);
+    s.stick(0);
+    const double stood = s.firmware.moved;
+    s.settled();
+    s.looks(300);
+    CHECK(s.firmware.moved - stood < .11);  // that one step at most
+}
+
+void pad_goes_away() {
+    Shop s;
+    s.b.find<QDoubleSpinBox>("pendantFeed")->setValue(1);  // a minute of the machine's time for a step
+    s.arm();
+    s.nap = 300;
+    s.stick(1);
+    CHECK(s.b.until([&] { return s.b.state() == "Jog"; }));
+    s.pad.there = false;  // in the middle of the move
+    CHECK(s.b.until([&] { return !s.enabled(); }, 200) && s.says() == "Disabled after gamepad disconnected");
+    s.nap = 20;
+    CHECK(s.settled());
+    CHECK(s.firmware.moved < 1 + 1e-6);  // what the controller had accepted, and no more
+    const double stood = s.firmware.moved;
+    // Back again with the stick pushed and the button held, it is a gamepad nobody has switched on.
+    s.pad.there = true;
+    s.b.press("pendantRefresh");
+    s.looks(400);
+    CHECK(s.firmware.moved == stood && !s.enabled() && s.says() == "Choose the gamepad, then enable jogging.");
+    s.b.find<QDoubleSpinBox>("pendantFeed")->setValue(300);
+    // Pulled out after a step was asked for and before it was sent: at the reading just before it is sent.
+    s.choose("pendantDevice", "pad");
+    s.arm();
+    s.pad.pulled_at = s.pad.reads + 3;  // the look that sees the push, the check before asking, the check before sending
+    s.stick(1);
+    CHECK(s.b.until([&] { return !s.enabled(); }));
+    s.looks(400);
+    CHECK(s.firmware.moved == stood && !s.pad.there);
+}
+
+void pad_elsewhere() {
+    Shop s;
+    // The window loses the keyboard: off, and it stays off when the window has it again.
+    s.arm();
+    QEvent away(QEvent::WindowDeactivate);
+    QApplication::sendEvent(&s.b.window, &away);
+    CHECK(!s.enabled() && s.says() == "Disabled after the window lost the keyboard");
+    s.stick(1);
+    s.looks(300);
+    CHECK(s.moved(0));
+    s.stick(0);
+    // Another tab.
+    s.arm();
+    s.b.editor().show_section("Operation");
+    CHECK(!s.enabled());
+    s.stick(1);
+    s.looks(300);
+    CHECK(s.moved(0));
+    s.b.editor().show_section("Manual and pendant control");
+    // While something is typed, in a field, the command line or a dialog, it waits; then the stick has to come back first.
+    s.arm();
+    for (QWidget *field : {static_cast<QWidget *>(s.b.find<QDoubleSpinBox>("pendantFeed")), static_cast<QWidget *>(s.b.find<QLineEdit>("cad-command"))}) {
+        field->setFocus();
+        s.stick(1);
+        s.looks(300);
+        CHECK(s.moved(0) && s.enabled() && s.says().startsWith("The gamepad waits"));
+        s.stick(0);
+        s.looks();
+    }
+    // STOP is heard even then.
+    s.pad.now.buttons[kerfkite::desktop::machine::kPadStop] = true;
+    CHECK(s.b.until([&] { return s.firmware.resets == 1; }) && !s.enabled());
+}
+
+void pad_and_a_job() {
+    Shop s;
+    s.nap = 200;
+    s.job();
+    s.arm();
+    s.stick(1);
+    CHECK(s.b.until([&] { return s.says() == "Jog skipped: controller must be connected and idle"; }) && s.enabled());
+    // Feed hold, and its button must be let go before it is heard again.
+    s.pad.now.buttons[kerfkite::desktop::machine::kPadHold] = true;
+    CHECK(s.b.until([&] { return s.b.state() == "Hold"; }) && !s.enabled() && s.says() == "Feed hold requested");
+    s.pad.now = PadState();
+    s.b.press("resume");
+    CHECK(s.b.until([&] { return s.b.state() == "Run"; }));
+    // STOP that is stuck down when the pendant is switched on neither stops nor lets anything be jogged.
+    s.pad.now.buttons[kerfkite::desktop::machine::kPadStop] = true;
+    s.enable();
+    s.looks(300);
+    CHECK(s.enabled() && s.firmware.resets == 0);
+    CHECK(s.b.state() == "Run");
+    s.pad.now.buttons[kerfkite::desktop::machine::kPadStop] = false;
+    s.looks();
+    // Pressed, it acts at once, whatever else is being asked.
+    for (int i = 0; i < 20; ++i) s.b.workstation.command("/api/command", Json{{"action", "hold"}}, nullptr);
+    s.pad.now.buttons[kerfkite::desktop::machine::kPadStop] = true;
+    CHECK(s.b.until([&] { return s.firmware.resets == 1; }, 1000) && !s.enabled());
+    CHECK(s.b.until([&] { return s.b.state() == "Stopped"; }) && !s.firmware.spindle);
+    const double stood = s.firmware.moved;
+    // A machine that has been stopped is not jogged, nor stopped again by the button that is still down.
+    s.arm();
+    s.stick(1);
+    s.looks(300);
+    CHECK(s.says().startsWith("Enabled") && s.firmware.resets == 1);
+    s.pad.now.buttons[kerfkite::desktop::machine::kPadStop] = false;
+    s.looks(300);
+    CHECK(s.says().startsWith("Enabled"));  // the hold-to-jog button has not been let go since it was switched on
+    s.arm();
+    s.stick(1);
+    CHECK(s.b.until([&] { return s.says().startsWith("Jog skipped"); }));
+    s.looks(300);
+    CHECK(s.firmware.moved == stood && s.firmware.resets == 1);
+}
+
+void pad_and_an_alarm() {
+    emulated::GrblSetup setup;
+    setup.homing = true;
+    Shop s(setup);
+    s.arm();
+    s.stick(0, 1);
+    CHECK(s.b.until([&] { return s.says() == "Jog skipped: controller must be connected and idle"; }));
+    s.looks(300);
+    CHECK(s.moved(0) && s.b.state() == "Alarm");
+}
+
+// STOP from the gamepad in the middle of one of its own steps.
+void pad_stops_a_jog() {
+    Shop s;
+    s.b.find<QDoubleSpinBox>("pendantFeed")->setValue(1);
+    s.arm();
+    s.nap = 300;
+    s.stick(1);
+    CHECK(s.b.until([&] { return s.b.state() == "Jog"; }));
+    s.pad.now.buttons[kerfkite::desktop::machine::kPadStop] = true;
+    CHECK(s.b.until([&] { return s.firmware.resets == 1; }, 2000));
+    s.nap = 20;
+    const double stood = s.firmware.moved;
+    s.looks(300);
+    CHECK(stood < 1 && s.firmware.moved == stood && !s.enabled());
+}
+
+// The arrows jog while the pendant has them, and only pan the drawing otherwise.
+void arrows() {
+    Shop s;
+    const auto centre = [&] { return s.b.canvas()->to_world(QPointF(100, 100)); };
+    const QPointF before = centre();
+    s.enable();
+    key(s.b.canvas(), Qt::Key_Right);
+    CHECK(s.b.until([&] { return s.says() == "X 1 mm requested"; }) && s.settled() && s.moved(1) && centre() == before);
+    // Through the window's own handle, as the system sends it, and with a tool on the drawing.
+    CanvasTool tool;
+    for (CanvasTool *each : {static_cast<CanvasTool *>(nullptr), &tool}) {
+        const double stood = s.firmware.moved;
+        s.b.canvas()->set_tool(each);
+        s.b.canvas()->setFocus();
+        QKeyEvent event(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+        QApplication::sendEvent(s.b.window.windowHandle(), &event);
+        CHECK(s.b.until([&] { return std::fabs(s.firmware.moved - stood - 1) < 1e-6; }) && s.settled() && centre() == before);
+    }
+    s.b.canvas()->set_tool(nullptr);
+    key(s.b.canvas(), Qt::Key_Right, Qt::ShiftModifier);
+    s.looks();
+    CHECK(s.moved(3) && centre() == before);
+    s.enable(false);
+    key(s.b.canvas(), Qt::Key_Right);
+    s.looks();
+    CHECK(s.moved(3) && centre() != before);
+}
+
+void an_assistants_window_has_no_pad() {
+    Script pad;
+    Bench b(false);
+    b.workstation.keep_to_itself();
+    b.window.findChild<Pendant *>()->use_pads(std::make_unique<ScriptedPads>(pad));
+    b.editor().show_section("Manual and pendant control");
+    b.press("pendantRefresh");
+    CHECK(b.find<QComboBox>("pendantDevice")->count() == 1 && pad.reads == 0 && b.find<QLabel>("pendantStatus")->text().contains("assistant"));
+}
+
 }  // namespace
 
 void test_devices() {
+    pad_steps();
+    pad_goes_away();
+    pad_elsewhere();
+    pad_and_a_job();
+    pad_and_an_alarm();
+    pad_stops_a_jog();
+    arrows();
+    an_assistants_window_has_no_pad();
     escape_from_anywhere();
 }

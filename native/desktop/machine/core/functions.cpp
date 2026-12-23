@@ -1,6 +1,7 @@
 #include "../../functions.hpp"
 
 #include <cmath>
+#include <optional>
 
 #include "camera_register.hpp"
 #include "pendant.hpp"
@@ -76,6 +77,36 @@ Json pairing_code(const Json &with) {
     return out;
 }
 
+// A gamepad as a browser gives it; none when it is not there or not laid out as a standard one.
+std::optional<machine::PadState> pad_of(const Json &pad) {
+    if (!pad.is_object() || !pad.contains("connected") || pad.at("connected") != Json(true) || !pad.contains("mapping") || pad.at("mapping") != Json("standard")) return std::nullopt;
+    machine::PadState out;
+    const Json &axes = pad.at("axes"), &buttons = pad.at("buttons");
+    for (size_t i = 0; i < out.axes.size(); ++i) out.axes[i] = i < axes.size() ? number_of(axes.at(i)) : NAN;
+    for (size_t i = 0; i < out.buttons.size(); ++i) out.buttons[i] = i < buttons.size() && buttons.at(i).at("pressed") == Json(true);
+    return out;
+}
+
+Json jog_of_pad(const Json &with) {
+    const auto pad = pad_of(with.at(0));
+    return pad ? machine::jog_of_pad(*pad, with.at(1).get<std::string>(), with.at(2).get<int>()) : Json();
+}
+
+// Looks at a gamepad one after the other, each {now, pad, on, again, step, feed}, with the mapping and the hold-to-jog
+// button: what each one asks for.
+Json looks(const Json &with) {
+    machine::PadRules rules;
+    Json out = Json::array();
+    for (const Json &look : with.at(0)) {
+        if (look.contains("on")) rules.start();
+        if (look.contains("again")) rules.relisted();
+        const auto asked = rules.look(number_of(look.at("now")), pad_of(look.at("pad")).value(), with.at(1).get<std::string>(), with.at(2).get<int>(), number_of(look.at("step")),
+                                      number_of(look.at("feed")), true);
+        out.push_back(asked.what == machine::PadRules::Ask::Jog ? machine::jog_command(asked.intent, asked.step, number_of(look.at("feed"))) : Json());
+    }
+    return out;
+}
+
 }  // namespace
 
 void add_machine_functions(Functions &all) {
@@ -88,6 +119,8 @@ void add_machine_functions(Functions &all) {
     all["machine-library.validate"] = [](const Json &with) { return machine::profile(with.at(0)); };
     all["pendant.keyboard"] = [](const Json &with) { return machine::jog_of_key(with.at(0).get<std::string>()); };
     all["pendant.command"] = [](const Json &with) { return machine::jog_command(with.at(0), number_of(with.at(1)), number_of(with.at(2))); };
+    all["pendant.gamepad"] = jog_of_pad;
+    all["pendant.cycle"] = looks;
     all["phone-pairing.link"] = [](const Json &with) { return Json(machine::pairing_link(with.at(0), with.at(1).get<std::string>())); };
     all["pairing-qr.modules"] = pairing_code;
     all["camera-register.calibrate"] = [](const Json &with) { return camera::to_json(calibration(with)); };

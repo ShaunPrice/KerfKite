@@ -52,6 +52,61 @@ test('the keyboard pendant',{skip},()=>{
   const cases=[[['X',1],1,300],[['A',1],1,300],[['X',2],1,300],[['X',0],1,300],[null,1,300],[['X',1],100,300],[['X',1],1,1001],[['X',1],1,.5],[['X',1],1,1],[['Z',-1],.01,50.5],...many(100,()=>[[pick(['X','Y','Z']),pick([-1,1])],pick([.01,.1,1,10,5]),round(random(-10,1100),1)])];
   same('pendant.command',cases,pendant.command);words('pendant.command',cases,pendant.command);
 });
+test('the gamepad pendant',{skip},()=>{
+  const value=()=>pick([0,0,.2,-.59,.6,-.6,.61,-.61,.9,-.9,1,-1]);
+  const pad=(held=[],axes=[value(),value(),value(),value()])=>({connected:true,mapping:'standard',axes,buttons:many(17,(_,i)=>({pressed:held.includes(i)}))});
+  const cases=[[pad([4],[.9]),'xyz',4],[pad([4],[null,.9,0,.95]),'xyz',4],[pad([4],[.9,0]),'other',4],[pad([1],[.9,0]),'xy',1],[{...pad([4]),connected:false},'xy',4],[{...pad([4]),mapping:''},'xy',4],[null,'xy',4],
+    [pad([4],[.9,.9,0,-.9]),'xyz',4],...many(500,()=>[pad(pick([[0],[4],[5],[4,5],[]])),pick(['xy','xyz']),pick([0,4,5])])];
+  same('pendant.gamepad',cases,pendant.gamepad);
+});
+// The panel's own loop, run in a stand-in for the page, against the desktop editor's rules: the same looks, the same jogs.
+test('a gamepad from one look to the next',{skip},async()=>{
+  const vm=require('node:vm'),text=source('pendant.js');
+  async function web(looks,mapping,button){
+    const fields={},sent=[],later=[];let pad=null,frame=null;
+    const element=()=>({value:'',checked:false,append(){},replaceChildren(){},offsetParent:{}});
+    const $=id=>fields[id]??=element();
+    const document={createElement:element,querySelector:q=>q==='main aside'?element():null,addEventListener(){},hidden:false,hasFocus:()=>true,activeElement:null};
+    const window={addEventListener(){},studioReady:Promise.resolve({})};
+    vm.runInNewContext(text,{window,document,$,navigator:{getGamepads:()=>[pad]},requestAnimationFrame:f=>{frame=f;return 1;},cancelAnimationFrame(){},Option:function(){},Number,Math,Error,Promise,
+      message(){},task:f=>f,confirm:()=>true,api:async(route,payload)=>route==='status'?{connected:true,active:false,state:'Idle'}:void later.push(payload)});
+    const settle=()=>new Promise(setImmediate);
+    await settle();
+    Object.assign($('pendantDevice'),{value:'0'});$('pendantMapping').value=mapping;$('pendantDeadman').value=String(button);
+    for(const look of looks){
+      if(look.on){$('pendantEnabled').checked=true;$('pendantEnabled').onchange();}
+      pad={...look.pad,id:'pad',index:0};
+      if(look.again)$('pendantRefresh').onclick();
+      $('pendantDevice').value='0';$('pendantStep').value=String(look.step);$('pendantFeed').value=String(look.feed);
+      later.length=0;frame(look.now);await settle();
+      assert.ok(later.length<2);sent.push(later[0]??null);
+    }
+    return JSON.parse(JSON.stringify(sent));
+  }
+  let jogs=0;
+  const cases=many(60,()=>{
+    let now=0,held=false,x=0,y=0,z=0,step=1,feed=300;
+    const button=pick([0,4,5]);
+    return [many(120,(_,i)=>{
+      now+=pick([16,17,33,120,400]);
+      if(random()<.25)held=!held;
+      if(random()<.4)[x,y,z]=pick([[0,0,0],[0,0,0],[.9,0,0],[-1,.2,0],[.1,-.8,0],[0,0,-1],[.61,.62,.63]]);
+      if(random()<.05)step=pick([.01,.1,1,10]);
+      if(random()<.05)feed=pick([5,60,300,1000]);
+      const look={now,step,feed,pad:{connected:true,mapping:'standard',axes:[x,y,0,z],buttons:many(17,(_,b)=>({pressed:held&&b===button}))}};
+      if(i===0||random()<.02)look.on=true;
+      if(random()<.02)look.again=true;
+      return look;
+    }),pick(['xy','xyz']),button];
+  });
+  const answers=ask(cases.map(args=>['pendant.cycle',args]));
+  for(const [i,answer] of answers.entries()){
+    const want=await web(...cases[i]);
+    assert.deepEqual(answer.value,want,`looks ${i}`);
+    jogs+=want.filter(Boolean).length;
+  }
+  assert.ok(jogs>200,`${jogs} jogs`);
+});
 test('the phone pairing link',{skip},()=>{
   const text=source('phone-pairing.js'),from=text.indexOf("let link='';"),to=text.indexOf("el('link').value=link;");
   assert.ok(from>0&&to>from);

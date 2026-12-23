@@ -1,6 +1,7 @@
 #include "pendant.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <regex>
 
@@ -29,6 +30,44 @@ Json jog_command(const Json &intent, double step, double feed) {
         !(feed >= 1 && feed <= 1000))
         throw ValueError("Choose a valid axis, step and feed (1\xe2\x80\x93" "1000 mm/min)");
     return Json{{"action", "jog"}, {"axis", axis}, {"distance", plain(direction * step)}, {"feed", plain(feed)}};
+}
+
+Json jog_of_pad(const PadState &pad, const std::string &mapping, int hold_button) {
+    if ((mapping != "xy" && mapping != "xyz") || (hold_button != 0 && hold_button != 4 && hold_button != 5) || !pad.buttons[static_cast<size_t>(hold_button)]) return Json();
+    static const struct {
+        size_t index;
+        const char *axis;
+        int sign;
+    } axes[] = {{0, "X", 1}, {1, "Y", -1}, {3, "Z", -1}};
+    Json best;
+    double most = .6;
+    for (const auto &each : axes) {
+        const double value = pad.axes[each.index];
+        if ((each.index == 3 && mapping != "xyz") || !std::isfinite(value) || std::fabs(value) <= most) continue;
+        best = Json::array({Json(each.axis), Json(value > 0 ? each.sign : -each.sign)});
+        most = std::fabs(value);
+    }
+    return best;
+}
+
+void PadRules::start() { *this = PadRules(); }
+
+PadRules::Asked PadRules::look(double now, const PadState &pad, const std::string &mapping, int hold_button, double step, double feed, bool free) {
+    const bool stop = pad.buttons[kPadStop], hold = pad.buttons[kPadHold];
+    if (stop && !stop_down_) return stop_down_ = true, Asked{Ask::Stop, Json(), 0};
+    if (hold && !hold_down_) return hold_down_ = true, Asked{Ask::Hold, Json(), 0};
+    stop_down_ = stop_down_ && stop;
+    hold_down_ = hold_down_ && hold;
+    if (stop || hold || !free || now < next_) return {};
+    if (hold_button < 0 || static_cast<size_t>(hold_button) >= pad.buttons.size() || !pad.buttons[static_cast<size_t>(hold_button)]) return let_go_ = false, Asked{};
+    if (let_go_) return {};
+    const Json intent = jog_of_pad(pad, mapping, hold_button);
+    if (intent.is_null()) return centre_ = false, Asked{};
+    if (centre_) return {};
+    centre_ = true;
+    step = std::min(1.0, step);
+    next_ = now + std::max(250.0, step / feed * 60000 + 150);
+    return {Ask::Jog, intent, step};
 }
 
 std::string pairing_link(const Json &pairing, const std::string &address) {

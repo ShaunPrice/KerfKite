@@ -45,6 +45,7 @@ public:
     bool idle() const { return ordinary_.activeThreadCount() == 0 && design_.activeThreadCount() == 0; }  // nothing asked is still to be answered
     // For an assistant's window: no phone can be paired with it, which would open a port on the network.
     void keep_to_itself() { alone_ = true; }
+    bool alone() const { return alone_; }  // then no gamepad is read and no camera opened either
     // Ends what is under way: phone pairing is revoked, a running job is stopped and the controller disconnected.
     void close();
 
