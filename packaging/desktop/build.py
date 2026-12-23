@@ -199,7 +199,7 @@ def linux_editor(pkg):
     (pkg / "usr/share/applications/org.kerfkite.Desktop.desktop").write_text(
         "[Desktop Entry]\nType=Application\nName=KerfKite Desktop\nComment=Design, simulate and run CNC jobs\n"
         f"Exec=/opt/kerfkite/{EDITOR} %f\nIcon=kerfkite-studio\nTerminal=false\nCategories=Graphics;Engineering;\n"
-        f"MimeType=application/x-kerfkite-project;\nStartupWMClass={EDITOR}\n"
+        f"MimeType=application/x-kerfkite-project;\nStartupWMClass=KerfKite\n"
     )
     mime = pkg / "usr/share/mime/packages/org.kerfkite.Desktop.xml"
     mime.parent.mkdir(parents=True)
@@ -241,11 +241,12 @@ def linux_qt(dest):
     libraries = {}
 
     def needed(file):
-        # Those of the file itself are named; those behind them come along in its answer.
-        for line in subprocess.check_output(["ldd", file], text=True).splitlines():
-            found = re.match(r"\s*(\S+) => (/\S+)", line)
-            if found and not SYSTEM_LIBRARIES.match(found[1]):
-                libraries[found[1]] = Path(found[2])
+        """What a file asks for itself, and then what those ask for; not what is behind a library of the system."""
+        places = dict(re.findall(r"(\S+) => (/\S+)", subprocess.check_output(["ldd", file], text=True)))
+        for name in re.findall(r"NEEDED\s+(\S+)", subprocess.check_output(["objdump", "-p", file], text=True)):
+            if name not in libraries and not SYSTEM_LIBRARIES.match(name):
+                libraries[name] = Path(places[name])
+                needed(places[name])
 
     needed(dest / EDITOR)
     core = libraries["libQt6Core.so.6"]
@@ -286,7 +287,7 @@ def linux_qt(dest):
     (notices / "PACKAGES.txt").write_text("\n".join(listing) + "\n")
 
 
-def linux(work, out, native, arch, version):
+def linux(work, out, native, arch, version, trial=None):
     pkg = work / "package"
     dest = pkg / "opt/kerfkite"
     payload(dest, native, "linux", arch)
@@ -321,6 +322,8 @@ def linux(work, out, native, arch, version):
     meta = pkg / "DEBIAN/control"
     meta.parent.mkdir()
     revision = 2 if version == "0.2.1" else 1
+    if trial:  # after the release of this version, and before the next
+        revision = f"{revision}+trial{trial}"
     meta.write_text(
         f"Package: kerfkite-studio\nVersion: {version}-{revision}\nArchitecture: {arch}\nSection: graphics\n"
         "Priority: optional\nMaintainer: KerfKite Studio contributors <maintainers@users.noreply.github.com>\n"
@@ -410,6 +413,9 @@ if __name__ == "__main__":
         action="store_true",
         help="make a Windows Setup that installs on any Windows, as GitHub's Windows Server; for the checks only",
     )
+    parser.add_argument(
+        "--trial", type=int, help="number a Debian package made between releases, to install over the last"
+    )
     args = parser.parse_args()
     try:
         builds = {target: native_build(args.programs.resolve(), target) for target in args.targets}
@@ -424,5 +430,7 @@ if __name__ == "__main__":
             platform, arch = target.split("-")
             if platform == "windows":
                 windows(work, out, native, version, args.setup_for_checks)
+            elif platform == "linux":
+                linux(work, out, native, arch, version, args.trial)
             else:
-                {"mac": mac, "linux": linux}[platform](work, out, native, arch, version)
+                mac(work, out, native, arch, version)

@@ -27,13 +27,14 @@ echo "== The new package over the previous release"
 apt-get install -y -q --no-install-recommends "$new"
 dpkg --verify kerfkite-studio
 test "$(dpkg -S /opt/kerfkite/kerfkite-desktop)" = "kerfkite-studio: /opt/kerfkite/kerfkite-desktop"
-missing=$(find /opt/kerfkite -type f \( -perm -u+x -o -name '*.so*' \) -exec ldd {} \; 2> /dev/null | grep 'not found' || true)
+# The programs with all they load; Open CASCADE's libraries are found from kerfkite-step.
+missing=$(find /opt/kerfkite -maxdepth 1 -type f -perm -u+x ! -name '*.so*' -exec ldd {} \; 2> /dev/null | grep 'not found' || true)
 test -z "$missing" || { echo "$missing"; exit 1; }
 echo "No library is missing."
 
-apt-get install -y -q --no-install-recommends python3 xvfb xauth xdotool xdg-utils shared-mime-info desktop-file-utils
+apt-get install -y -q --no-install-recommends python3 xvfb xauth xdotool xdg-utils shared-mime-info desktop-file-utils libglib2.0-bin
 desktop-file-validate /usr/share/applications/org.kerfkite.Desktop.desktop
-test "$(xdg-mime query filetype "$user/Documents/kept.cncstudio.json")" = application/x-kerfkite-project
+gio info -a standard::content-type "$user/Documents/kept.cncstudio.json" | grep -q 'content-type: application/x-kerfkite-project$'
 test "$(xdg-mime query default application/x-kerfkite-project)" = org.kerfkite.Desktop.desktop
 claims=$(grep -l kerfkite-project /usr/share/applications/*.desktop)
 test "$claims" = /usr/share/applications/org.kerfkite.Desktop.desktop

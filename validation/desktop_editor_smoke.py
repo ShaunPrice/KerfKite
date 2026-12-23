@@ -129,7 +129,9 @@ def screen(program, project, scratch, env):
             time.sleep(0.5)
             assert child.poll() is None, f"the program ended with {child.returncode}"
             found = subprocess.run(
-                ["xdotool", "search", "--onlyvisible", "--class", "kerfkite-desktop"], capture_output=True, text=True
+                ["xdotool", "search", "--onlyvisible", "--classname", "kerfkite-desktop"],
+                capture_output=True,
+                text=True,
             ).stdout.split()
             titles = [subprocess.check_output(["xdotool", "getwindowname", w], text=True).strip() for w in found]
             shown = [w for w, title in zip(found, titles) if title.startswith("a project")]
@@ -138,8 +140,9 @@ def screen(program, project, scratch, env):
         else:
             raise AssertionError(f"no window shows the project: {titles}")
         print("On the screen:", titles)
-        subprocess.run(["xdotool", "windowclose", shown[0]], check=True)
-        child.wait(30)
+        # Ctrl+Q, as there may be no window manager to ask the window to close.
+        subprocess.run(["xdotool", "windowfocus", "--sync", shown[0], "key", "ctrl+q"], check=True)
+        assert child.wait(30) == 0, f"the program ended with {child.returncode}"
     finally:
         if child.poll() is None:
             child.kill()

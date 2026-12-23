@@ -125,7 +125,7 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           python -m pip install --quiet "$PILLOW"
-          python packaging/desktop/build.py dist/native dist/installers "$TARGET"
+          python packaging/desktop/build.py dist/native dist/installers "$TARGET" --trial "$GITHUB_RUN_NUMBER"
           ls -l dist/installers
       - name: Install over the previous release and work it on a clean Ubuntu 24.04 and Debian 13
         if: runner.os == 'Linux'
