@@ -63,9 +63,6 @@ void drawing() {
     bad.write("{\"format\":\"other\"}");
     bad.close();
     CHECK(!b.window.open(bad.fileName()) && d.project() == before && b.said().contains("not a KerfKite project"));
-    d.load(R"({"format": "pi-cnc-studio/1", "objects": [{"name": "a", "paths": [[[0,0],[9,9]]]}], "extras": {"laserOrder": {"enabled": true}}})");
-    b.press("preview");
-    CHECK(b.said().contains("web editor"));
 }
 
 void simulator() {

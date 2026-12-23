@@ -150,7 +150,24 @@ void files() {
 
     // A job this editor would make differently is named, not made.
     d.load(R"({"format": "pi-cnc-studio/1", "objects": [], "extras": {"laserOrder": {"enabled": true}, "solidCAD": {"features": [{}]}}})");
-    CHECK(d.limits().size() == 2);
+    CHECK(d.limits().size() == 1);
+
+    // What no job depends on is kept with the project: the revision a preview belongs to stays, undo leaves it, a save has it.
+    d.load(text);
+    d.move(0, 1, 1);
+    const unsigned long long revision = d.revision();
+    d.mark_saved();
+    d.keep_extra("business", Json::parse(R"({"quantity": 5})"));
+    CHECK(d.revision() == revision && d.modified());
+    d.undo();
+    CHECK(d.bounds(0)[0] == 0 && d.extra("business").at("quantity") == Json(5));
+    d.keep_extra("business", Json());
+    d.redo();
+    CHECK(d.bounds(0)[0] == 1 && d.extra("business").is_null());
+    d.keep_extra("cycleTime", Json::parse(R"({"rapid": [1, 2, 3]})"));
+    CHECK(Json::parse(d.save()).at("extras").at("cycleTime").at("rapid").size() == 3);
+    d.mark_saved();
+    CHECK(!d.modified());
 }
 
 }  // namespace

@@ -240,7 +240,7 @@ void Document::set(const std::string &name, Json value) {
 void Document::undo() {
     if (past_.empty()) return;
     held_ -= weight(past_.back());
-    future_.push_back(std::move(state_));
+    future_.push_back(state_);
     state_ = std::move(past_.back());
     past_.pop_back();
     ++revision_;
@@ -249,7 +249,7 @@ void Document::undo() {
 void Document::redo() {
     if (future_.empty()) return;
     held_ += weight(state_);
-    past_.push_back(std::move(state_));
+    past_.push_back(state_);
     state_ = std::move(future_.back());
     future_.pop_back();
     ++revision_;
@@ -338,8 +338,6 @@ Json Document::project() const {
 
 std::vector<std::string> Document::limits() const {
     std::vector<std::string> out;
-    const Json *order = member(state_.extras, "laserOrder");
-    if (order && is(member(*order, "enabled"), true)) out.push_back("its planned laser cut order");
     const Json *solid = member(state_.extras, "solidCAD"), *features = solid ? member(*solid, "features") : nullptr;
     if (features && features->is_array() && !features->empty()) out.push_back("its solid model");
     return out;

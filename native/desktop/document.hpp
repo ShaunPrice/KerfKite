@@ -8,6 +8,7 @@
 
 #include <array>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -43,7 +44,7 @@ public:
     // value removes it.
     Json extra(const std::string &name) const;
     void set_extra(const std::string &name, Json value);
-    // The same for what neither changes the job nor is a step to undo, such as what the pointer snaps to.
+    // The same for what neither changes the job nor is a step to undo, such as a quote or what the pointer snaps to.
     void keep_extra(const std::string &name, Json value);
     const Json &extras() const { return state_.extras; }
     // The file's name, notes and author.

@@ -517,7 +517,8 @@ void MainWindow::show_status(const Json &status) {
     status_ = status;
     if (sending_ > 0) status_["commanding"] = true;
     Allowed can = allowed(status);
-    if (sending_ > 0) can.run = false;
+    // A program is for one kind of controller. The workstation refuses another; so does the button.
+    if (sending_ > 0 || string_of(status, "protocol", "grbl") != string_of(document_.settings(), "protocol")) can.run = false;
     const bool connected = bool_of(status, "connected");
     const std::string state = string_of(status, "state");
     state_->setText(!connected ? "Not connected" : (bool_of(status, "simulated") ? "Simulator: " : "") + text(state));
