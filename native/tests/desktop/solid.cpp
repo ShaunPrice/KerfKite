@@ -636,7 +636,9 @@ void loft() {
 }
 
 void surfaces() {
+    qputenv("KERFKITE_STEP", "none");  // as where Open CASCADE's add-on was not built
     Shop b;
+    qunsetenv("KERFKITE_STEP");
     const auto held = [&] { return b.document().extra("cadExchange"); };
     b.click("cad-exchange-open");
     QWidget *page = b.page("exchange-dialog");
