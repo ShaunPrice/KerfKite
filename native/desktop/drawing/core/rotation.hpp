@@ -8,8 +8,8 @@
 namespace kerfkite {
 namespace desktop {
 
-Point rotation_pivot(const Json &object);                          // its centre when it has none of its own
-Json relative_pivot(const Json &paths, const Point &pivot);        // {u, v} as an object keeps it in rotationPivot
+Point rotation_pivot(const Json &object);                              // its centre when it has none of its own
+Json relative_pivot(const Json &paths, const Point &pivot);            // {u, v} as an object keeps it in rotationPivot
 Json rotated(Json object, double angle, double width, double height);  // radians; throws when it would leave the bed
 Affine turn_about(const Point &pivot, double angle);
 // The turn from one point to another about the pivot, by the short way round; with `steps` in whole 15 degrees.

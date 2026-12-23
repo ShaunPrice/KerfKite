@@ -43,7 +43,8 @@ Gear dimensions(const Json &options) {
     g.bore = numeric(option(options, "bore", 0), "Bore diameter", 0, 2000);
     const double alpha = g.pressure_angle * kPi / 180, sine = std::sin(alpha), least = std::ceil(2 / (sine * sine));
     if (g.teeth < least)
-        throw ValueError("Use at least " + number_words(least) + " teeth at " + number_words(g.pressure_angle) + "\xc2\xb0; smaller pinions require profile-shift/undercut design");
+        throw ValueError("Use at least " + number_words(least) + " teeth at " + number_words(g.pressure_angle) +
+                         "\xc2\xb0; smaller pinions require profile-shift/undercut design");
     g.pitch = g.module * g.teeth;
     g.outside = g.module * (g.teeth + 2);
     g.root = g.module * (g.teeth - 2.5);
@@ -146,8 +147,9 @@ Paths polygon_paths(const Json &o) {
 Json gear_dimensions(const Json &options) {
     const Gear g = dimensions(options);
     Json out = Json::object();
-    const std::pair<const char *, double> all[] = {{"teeth", g.teeth}, {"module", g.module}, {"pressureAngle", g.pressure_angle}, {"backlash", g.backlash}, {"bore", g.bore},
-                                                   {"pitch", g.pitch}, {"outside", g.outside}, {"root", g.root}, {"base", g.base}};
+    const std::pair<const char *, double> all[] = {{"teeth", g.teeth},       {"module", g.module}, {"pressureAngle", g.pressure_angle},
+                                                   {"backlash", g.backlash}, {"bore", g.bore},     {"pitch", g.pitch},
+                                                   {"outside", g.outside},   {"root", g.root},     {"base", g.base}};
     for (const auto &each : all) out[each.first] = each.second;
     return out;
 }
@@ -264,7 +266,8 @@ Json regenerated(const Json &o, const Json &changes, double width, double height
     out["paths"] = write_paths(paths);
     const std::string name = name_of(o);
     if (number_between(name, kGearName, kTeeth) >= 0 || number_between(name, "", kPolygonName) >= 0)
-        out["name"] = kind == "gear" ? kGearName + number_words(as_number(options, "teeth")) + kTeeth : number_words(as_number(options, "sides")) + kPolygonName;
+        out["name"] =
+            kind == "gear" ? kGearName + number_words(as_number(options, "teeth")) + kTeeth : number_words(as_number(options, "sides")) + kPolygonName;
     out[kind] = std::move(options);
     return out;
 }
@@ -276,12 +279,17 @@ Json drill_pattern(const Json &fields) {
         const Json *found = member(fields, name);
         return found && found->is_number() ? found->get<double>() : std::numeric_limits<double>::quiet_NaN();
     };
-    const double x = value("drillX"), y = value("drillY"), columns = value("drillCols"), rows = value("drillRows"), dx = value("drillDX"), dy = value("drillDY"),
-                 diameter = value("tool_diameter"), r = diameter / 2;
+    const double x = value("drillX"), y = value("drillY"), columns = value("drillCols"), rows = value("drillRows"), dx = value("drillDX"),
+                 dy = value("drillDY"), diameter = value("tool_diameter"), r = diameter / 2;
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(diameter) || diameter < .01 || diameter > 100)
-        throw ValueError("Enter a first hole centre and cutter diameter (0.01\xe2\x80\x93" "100 mm).");
+        throw ValueError(
+            "Enter a first hole centre and cutter diameter (0.01\xe2\x80\x93"
+            "100 mm).");
     for (const double n : {columns, rows})
-        if (!(n >= 1 && n <= 30) || n != std::trunc(n)) throw ValueError("Enter 1\xe2\x80\x93" "30 rows and columns.");
+        if (!(n >= 1 && n <= 30) || n != std::trunc(n))
+            throw ValueError(
+                "Enter 1\xe2\x80\x93"
+                "30 rows and columns.");
     if ((columns > 1 && !(std::isfinite(dx) && dx >= diameter)) || (rows > 1 && !(std::isfinite(dy) && dy >= diameter)))
         throw ValueError("For multiple holes, set the pitch to at least the cutter diameter.");
     Paths paths;

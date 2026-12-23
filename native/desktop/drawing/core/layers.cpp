@@ -27,9 +27,10 @@ bool valid_color(const Json *color) {
 }  // namespace
 
 std::string trimmed(const std::string &text) {
-    static const char *const spaces[] = {" ",            "\t",           "\n",           "\v",           "\f",           "\r",           "\xc2\xa0",     "\xe1\x9a\x80", "\xe2\x80\x80",
-                                         "\xe2\x80\x81", "\xe2\x80\x82", "\xe2\x80\x83", "\xe2\x80\x84", "\xe2\x80\x85", "\xe2\x80\x86", "\xe2\x80\x87", "\xe2\x80\x88", "\xe2\x80\x89",
-                                         "\xe2\x80\x8a", "\xe2\x80\xa8", "\xe2\x80\xa9", "\xe2\x80\xaf", "\xe2\x81\x9f", "\xe3\x80\x80", "\xef\xbb\xbf"};
+    static const char *const spaces[] = {
+        " ", "\t", "\n", "\v", "\f", "\r", "\xc2\xa0", "\xe1\x9a\x80", "\xe2\x80\x80", "\xe2\x80\x81", "\xe2\x80\x82", "\xe2\x80\x83", "\xe2\x80\x84",
+        "\xe2\x80\x85", "\xe2\x80\x86", "\xe2\x80\x87", "\xe2\x80\x88", "\xe2\x80\x89", "\xe2\x80\x8a", "\xe2\x80\xa8", "\xe2\x80\xa9", "\xe2\x80\xaf",
+        "\xe2\x81\x9f", "\xe3\x80\x80", "\xef\xbb\xbf"};
     size_t first = 0, last = text.size();
     for (bool more = true; more;) {
         more = false;
@@ -58,16 +59,23 @@ Json captured_settings(const Json &settings) {
 }
 
 Json checked_layers(const Json &rows) {
-    if (!rows.is_array() || rows.empty() || rows.size() > 64) throw ValueError("Use 1\xe2\x80\x93" "64 design layers.");
+    if (!rows.is_array() || rows.empty() || rows.size() > 64)
+        throw ValueError(
+            "Use 1\xe2\x80\x93"
+            "64 design layers.");
     std::set<std::string> ids;
     Json out = Json::array();
     for (const Json &row : rows) {
-        const Json *id = member(row, "id"), *name = member(row, "name"), *visible = member(row, "visible"), *output = member(row, "output"), *settings = member(row, "settings");
+        const Json *id = member(row, "id"), *name = member(row, "name"), *visible = member(row, "visible"), *output = member(row, "output"),
+                   *settings = member(row, "settings");
         if (!valid_id(id) || !ids.insert(id->get<std::string>()).second) throw ValueError("Invalid or duplicate layer ID.");
         if (!name || !name->is_string() || trimmed(name->get<std::string>()).empty() || text_length(name->get<std::string>()) > 80)
-            throw ValueError("Layer name must contain 1\xe2\x80\x93" "80 characters.");
+            throw ValueError(
+                "Layer name must contain 1\xe2\x80\x93"
+                "80 characters.");
         if (!valid_color(member(row, "color"))) throw ValueError("Choose a valid layer colour.");
-        if (!visible || !visible->is_boolean() || !output || !output->is_boolean() || !settings || !settings->is_object()) throw ValueError("Invalid layer settings.");
+        if (!visible || !visible->is_boolean() || !output || !output->is_boolean() || !settings || !settings->is_object())
+            throw ValueError("Invalid layer settings.");
         Json kept = row;
         kept["name"] = trimmed(name->get<std::string>());
         kept["settings"] = captured_settings(*settings);

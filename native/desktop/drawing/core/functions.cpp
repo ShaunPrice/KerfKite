@@ -124,7 +124,9 @@ void add_drawing_functions(Functions &f) {
     f["rotation-handles.pivot"] = [](const Json &a) { return write_point(rotation_pivot(a.at(0))); };
     f["rotation-handles.relative"] = [](const Json &a) { return relative_pivot(a.at(0), point(a, 1)); };
     f["rotation-handles.rotate"] = [](const Json &a) { return rotated(a.at(0), number(a, 1), number(a, 2), number(a, 3)); };
-    f["rotation-handles.delta"] = [](const Json &a) { return Json(turn_between(point(a, 0), point(a, 1), point(a, 2), a.size() > 3 && a.at(3) == Json(true))); };
+    f["rotation-handles.delta"] = [](const Json &a) {
+        return Json(turn_between(point(a, 0), point(a, 1), point(a, 2), a.size() > 3 && a.at(3) == Json(true)));
+    };
 
     f["corner-geometry.intersection"] = [](const Json &a) {
         const auto hit = crossing(point(a, 0), point(a, 1), point(a, 2), point(a, 3));

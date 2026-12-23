@@ -17,7 +17,8 @@ struct Shift {
 
 Box extent(const Json &object);  // throws for what cannot be arranged
 // mode: left, right, top, bottom, centre-x, centre-y, centre, distribute-x or distribute-y; reference: selection or bed.
-std::vector<Shift> arranged(const Json &objects, const std::vector<size_t> &indexes, const std::string &mode, double width, double height, const std::string &reference);
+std::vector<Shift> arranged(const Json &objects, const std::vector<size_t> &indexes, const std::string &mode, double width, double height,
+                            const std::string &reference);
 // Moves outlines, and with them the place a gear or a relief keeps for itself.
 void shift_objects(Json &objects, const std::vector<Shift> &shifts);
 

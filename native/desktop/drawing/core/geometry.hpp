@@ -37,8 +37,8 @@ void transform(Json &paths, const Affine &by);  // in place; the depths and powe
 // A member as JavaScript's Number() reads it: older projects hold "20" where newer ones hold 20. NaN when there is none.
 double as_number(const Json &object, const char *name);
 double as_number(const Json &value);
-Json number_json(double value);         // whole when it is whole
-std::string number_words(double value);  // the shortest that reads back, without ".0"
+Json number_json(double value);                            // whole when it is whole
+std::string number_words(double value);                    // the shortest that reads back, without ".0"
 const Json *member(const Json &object, const char *name);  // null when it is missing or `object` is none
 
 }  // namespace desktop

@@ -30,7 +30,8 @@ Box extent(const Json &object) {
     for (const Json &path : *paths) {
         if (!path.is_array() || path.size() < 2) throw ValueError("Each path needs at least two points");
         for (const Json &p : path) {
-            if (!p.is_array() || p.size() != 2 || !p.at(0).is_number() || !p.at(1).is_number() || !std::isfinite(p.at(0).get<double>()) || !std::isfinite(p.at(1).get<double>()))
+            if (!p.is_array() || p.size() != 2 || !p.at(0).is_number() || !p.at(1).is_number() || !std::isfinite(p.at(0).get<double>()) ||
+                !std::isfinite(p.at(1).get<double>()))
                 throw ValueError("Object has invalid coordinates");
             const double x = p.at(0).get<double>(), y = p.at(1).get<double>();
             box = {std::min(box[0], x), std::min(box[1], y), std::max(box[2], x), std::max(box[3], y)};
@@ -47,8 +48,10 @@ Box extent(const Json &objects, const std::vector<size_t> &indexes) {
     return box;
 }
 
-std::vector<Shift> arranged(const Json &objects, const std::vector<size_t> &indexes, const std::string &mode, double width, double height, const std::string &reference) {
-    if (!one_of(mode, {"left", "right", "top", "bottom", "centre-x", "centre-y", "centre", "distribute-x", "distribute-y"}) || !one_of(reference, {"selection", "bed"}))
+std::vector<Shift> arranged(const Json &objects, const std::vector<size_t> &indexes, const std::string &mode, double width, double height,
+                            const std::string &reference) {
+    if (!one_of(mode, {"left", "right", "top", "bottom", "centre-x", "centre-y", "centre", "distribute-x", "distribute-y"}) ||
+        !one_of(reference, {"selection", "bed"}))
         throw ValueError("Unknown layout operation");
     std::vector<size_t> sorted = indexes;
     std::sort(sorted.begin(), sorted.end());
@@ -69,7 +72,8 @@ std::vector<Shift> arranged(const Json &objects, const std::vector<size_t> &inde
     if (one_of(mode, {"distribute-x", "distribute-y"})) {
         if (rows.size() < 3) throw ValueError("Distribution needs at least three objects");
         const size_t axis = mode == "distribute-x" ? 0 : 1;
-        std::sort(rows.begin(), rows.end(), [axis](const Row &a, const Row &b) { return a.box[axis] != b.box[axis] ? a.box[axis] < b.box[axis] : a.shift.index < b.shift.index; });
+        std::sort(rows.begin(), rows.end(),
+                  [axis](const Row &a, const Row &b) { return a.box[axis] != b.box[axis] ? a.box[axis] < b.box[axis] : a.shift.index < b.shift.index; });
         double total = 0;
         for (const Row &row : rows) total += row.box[axis + 2] - row.box[axis];
         const double gap = (box[axis + 2] - box[axis] - total) / static_cast<double>(rows.size() - 1);

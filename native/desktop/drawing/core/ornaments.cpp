@@ -104,7 +104,8 @@ Paths flourish(int style = 0) {
         p.push_back(std::move(turned));
     }
     for (const int side : {-1, 1})
-        for (int i = 0; i < 3; ++i) p = layered(p, silhouette(12 - i * 1.5, 3.1), side * (i * 6 - 2), i * 1.5 + 3, side > 0 ? .75 + i * .2 : kPi - .75 - i * .2);
+        for (int i = 0; i < 3; ++i)
+            p = layered(p, silhouette(12 - i * 1.5, 3.1), side * (i * 6 - 2), i * 1.5 + 3, side > 0 ? .75 + i * .2 : kPi - .75 - i * .2);
     if (style == 2) p = layered(p, silhouette(18, 4), 0, 0, kPi / 2);
     return p;
 }
@@ -202,7 +203,8 @@ Motif leaf(double length, double width, bool lobed) {
     Motif out{outline, {outline, bez({0, 0}, {length * .3, .8}, {length * .7, .8}, {length * .92, 0}, 20)}};
     for (const double t : {.28, .48, .68})
         for (const int sign : {-1, 1})
-            out.paths.push_back(bez({length * t, .3}, {length * (t + .05), sign * width * .2}, {length * (t + .15), sign * width * .5}, {length * (t + .19), sign * width * .48}, 12));
+            out.paths.push_back(bez({length * t, .3}, {length * (t + .05), sign * width * .2}, {length * (t + .15), sign * width * .5},
+                                    {length * (t + .19), sign * width * .48}, 12));
     return out;
 }
 

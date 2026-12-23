@@ -116,6 +116,23 @@ void files() {
     again.load(d.save());
     CHECK(again.project() == d.project() && again.limits().empty());
     CHECK(refused([&] { d.place(0, {0, 0, 20, 0}); }));  // a gear is not stretched
+    // What only this drawing remembers is saved with it, but is no step to undo and leaves the job as it is.
+    const auto job = d.revision();
+    d.keep_extra("placementSnap", Json::parse(R"({"grid": true})"));
+    CHECK(d.revision() == job && d.modified() && !d.can_undo() && Json::parse(d.save()).at("extras").at("placementSnap").at("grid") == Json(true));
+    d.add_rectangle(1, 1, 2, 2);
+    d.keep_extra("placementSnap", Json());
+    d.undo();
+    CHECK(d.extra("placementSnap").is_null());
+    d.redo();
+    CHECK(d.extra("placementSnap").is_null() && d.objects().at(2).at("designLayerId") == Json("default"));
+    d.undo();
+    // New objects go on the active layer while there is one of that name.
+    d.set_active_layer("cut");
+    CHECK(d.objects().at(d.add_rectangle(1, 1, 2, 2)).at("designLayerId") == Json("cut"));
+    d.set_active_layer("gone");
+    CHECK(d.active_layer() == "default");
+    d.undo();
     d.move(0, 1, 1);
     CHECK(d.bounds(0)[0] == 1);
 

@@ -53,7 +53,8 @@ Affine turn_about(const Point &p, double angle) {
 }
 
 Json rotated(Json object, double angle, double width, double height) {
-    if (object.contains("surface")) throw ValueError("Surface relief cannot be rotated here; regenerate its surface and toolpaths in the required orientation.");
+    if (object.contains("surface"))
+        throw ValueError("Surface relief cannot be rotated here; regenerate its surface and toolpaths in the required orientation.");
     if (!std::isfinite(angle) || !(width > 0) || !(height > 0) || !std::isfinite(width) || !std::isfinite(height) || std::fabs(angle) > kPi * 10000)
         throw ValueError("Invalid rotation or work area");
     const Point pivot = rotation_pivot(object);

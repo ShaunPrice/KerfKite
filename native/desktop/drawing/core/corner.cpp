@@ -38,9 +38,12 @@ CutSide cut_side(const Path &path, const OnPath &picked, size_t edge, double t, 
     // A pick on the crossing says nothing of the side to keep, unless the crossing is an end.
     bool prefix = static_cast<double>(picked.edge) + picked.t < at;
     if (distance(point, picked.point) <= kEps) {
-        if (distance(point, path.front()) <= kEps && at < 1) prefix = false;
-        else if (distance(point, path.back()) <= kEps && at > static_cast<double>(path.size()) - 2) prefix = true;
-        else throw ValueError("Pick farther along the side you want to keep.");
+        if (distance(point, path.front()) <= kEps && at < 1)
+            prefix = false;
+        else if (distance(point, path.back()) <= kEps && at > static_cast<double>(path.size()) - 2)
+            prefix = true;
+        else
+            throw ValueError("Pick farther along the side you want to keep.");
     }
     std::vector<size_t> kept;
     if (prefix)
@@ -132,7 +135,8 @@ void check_corner_path(const Json &object, size_t path) {
     for (const auto &item : object.items()) {
         const std::string &key = item.key();
         bool known = false;
-        for (const char *name : {"paths", "name", "designLayerId", "output", "operationSettings", "rotationPivot", "depths", "powers"}) known = known || key == name;
+        for (const char *name : {"paths", "name", "designLayerId", "output", "operationSettings", "rotationPivot", "depths", "powers"})
+            known = known || key == name;
         if (!known) throw ValueError("This object carries editable source or machining data. Use independent vector geometry for a corner join.");
     }
     const Json &points = object.at("paths").at(path), &first = points.at(0), &last = points.at(points.size() - 1);
