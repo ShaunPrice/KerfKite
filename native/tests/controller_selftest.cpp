@@ -3,6 +3,7 @@
 // machine_selftest.cpp check single replies; these check that a job a workshop would run comes through.
 //
 // Nothing here opens a port.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
