@@ -126,14 +126,15 @@ private:
         if (current_name() != (name.empty() ? "Untitled project" : name)) name_->setText(text(name));
         if (!document.modified()) {
             timer_->stop();
-            seen_ = {0, std::string()};
+            seen_ = Json();
             if (outstanding_) settle();
             outstanding_ = false;
             return;
         }
-        const std::pair<unsigned long long, std::string> now{document.revision(), name};
+        // What is kept beside the drawing (its name, a quote) may change without the drawing's own count.
+        Json now = Json::array({Json(document.revision()), document.metadata(), document.extras()});
         if (now == seen_) return;
-        seen_ = now;
+        seen_ = std::move(now);
         timer_->start(kDraftDelay);
     }
     void draft() {
@@ -360,7 +361,7 @@ private:
     QLabel *status_;
     QTimer *timer_;
     Json rows_ = Json::array(), shown_ = Json::array();
-    std::pair<unsigned long long, std::string> seen_{0, std::string()};
+    Json seen_;                 // what the last draft, or the one that is due, is of
     bool unseen_ = false;       // a draft is there from a session that did not end as it should
     bool outstanding_ = false;  // this session has written a draft of what is not saved
     unsigned project_ = 0;
