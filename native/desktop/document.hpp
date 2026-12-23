@@ -1,8 +1,7 @@
 // A KerfKite project as the desktop editor holds it: the drawing, its settings and everything else the file
 // carried. No Qt here, so that the self-test needs none.
 //
-// The file is the web editor's own (pi-cnc-studio/1). What this editor does not know it keeps as it was, and
-// limits() names what it would leave out of a job, so that a project is never machined as something it is not.
+// The file is the web editor's own (pi-cnc-studio/1). What this editor does not know it keeps as it was.
 #ifndef KERFKITE_DESKTOP_DOCUMENT_HPP
 #define KERFKITE_DESKTOP_DOCUMENT_HPP
 
@@ -89,8 +88,6 @@ public:
     // The job request for this drawing, as the web editor's project() makes it: layer by layer, each object with
     // its layer's settings and its own over the general ones.
     Json project() const;
-    // What of this project the job request leaves out, in the operator's words; empty when nothing.
-    std::vector<std::string> limits() const;
 
 private:
     struct State {

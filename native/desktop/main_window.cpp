@@ -85,9 +85,6 @@ public:
         return QMessageBox::question(&w_, "KerfKite", question, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes;
     }
     Json request() override {
-        std::string missing;  // it would be another job than the one the project describes
-        for (const std::string &limit : w_.document_.limits()) missing += (missing.empty() ? "" : " and ") + limit;
-        if (!missing.empty()) throw ValueError("This project uses " + missing + ", which this editor does not have yet. Machine it from the web editor.");
         Json out = w_.document_.project();
         for (const auto &step : w_.request_steps_) step(out);
         return out;

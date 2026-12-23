@@ -343,13 +343,6 @@ Json Document::project() const {
     return out;
 }
 
-std::vector<std::string> Document::limits() const {
-    std::vector<std::string> out;
-    const Json *solid = member(state_.extras, "solidCAD"), *features = solid ? member(*solid, "features") : nullptr;
-    if (features && features->is_array() && !features->empty()) out.push_back("its solid model");
-    return out;
-}
-
 // ---- the drawing ---------------------------------------------------------------------------------------------
 
 Box Document::bounds(size_t index) const { return desktop::bounds(state_.objects.at(index).at("paths")); }

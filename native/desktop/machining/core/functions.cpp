@@ -94,7 +94,6 @@ Json step(const Json &arguments) {
 Json request(const Json &arguments) {
     Document document;
     document.load(given(arguments, 0).dump());
-    if (!document.limits().empty()) throw ValueError("This project uses " + document.limits().front());
     Json out = Json::object(), job = document.project();
     out["order"] = plan_request(document, job);
     out["request"] = std::move(job);

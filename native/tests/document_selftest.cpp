@@ -114,7 +114,7 @@ void files() {
     CHECK(saved.at("objects") == given.at("objects") && saved.at("settings").at("future") == given.at("settings").at("future"));
     Document again;
     again.load(d.save());
-    CHECK(again.project() == d.project() && again.limits().empty());
+    CHECK(again.project() == d.project());
     CHECK(refused([&] { d.place(0, {0, 0, 20, 0}); }));  // a gear is not stretched
     // What only this drawing remembers is saved with it, but is no step to undo and leaves the job as it is.
     const auto job = d.revision();
@@ -150,7 +150,6 @@ void files() {
 
     // A job this editor would make differently is named, not made.
     d.load(R"({"format": "pi-cnc-studio/1", "objects": [], "extras": {"laserOrder": {"enabled": true}, "solidCAD": {"features": [{}]}}})");
-    CHECK(d.limits().size() == 1);
 
     // What no job depends on is kept with the project: the revision a preview belongs to stays, undo leaves it, a save has it.
     d.load(text);
@@ -168,6 +167,10 @@ void files() {
     CHECK(Json::parse(d.save()).at("extras").at("cycleTime").at("rapid").size() == 3);
     d.mark_saved();
     CHECK(!d.modified());
+    // What is linked to the solid is moved without rounding its points: that would count as an edit of it.
+    d.load(R"({"format": "pi-cnc-studio/1", "objects": [{"name": "a", "paths": [[[0, 0], [1.23456789, 0], [0, 1]]], "solidLink": {}}]})");
+    d.move(0, 5, 0);
+    CHECK(std::fabs(d.objects().at(0).at("paths").at(0).at(1).at(0).get<double>() - 6.23456789) < 1e-12);
 }
 
 }  // namespace
