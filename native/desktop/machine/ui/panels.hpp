@@ -178,9 +178,6 @@ public:
     void accept() override;
     void reject() override;
 
-protected:
-    void keyPressEvent(QKeyEvent *) override;
-
 private:
     Profiles &profiles_;
     Editor &editor_;

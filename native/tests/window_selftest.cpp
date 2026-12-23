@@ -186,7 +186,7 @@ int main(int argc, char **argv) {
     const std::pair<const char *, void (*)()> parts[] = {{"window", drawing},          {"window", simulator},         {"window", controller},
                                                          {"drawing", test_drawing},   {"artwork", test_artwork},   {"files", test_files},
                                                          {"machining", test_machining}, {"surfaces", test_surfaces}, {"solid", test_solid},
-                                                         {"machine", test_machine}, {"workbench", test_workbench}};
+                                                         {"machine", test_machine}, {"workbench", test_workbench}, {"devices", test_devices}};
     for (const auto &part : parts)
         if (only.isEmpty() || only == part.first) part.second();
     std::printf("%d checks, %d failed\n", checks, failed);

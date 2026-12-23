@@ -241,9 +241,10 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     emit editor_->document_replaced();
     show_status(Json::object());
     say("Draw a shape or open a project.");
+    qApp->installEventFilter(this);
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() { qApp->removeEventFilter(this); }
 
 Editor &MainWindow::editor() { return *editor_; }
 
@@ -630,12 +631,20 @@ void MainWindow::run() {
     send("/api/run", std::move(data), [this](const Json &answer) { say("Job sent: " + QString::number(static_cast<long long>(number_of(answer, "lines"))) + " lines."); });
 }
 
-void MainWindow::keyPressEvent(QKeyEvent *event) {
-    if (event->key() == Qt::Key_Escape && bool_of(status_, "active")) {
+// Heard before whatever has the keyboard: no tool, field, menu or dialog can keep it. In this window the key then goes
+// on, and also ends the tool or the drag it would have ended. A dialog stays as it is until the machine has stopped.
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() != QEvent::KeyPress || static_cast<QKeyEvent *>(event)->key() != Qt::Key_Escape) return QMainWindow::eventFilter(watched, event);
+    auto *widget = qobject_cast<QWidget *>(watched);
+    if (!widget || !(escaping_ || bool_of(status_, "active"))) return false;
+    if (!escaping_) {  // once for a press, which goes from a widget to those around it
+        escaping_ = true;
+        QTimer::singleShot(0, this, [this] { escaping_ = false; });
         emit buttons_["stop"]->pressed();
-        return;
     }
-    QMainWindow::keyPressEvent(event);
+    if (!qobject_cast<QDialog *>(widget->window())) return false;
+    event->accept();
+    return true;
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *event) {

@@ -2,9 +2,7 @@
 
 #include <QCheckBox>
 #include <QHeaderView>
-#include <QKeyEvent>
 #include <QMenu>
-#include <QPushButton>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -27,12 +25,6 @@ bool pendant_has_keys(Editor &editor) {
     return pendant && pendant->isChecked();
 }
 
-bool stopped_by_escape(Editor &editor, QKeyEvent *event) {
-    if (event->key() != Qt::Key_Escape || !bool_of(editor.status(), "active")) return false;
-    if (auto *stop = editor.window()->findChild<QPushButton *>("stop")) emit stop->pressed();
-    return true;
-}
-
 Beside::Beside(Editor &editor, const char *name, const QString &title, const QSize &size) : QDialog(editor.window()), editor_(editor) {
     setObjectName(name);
     setWindowTitle(title);
@@ -45,10 +37,6 @@ void Beside::bring() {
     show();
     raise();
     activateWindow();
-}
-
-void Beside::keyPressEvent(QKeyEvent *event) {
-    if (!stopped_by_escape(editor_, event)) QDialog::keyPressEvent(event);
 }
 
 void add_shortcuts(Editor &editor) {

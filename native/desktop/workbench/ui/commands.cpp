@@ -774,8 +774,8 @@ protected:
         return QLineEdit::event(event);
     }
     void keyPressEvent(QKeyEvent *key) override {
-        if (stopped_by_escape(editor_, key)) return;
         if (key->key() == Qt::Key_Escape) {
+            if (bool_of(editor_.status(), "active")) return;  // it was for the machine: what is typed stays
             editor_.canvas().setFocus();
             if (left) left();
             return;

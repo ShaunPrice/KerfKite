@@ -53,17 +53,15 @@ void open_guide(Editor &, const QString &guide = QString(), const QString &place
 void open_lessons(Editor &, const QString &place = QString());
 
 // A window beside the main one. It never takes the main window's STOP away: it is not modal, and Escape stops a
-// running job before it closes anything.
+// running job (MainWindow::eventFilter) before it closes anything.
 class Beside : public QDialog {
 public:
     Beside(Editor &editor, const char *name, const QString &title, const QSize &size);
     void bring();  // shows it in front
 
 protected:
-    void keyPressEvent(QKeyEvent *) override;
     Editor &editor_;
 };
-bool stopped_by_escape(Editor &, QKeyEvent *);  // Escape while a job runs: STOP
 
 }  // namespace desktop
 }  // namespace kerfkite

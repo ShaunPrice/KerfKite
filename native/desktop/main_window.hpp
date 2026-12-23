@@ -48,7 +48,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *) override;
-    void keyPressEvent(QKeyEvent *) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;  // Escape stops a running job wherever the keyboard is
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
     void changeEvent(QEvent *) override;
@@ -91,7 +91,7 @@ private:
     QString file_, program_ = "KerfKite";
     Json status_ = Json::object(), preview_, request_;
     unsigned long long previewed_ = 0;
-    bool polling_ = false, leaving_ = false, previewing_ = false, runnable_ = false;
+    bool polling_ = false, leaving_ = false, escaping_ = false, previewing_ = false, runnable_ = false;
     std::string shown_error_;
     long long shown_notices_ = 0;
     int sending_ = 0;  // commands not yet answered: until then what is shown of the machine is from before them

@@ -5,7 +5,6 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHeaderView>
-#include <QKeyEvent>
 #include <QLineEdit>
 #include <QTableWidget>
 #include <QUuid>
@@ -470,12 +469,6 @@ void FirstSetup::accept() {
         problem_->setText(e.what());
         problem_->show();
     }
-}
-
-void FirstSetup::keyPressEvent(QKeyEvent *event) {
-    // Escape stops a running job here too, as it does in the main window.
-    if (event->key() == Qt::Key_Escape && bool_of(editor_.status(), "active")) QApplication::sendEvent(editor_.window(), event);
-    else QDialog::keyPressEvent(event);
 }
 
 void FirstSetup::reject() {
