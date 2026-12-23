@@ -73,7 +73,9 @@ class Page:
 
     def run(self, body):
         self.value(
-            'window.__done=null;(async()=>{' + body + '})().then(v=>{__done=JSON.stringify({value:v??null})},e=>{__done=JSON.stringify({error:String(e)})});1'
+            'window.__done=null;(async()=>{'
+            + body
+            + '})().then(v=>{__done=JSON.stringify({value:v??null})},e=>{__done=JSON.stringify({error:String(e)})});1'
         )
         while not (done := self.value('window.__done')):
             pass
@@ -98,7 +100,9 @@ def script(step, projects):
     if kind == 'prompt':
         return f'prompts={quote([value for _, value in rest[1]])};await press({quote(rest[0])});'
     if kind == 'button':
-        return f"await press([...document.querySelectorAll('button')].find(b=>b.textContent.trim()==={quote(rest[0])}));"
+        return (
+            f"await press([...document.querySelectorAll('button')].find(b=>b.textContent.trim()==={quote(rest[0])}));"
+        )
     if kind == 'tab':
         return f"await press('design-tab-{rest[0]}');"
     if kind == 'cmd':
@@ -127,7 +131,8 @@ def main():
     entries = json.loads(DATA.read_text(encoding='utf-8'))
     projects = {entry['name']: entry['project'] for entry in entries}
     server = subprocess.Popen(  # noqa: S603 - the program built here
-        [program('kerfkite-studio', variable='KERFKITE_STUDIO'), '--port', str(PORT), '--static', str(STATIC)], stdout=subprocess.DEVNULL
+        [program('kerfkite-studio', variable='KERFKITE_STUDIO'), '--port', str(PORT), '--static', str(STATIC)],
+        stdout=subprocess.DEVNULL,
     )
     try:
         time.sleep(1)
