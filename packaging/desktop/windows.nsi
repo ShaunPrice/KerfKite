@@ -181,7 +181,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStudio} "The workshop for your account, with KerfKite Studio in the Start menu."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "A KerfKite Studio icon on your desktop. Double-click it to start the workshop."
 !if /FileExists "desktop\kerfkite-desktop.exe"
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecEditor} "The editor as a program of its own, without a browser, with Qt (LGPL 3) kept as separate files. It opens the same project files."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecEditor} "The editor as a program of its own, without a browser. It uses Qt (LGPL 3), kept as separate files."
 !endif
 !if /FileExists "step\kerfkite-step.exe"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStep} "Read and write STEP files of parts and surfaces, with Open CASCADE Technology (LGPL 2.1), kept as separate files."
