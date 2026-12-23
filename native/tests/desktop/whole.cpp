@@ -8,6 +8,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QToolButton>
+#include <map>
 
 #include "../../desktop/form.hpp"
 #include "../../desktop/side_panel.hpp"
@@ -341,9 +342,136 @@ void between_parts() {
     b.document().mark_saved();
 }
 
+// ---- the web editor's own projects, made again here step by step
+
+const Json *part(const Json &of, const std::string &name) {
+    const auto found = of.find(name);
+    return found == of.end() ? nullptr : &*found;
+}
+
+// Where two projects differ, or nothing. Names made at random differ, and a layer that is not named is the default one.
+std::string unlike(const Json &got, const Json &want, const std::string &at = "$") {
+    if (want.is_number() && got.is_number()) {
+        const double a = got.get<double>(), b = want.get<double>();
+        return std::fabs(a - b) <= 2e-5 * std::max(1.0, std::fabs(b)) ? "" : at + ": " + got.dump() + " for " + want.dump();
+    }
+    if (want.is_string() && got.is_string()) {
+        const std::string a = got.get<std::string>(), b = want.get<std::string>();
+        const bool made = a.size() == b.size() && a.size() >= 32;
+        return a == b || made ? "" : at + ": " + a + " for " + b;
+    }
+    if (want.is_array() && got.is_array()) {
+        if (got.size() != want.size()) return at + ": " + std::to_string(got.size()) + " for " + std::to_string(want.size());
+        for (size_t i = 0; i < want.size(); ++i)
+            if (const std::string found = unlike(got.at(i), want.at(i), at + "[" + std::to_string(i) + "]"); !found.empty()) return found;
+        return "";
+    }
+    if (want.is_object() && got.is_object()) {
+        for (const auto &item : want.items()) {
+            const Json *own = part(got, item.key());
+            if (!own) return at + "." + item.key() + " is missing";
+            if (const std::string found = unlike(*own, item.value(), at + "." + item.key()); !found.empty()) return found;
+        }
+        for (const auto &item : got.items())
+            if (!part(want, item.key()) && item.key() != "designLayerId" && item.key() != "rotationPivot") return at + "." + item.key() + " is not the web editor's";
+        return "";
+    }
+    // A parameter is a number in one and the text of a number in the other: the web editor reads either.
+    if (want.is_string() && got.is_number()) return QString::fromStdString(want.get<std::string>()).toDouble() == got.get<double>() ? "" : at;
+    return got == want ? "" : at + ": " + got.dump() + " for " + want.dump();
+}
+
+void set_field(Bench &b, const std::string &name, const Json &value) {
+    QWidget *field = b.window.findChild<QWidget *>(QString::fromStdString(name));
+    if (!field) return check(false, ("no " + name).c_str(), __LINE__);
+    if (auto *number = qobject_cast<QDoubleSpinBox *>(field)) number->setValue(value.get<double>());
+    else if (auto *button = qobject_cast<QAbstractButton *>(field)) button->isChecked() != value.get<bool>() ? button->click() : void();
+    else if (auto *line = qobject_cast<QLineEdit *>(field)) {
+        line->setText(QString::fromStdString(value.is_string() ? value.get<std::string>() : value.dump()));
+        emit line->textEdited(line->text());
+        emit line->editingFinished();
+    } else if (auto *box = qobject_cast<QComboBox *>(field)) {
+        const QString wanted = QString::fromStdString(value.get<std::string>());
+        const int at = std::max(box->findData(wanted), box->findText(wanted));
+        check(at >= 0, ("no choice of " + name).c_str(), __LINE__);
+        box->setCurrentIndex(at);
+        emit box->activated(at);
+    }
+}
+
+void made_as_the_web_editor_makes_it() {
+    const Json entries = Json::parse(read_file(source_file("native/tests/data/web-editor.json"), 10000000));
+    std::map<std::string, const Json *> projects;
+    for (const Json &entry : entries) projects[entry.at("name").get<std::string>()] = &entry.at("project");
+    const Json first = Json::parse(R"({"mode":"router","protocol":"grbl","operation":"line","feed":600,"power":1000,"depth":1,"step":0.5,"width":400,"height":300,
+        "laser_pattern":"continuous","lead_shape":"straight","lead_in":0,"passes":1,"tool_diameter":3.175,"stepover":1,"safe":5,"plunge":100,"pen_lift":"z",
+        "pen_nib":0,"knife_offset":0.25,"interval":0.2,"kerf":0.1,"pen_up_power":0})");
+    Bench b(false);
+    int made = 0;
+    // Until what the last step began is finished and shown.
+    const auto calm = [&](int milliseconds) {
+        settle(b, milliseconds);
+        b.until([&] { return !b.said().endsWith(QString::fromUtf8("…")) && !b.find<QLabel>("solid-status")->text().endsWith(QString::fromUtf8("…")); });
+        settle(b, 15);
+    };
+    const auto click = [&](std::string name) {
+        if (name == "rect") name = "rectangle";
+        if (auto *button = b.window.findChild<QAbstractButton *>(QString::fromStdString(name))) button->click();
+        else if (auto *entry = b.window.findChild<QAction *>(QString::fromStdString(name))) entry->trigger();
+        else check(false, ("no " + name).c_str(), __LINE__);
+        calm(15);
+    };
+    for (const Json &entry : entries) {
+        const Json *steps = part(entry, "steps");
+        if (!steps) continue;
+        const std::string name = entry.at("name").get<std::string>();
+        begin(b);
+        b.document().edit([&](Document::Parts &parts) {
+            for (const auto &item : first.items()) parts.settings[item.key()] = item.value();
+        });
+        b.editor().act([] {});
+        for (const Json &step : *steps) {
+            const std::string kind = step.at(0).get<std::string>();
+            if (kind == "set") set_field(b, step.at(1).get<std::string>(), step.at(2));
+            else if (kind == "click") click(step.at(1).get<std::string>());
+            else if (kind == "button") click(step.at(2).get<std::string>());
+            else if (kind == "checkall") click("layoutAll");
+            else if (kind == "tab") click("tab_3d_cad");
+            else if (kind == "wait") calm(static_cast<int>(step.at(1).get<double>()) / 2);
+            else if (kind == "sel") {
+                std::vector<size_t> all;
+                for (const Json &index : step.at(1)) all.push_back(static_cast<size_t>(index.get<double>()));
+                b.editor().select(all);
+            } else if (kind == "prompt") {
+                for (const Json &field : step.at(2)) set_field(b, field.at(0).get<std::string>(), field.at(1));
+                click(step.at(1).get<std::string>());
+            } else if (kind == "cmd") {
+                set_field(b, "cad-command", step.at(1));
+                click("cad-command-run");
+            } else if (kind == "load") {
+                b.document().mark_saved();
+                CHECK(b.editor().open_project(projects.at(step.at(1).get<std::string>())->dump(), "Opened."));
+                calm(60);
+            } else if (kind == "file")
+                set_field(b, step.at(1).get<std::string>(), Json(source_file("tests/pcb/" + QString::fromStdString(step.at(2).get<std::string>())).toStdString()));
+            else check(false, ("no step " + kind).c_str(), __LINE__);
+        }
+        Json got = b.document().content(), want = entry.at("project");
+        for (const char *key : {"paths", "operations", "path_depths", "path_powers"}) got["settings"].erase(key);
+        got.erase("metadata"), want.erase("metadata");
+        const std::string found = unlike(got, want);
+        ++made;
+        if (!found.empty()) check(false, (name + ": " + found.substr(0, 200)).c_str(), __LINE__);
+    }
+    std::printf("projects made as the web editor makes them: %d\n", made);
+    CHECK(made > 50);
+    b.document().mark_saved();
+}
+
 }  // namespace
 
 void test_whole() {
+    made_as_the_web_editor_makes_it();
     between_parts();
     small_screen();
     sections_in_view();

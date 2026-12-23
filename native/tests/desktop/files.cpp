@@ -16,12 +16,7 @@ using namespace bench;
 namespace {
 
 // The repository's fixtures, wherever this is run from.
-QString fixture(const char *name) {
-    for (const QString &from : {QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/../../..", QCoreApplication::applicationDirPath() + "/../..", QDir::currentPath()})
-        if (QFile::exists(from + "/tests/pcb/" + name)) return QDir::cleanPath(from + "/tests/pcb/" + name);
-    std::printf("no fixture %s\n", name);
-    return QString();
-}
+QString fixture(const char *name) { return source_file(QString("tests/pcb/") + name); }
 
 struct Desk : Bench {
     Desk() : Bench(false) {}
