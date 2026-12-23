@@ -6,7 +6,6 @@
 #include "pendant.hpp"
 #include "profiles.hpp"
 #include "setup_tools.hpp"
-#include "words.hpp"
 
 namespace kerfkite {
 namespace desktop {

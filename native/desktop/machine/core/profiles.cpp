@@ -91,12 +91,12 @@ std::vector<Reported> reported(const Json &status, const Json &report) {
         const std::string axes[] = {"X", "Y", "Z"};
         for (int k = 0; k < 3; ++k) amount(130 + k, axes[k] + " travel", " mm");
         for (int k = 0; k < 3; ++k) amount(110 + k, axes[k] + " fastest feed", " mm/min");
-        for (int k = 0; k < 3; ++k) amount(100 + k, axes[k] + " steps for a millimetre", "");
         choice(22, "Homing", "On: the machine finds its own corner with Home", "Off: there is no Home; set work zero by hand each time");
         choice(20, "Soft limits", "On: the controller refuses moves beyond its travel", "Off: the controller does not guard its travel");
         choice(21, "Limit switches stop the machine", "Yes", "No");
         choice(32, "Laser mode", "On: for a laser", "Off: for a router or spindle");
         amount(30, "Spindle maximum (or laser power maximum)", "");
+        for (int k = 0; k < 3; ++k) amount(100 + k, axes[k] + " steps for a millimetre", "");
     }
     const Json *settings = find(report, "settings");
     const struct {
