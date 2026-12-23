@@ -8,6 +8,7 @@
 
 #include <array>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,8 @@ public:
     // value removes it.
     Json extra(const std::string &name) const;
     void set_extra(const std::string &name, Json value);
+    // Keeps what no job depends on (a quote, a timing) with the project: no step to undo, and a preview stays current.
+    void keep_extra(const std::string &name, Json value);
     const Json &extras() const { return state_.extras; }
     // The file's name, notes and author.
     Json metadata() const;
@@ -75,8 +78,11 @@ public:
     void redo();
     // Counts every change: a preview belongs to the count it was made at.
     unsigned long long revision() const { return revision_; }
-    bool modified() const { return revision_ != saved_; }
-    void mark_saved() { saved_ = revision_; }
+    bool modified() const { return revision_ != saved_ || kept_since_; }
+    void mark_saved() {
+        saved_ = revision_;
+        kept_since_ = false;
+    }
 
     // The job request for this drawing, as the web editor's project() makes it: layer by layer, each object with
     // its layer's settings and its own over the general ones.
@@ -91,6 +97,7 @@ private:
     const Json &layer_of(const Json &object, const Json &rows) const;
     void changing(State before);
     void changing() { changing(state_); }
+    void step_to(State state);
     size_t add(const char *name, Json path);
     Json &path_object(size_t index);
 
@@ -99,6 +106,8 @@ private:
     static size_t weight(const State &state);
     std::vector<State> past_, future_;
     size_t held_ = 0;  // points in past_
+    std::set<std::string> kept_;  // the extras of keep_extra: undo and redo leave them
+    bool kept_since_ = false;     // one of them changed since the file was saved
     unsigned long long revision_ = 1, saved_ = 1;
 };
 
