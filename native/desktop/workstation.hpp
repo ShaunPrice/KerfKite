@@ -30,6 +30,11 @@ public:
     void ask(const char *method, const std::string &path, Json data, Answer answer);
     // The same for what moves or changes the machine: a stop asked for meanwhile takes its place.
     void command(const std::string &path, Json data, Answer answer);
+    // Work that asks the design routes, any number of them, on threads of its own: a long calculation does not hold back
+    // a command to the machine. What it throws is the answer's "error". A route answers in JSON; a file (STL, STEP) has
+    // its bytes in "file"; a refusal is thrown.
+    using Route = std::function<Json(const char *path, const Json &data)>;
+    void work(std::function<Json(const Route &)> job, Answer answer);
     // On a thread of its own: a stop does not queue behind anything asked before it, and what is still queued is
     // not sent after it.
     void stop(Answer answer);
@@ -43,7 +48,7 @@ private:
     bool hardware_;
     server::Studio studio_;
     std::atomic<unsigned> stops_{0};
-    QThreadPool ordinary_, urgent_;
+    QThreadPool ordinary_, urgent_, design_;
 };
 
 }  // namespace desktop

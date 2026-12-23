@@ -1,7 +1,11 @@
 #include "workstation.hpp"
 
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QPointer>
 #include <utility>
+
+#include "kerfkite/errors.hpp"
 
 namespace kerfkite {
 namespace desktop {
@@ -11,6 +15,14 @@ namespace {
 server::Options options(bool enable_hardware) {
     server::Options out;
     out.enable_hardware = enable_hardware;
+    // STEP exchange: the Open CASCADE add-on beside this program, or the one KERFKITE_STEP names.
+    QString step = qEnvironmentVariable("KERFKITE_STEP");
+#ifdef Q_OS_WIN
+    if (step.isEmpty()) step = QCoreApplication::applicationDirPath() + "/kerfkite-step.exe";
+#else
+    if (step.isEmpty()) step = QCoreApplication::applicationDirPath() + "/kerfkite-step";
+#endif
+    if (QFileInfo::exists(step)) out.step_program = step.toStdString();
     return out;
 }
 
@@ -21,12 +33,14 @@ Workstation::Workstation(bool enable_hardware, server::MachineOptions machine, Q
     // In turn, as one browser's requests are: a jog asked for before a zero is sent before it.
     ordinary_.setMaxThreadCount(1);
     urgent_.setMaxThreadCount(1);
+    design_.setMaxThreadCount(2);
 }
 
 Workstation::~Workstation() { close(); }
 
 void Workstation::close() {
     ordinary_.clear();
+    design_.clear();
     if (server::truthy(server::member(studio_.device().status(), "active"))) {
         Json stop = Json::object();
         stop["action"] = "reset";
@@ -34,6 +48,7 @@ void Workstation::close() {
     }
     ordinary_.waitForDone();
     urgent_.waitForDone();
+    design_.waitForDone();
     studio_.device().disconnect();
 }
 
@@ -47,7 +62,10 @@ Json Workstation::call(const char *method, const std::string &path, const Json &
     if (request.method == "POST") request.body = data.dump();
     Json out;
     try {
-        out = Json::parse(studio_.handle(request).body, nullptr, false);
+        const http::Response response = studio_.handle(request);
+        for (const auto &header : response.headers)
+            if (header.first == "Content-Type" && (header.second == "model/stl" || header.second == "model/step")) out["file"] = response.body;
+        if (out.is_null()) out = Json::parse(response.body, nullptr, false);
     } catch (const std::exception &e) {
         out = Json::object();
         out["error"] = std::string(e.what());
@@ -85,6 +103,29 @@ void Workstation::ask(const char *method, const std::string &path, Json data, An
 
 void Workstation::command(const std::string &path, Json data, Answer answer) {
     ask_on(ordinary_, "POST", path, std::move(data), std::move(answer), true);
+}
+
+void Workstation::work(std::function<Json(const Route &)> job, Answer answer) {
+    QPointer<Workstation> alive(this);
+    design_.start([this, alive, job = std::move(job), answer = std::move(answer)] {
+        Json result;
+        try {
+            result = job([this](const char *path, const Json &data) {
+                Json out = call(data.is_null() ? "GET" : "POST", path, data);
+                if (out.is_object() && out.contains("error")) throw ValueError(out.at("error").is_string() ? out.at("error").get<std::string>() : "Request failed");
+                return out;
+            });
+        } catch (const std::exception &e) {
+            result = Json::object();
+            result["error"] = std::string(e.what());
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [alive, answer, result] {
+                if (alive && answer) answer(result);
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void Workstation::stop(Answer answer) {
