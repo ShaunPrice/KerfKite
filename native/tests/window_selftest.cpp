@@ -172,6 +172,10 @@ void controller() {
 
 int main(int argc, char **argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
+#ifdef _WIN32
+    // Off screen, Qt does not ask Windows for its fonts: without any, every label has the width of empty boxes.
+    if (qEnvironmentVariableIsEmpty("QT_QPA_FONTDIR")) qputenv("QT_QPA_FONTDIR", qgetenv("WINDIR") + "\\Fonts");
+#endif
     QApplication application(argc, argv);
     if (argc > 1 && QString(argv[1]) != "-") pictures = argv[1];
     // The questions before a machine moves are answered as an operator who means it.
