@@ -107,6 +107,27 @@ if(KERFKITE_GO)
     VERBATIM)
   add_dependencies(kerfkite-pendant-tls kerfkite-studio)
 endif()
+# The desktop editor (desktop/): a window over the core and the workstation's routes, in one program. Built with
+# -DKERFKITE_DESKTOP=ON where Qt 6 is installed, and linked to Qt's shared libraries, so that they stay files that
+# can be replaced (LGPL 3). Only Qt Core, Gui and Widgets. Its document has no Qt in it and is tested everywhere.
+option(KERFKITE_DESKTOP "Build the native desktop editor (needs Qt 6)" OFF)
+add_library(kerfkite_document STATIC desktop/document.cpp desktop/machine_view.cpp)
+target_link_libraries(kerfkite_document PUBLIC kerfkite_core)
+add_executable(kerfkite_document_selftest tests/document_selftest.cpp)
+target_link_libraries(kerfkite_document_selftest PRIVATE kerfkite_document)
+if(KERFKITE_DESKTOP)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets)
+  set(CMAKE_AUTOMOC ON)
+  add_library(kerfkite_window STATIC desktop/canvas.cpp desktop/canvas.hpp desktop/main_window.cpp desktop/main_window.hpp desktop/workstation.cpp
+    desktop/workstation.hpp)
+  target_compile_definitions(kerfkite_window PUBLIC KERFKITE_VERSION="${KERFKITE_VERSION}")
+  target_link_libraries(kerfkite_window PUBLIC kerfkite_document kerfkite_server Qt6::Widgets)
+  add_executable(kerfkite-desktop WIN32 desktop/main.cpp)
+  target_link_libraries(kerfkite-desktop PRIVATE kerfkite_window)
+  add_executable(kerfkite_window_selftest tests/window_selftest.cpp)
+  target_link_libraries(kerfkite_window_selftest PRIVATE kerfkite_window)
+  set(CMAKE_AUTOMOC OFF)
+endif()
 # STEP exchange through Open CASCADE (LGPL 2.1 with the OCCT exception): a program of its own, kerfkite-step, linked
 # to Open CASCADE's shared libraries so that they stay files that can be replaced. Built when Open CASCADE is found
 # (-DOpenCASCADE_DIR=<its lib/cmake/opencascade>); without it the server answers that STEP needs Open CASCADE.
@@ -183,6 +204,10 @@ add_test(NAME selftest COMMAND kerfkite_selftest)
 # The controller transports against scripted firmware on a virtual clock.
 add_test(NAME machine COMMAND kerfkite_machine_selftest)
 add_test(NAME controller COMMAND kerfkite_controller_selftest)
+add_test(NAME document COMMAND kerfkite_document_selftest)
+if(KERFKITE_DESKTOP)
+  add_test(NAME window COMMAND kerfkite_window_selftest)
+endif()
 # The workstation server against the editor's files: a simulator and a scripted controller, the loopback only;
 # with the pendant's TLS relay and the STEP add-on where they are built.
 set(KERFKITE_SERVER_TEST ${CMAKE_CURRENT_SOURCE_DIR}/../studio/static)
