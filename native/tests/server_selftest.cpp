@@ -359,6 +359,11 @@ void levelling() {
     CHECK(client.post("/api/command", Json::parse(R"({"action": "zero"})")).status == 200);
     CHECK(parsed(client.get("/api/level")).at("surface").is_null());
     CHECK_TEXT(error_of(client.post("/api/run", run)), "Probe the stock surface before");
+    // Heights and places measured with other steps per millimetre are not those of the machine any more.
+    CHECK(idle(client));
+    studio.level_surface = Json::parse(R"({"offsets": [0, 0.1]})");
+    CHECK(client.post("/api/setup/setting", Json::parse(R"({"confirmed": true, "key": "100", "value": 81})")).status == 200);
+    CHECK(studio.level_surface.is_null());
 }
 
 void phone_start() {
