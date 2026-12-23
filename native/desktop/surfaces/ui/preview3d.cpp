@@ -165,6 +165,7 @@ void add_preview_3d(Editor &editor) {
     auto *dock = new Preview3D(editor);
     window->addDockWidget(Qt::BottomDockWidgetArea, dock);
     dock->hide();
+    window->resizeDocks({dock}, {340}, Qt::Vertical);
     QAction *action = editor.add_action("View", "preview_3d", "&3D preview", QKeySequence("Ctrl+3"), [dock] {
         dock->setVisible(!dock->isVisible());
         if (dock->isVisible()) dock->raise();

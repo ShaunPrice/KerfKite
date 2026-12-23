@@ -75,6 +75,7 @@ public:
         cutter_->setObjectName("reliefCutter");
         make_ = push("makeRelief", "Generate relief contours", &editor, [this] { make(); });
         column->addWidget(make_);
+        column->addWidget(status_ = status_line("reliefStatus"));
         column->addWidget(hint("White is stock top; black is maximum depth. Image maps go up to 1024 points a side, STL maps up to 128. Large maps need a wider stepover to stay within 100,000 path "
                                "points. Nonzero allowance creates a roughing surface. Clear cutter overhang at map edges. STL is viewed from +Z; undercuts cannot be machined."));
         connect(&editor, &Editor::changed, this, [this] { show(); });
@@ -153,7 +154,7 @@ private:
             [this](const Json &answer, const Json &request) {
                 try {
                     if (source_.check) source_.check();
-                    apply(editor_, add_relief(drawing_of(editor_), file_name(), answer, source_.link ? source_.link(request, answer) : Json()));
+                    apply(editor_, add_relief(drawing_of(editor_), file_name(), answer, source_.link ? source_.link(request, answer) : Json()), status_);
                 } catch (const std::exception &e) {
                     editor_.say(e.what(), true);
                 }
@@ -172,7 +173,7 @@ private:
     unsigned chosen_ = 0, document_ = 0;
     QDoubleSpinBox *x_, *y_, *width_, *height_, *depth_, *allowance_, *resolution_;
     QComboBox *shape_;
-    QLabel *name_, *cutter_;
+    QLabel *name_, *cutter_, *status_;
     QPushButton *make_;
 };
 
@@ -199,6 +200,7 @@ public:
         });
         make_ = push("makeRoughing", "Add roughing passes", &editor, [this] { make(); });
         column->addWidget(make_);
+        column->addWidget(status_ = status_line("roughingStatus"));
     }
 
 private:
@@ -207,7 +209,7 @@ private:
         relief_.ask("/api/relief-roughing", make_, "Calculating roughing passes…", [ask](Json request) { return roughing_request(std::move(request), ask); },
                     [this, ask](const Json &answer, const Json &) {
                         try {
-                            apply(editor_, add_roughing(drawing_of(editor_), relief_.file_name(), answer, ask));
+                            apply(editor_, add_roughing(drawing_of(editor_), relief_.file_name(), answer, ask), status_);
                         } catch (const std::exception &e) {
                             editor_.say(e.what(), true);
                         }
@@ -218,7 +220,7 @@ private:
     Relief &relief_;
     QComboBox *strategy_;
     QDoubleSpinBox *tool_, *step_, *allowance_, *stepover_;
-    QLabel *stepover_label_;
+    QLabel *stepover_label_, *status_;
     QPushButton *make_;
 };
 

@@ -2,6 +2,8 @@
 #include <QImage>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSlider>
 #include <algorithm>
 #include <fstream>
@@ -39,6 +41,17 @@ void draw(Bench &b, const std::string &objects) {
 }
 std::string name(Bench &b, size_t i) { return b.document().objects().at(i).at("name").get<std::string>(); }
 const Json &own(Bench &b, size_t i) { return b.document().objects().at(i).at("operationSettings"); }
+void picture(Bench &b, const char *name, const char *widget) {  // with that widget in view
+    if (pictures.isEmpty()) return;
+    auto *at = b.find<QWidget>(widget);
+    for (QWidget *each = at; each; each = each->parentWidget())
+        if (auto *area = qobject_cast<QScrollArea *>(each)) {
+            for (int i = 0; i < 3; ++i) QApplication::processEvents();
+            area->verticalScrollBar()->setValue(at->mapTo(area->widget(), QPoint()).y() - 20);
+        }
+    for (int i = 0; i < 3; ++i) QApplication::processEvents();
+    b.picture(name);
+}
 bool previewed(Bench &b) {
     b.press("preview");
     return b.until([&] { return b.said() == "Preview ready." || (!b.said().startsWith("Working") && !b.editor().preview_current()); }, 60000) && b.editor().preview_current();
@@ -64,7 +77,7 @@ void joinery() {
             CHECK(p[2] <= q[0] || q[2] <= p[0] || p[3] <= q[1] || q[3] <= p[1]);
         }
     CHECK(previewed(b) && has_line(b.editor().preview(), "Z-6.000") && has_line(b.editor().preview(), "Z-3.000"));
-    b.picture("surfaces-wizards");
+    picture(b, "surfaces-wizards", "wizardKind");
     b.act("undo");
     CHECK(b.document().objects().empty());
     set(b, "boxWidth", 2);
@@ -106,7 +119,7 @@ void joinery() {
     CHECK(b.find<QDoubleSpinBox>("inlayAngle")->isVisible() && !b.find<QDoubleSpinBox>("inlayClearance")->isVisible());
     b.press("inlayMake");
     CHECK(b.says("V inlay added") && b.document().objects().size() == 7 && own(b, 6).at("operation") == Json("vcarve") && own(b, 6).contains("v_start_depth"));
-    b.picture("surfaces-joinery");
+    picture(b, "surfaces-joinery", "inlayKind");
 
     // Two brackets nest into each other when they may be turned.
     draw(b, R"([{"name":"A","paths":[[[100,100],[160,100],[160,120],[120,120],[120,160],[100,160],[100,100]]]},
@@ -164,7 +177,8 @@ void relief() {
     CHECK(b.says("no more than the cutter diameter"));
     set(b, "roughStepover", 2.5);
     b.press("makeRoughing");
-    CHECK(b.says("Roughing added: 4 levels of 2 mm") && b.document().objects().size() == 2);
+    CHECK(b.says("Roughing added: 4 levels of 2 mm") && b.document().objects().size() == 2 && shown(b, "roughingStatus") == b.said());
+    picture(b, "surfaces-roughing", "roughStrategy");
     CHECK(name(b, 0) == "Relief roughing · pyramid.stl" && name(b, 1) == "Relief · pyramid.stl");
     CHECK(own(b, 0).at("tool_id") == Json(1) && own(b, 1).at("tool_id") == Json(2) && own(b, 1).at("tool_name") == Json("Finishing · 3.175 mm ball"));
     choose(b, "roughStrategy", "adaptive");
@@ -200,11 +214,11 @@ void relief() {
     QImage rings(512, 512, QImage::Format_RGB32);
     for (int y = 0; y < 512; ++y)
         for (int x = 0; x < 512; ++x) rings.setPixel(x, y, qRgb((x * x + y * y) / 97 % 256, 90, 200));
-    const QString picture = b.folder.filePath("rings.png");
-    CHECK(rings.save(picture));
+    const QString image = b.folder.filePath("rings.png");
+    CHECK(rings.save(image));
     settings(b, {{"tool_diameter", 6}, {"stepover", 1.2}});
     b.editor().act([&] { b.document().edit([](Document::Parts &parts) { parts.objects = Json::array(); }); });
-    use_relief_file(b.editor(), picture);
+    use_relief_file(b.editor(), image);
     for (const auto &[field, value] : {std::pair{"reliefWidth", 100.0}, {"reliefHeight", 100.0}, {"reliefDepth", 3.0}, {"reliefResolution", 512.0}}) set(b, field, value);
     b.press("makeRelief");
     CHECK(b.until([&] { return b.document().objects().size() == 1; }, 30000) && name(b, 0) == "Relief · rings.png");
@@ -212,7 +226,7 @@ void relief() {
     set(b, "reliefX", 700);
     b.press("makeRelief");
     CHECK(b.until([&] { return b.said() == "Relief exceeds the work area."; }, 30000));
-    write_file(picture, "not a picture");
+    write_file(image, "not a picture");
     b.press("makeRelief");
     CHECK(b.says("The image could not be read"));
 
@@ -228,7 +242,7 @@ void relief() {
     current = false;
     b.press("makeRelief");
     CHECK(b.says("earlier CAD revision") && b.document().objects().size() == 2);
-    b.picture("surfaces-relief");
+    picture(b, "surfaces-relief", "reliefPlace");
 }
 
 void rotary() {
@@ -267,7 +281,7 @@ void rotary() {
     QApplication::processEvents();
     CHECK(b.find<QSlider>("rotaryProgress")->value() == held);
     b.find<QSlider>("rotaryProgress")->setValue(1000);
-    b.picture("surfaces-rotary");
+    picture(b, "surfaces-rotary", "rotaryStatus");
     const QString file = b.folder.filePath("wrapped.nc");
     auto *panel = b.find<QWidget>("rotaryPanel");
     CHECK(surfaces::export_rotary(panel, file));
@@ -362,7 +376,7 @@ void tiles() {
         ++moves;
     }
     CHECK(moves > 2);
-    b.picture("surfaces-tiles");
+    picture(b, "surfaces-tiles", "tilePlan");
     b.press("connect");
     CHECK(idle(b));
     b.press("tile_run_0_0");
@@ -416,7 +430,7 @@ void fixtures() {
     CHECK(previewed(b));
     b.press("fixtureCheck");
     CHECK(b.until([&] { return shown(b, "fixtureResults").contains("touches Workshop clamp"); }));
-    b.picture("surfaces-fixtures");
+    picture(b, "surfaces-fixtures", "fixture_diameter");
     b.press("fixtureAdd");
     CHECK(b.document().extra("fixtureSetup").at("fixtures").size() == 2 && shown(b, "fixtureResults").isEmpty());
     b.press("clamp0_remove");

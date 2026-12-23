@@ -52,12 +52,13 @@ public:
         carved->add("Plug left above the surface", above_ = number_field("inlayAbove", .2, 25, 1.5, 2, .1, "mm"), true);
         QPushButton *make = push("inlayMake", "Make pocket and plug", &editor, [] {});
         column->addWidget(make);
+        column->addWidget(inlay_status_ = status_line("inlayStatus"));
         connect(make, &QPushButton::clicked, this, [this, make] {
             InlayRequest ask;
             ask.v = kind_->currentData() == "v";
             ask.tool = tool_->value(), ask.clearance = clearance_->value(), ask.angle = angle_->value(), ask.v_diameter = diameter_->value();
             ask.depth = depth_->value(), ask.start = start_->value(), ask.above = above_->value();
-            worker_.change(editor_, make, [drawing = drawing_of(editor_), ask] { return add_inlay(drawing, ask); });
+            worker_.change(editor_, make, inlay_status_, [drawing = drawing_of(editor_), ask] { return add_inlay(drawing, ask); });
         });
         connect(kind_, &QComboBox::currentIndexChanged, this, [this] { show_kind(); });
         show_kind();
@@ -73,8 +74,9 @@ public:
         nesting->add("Margin at the sheet edge", margin_ = number_field("nestMargin", 0, 100, 2, 2, .5, "mm"));
         QPushButton *nest = push("nestApply", "Nest parts", &editor, [] {});
         column->addWidget(nest);
+        column->addWidget(nest_status_ = status_line("nestStatus"));
         connect(nest, &QPushButton::clicked, this, [this, nest] {
-            worker_.change(editor_, nest, [drawing = drawing_of(editor_), gap = gap_->value(), margin = margin_->value(), step = turns_->currentData().toDouble()] {
+            worker_.change(editor_, nest, nest_status_, [drawing = drawing_of(editor_), gap = gap_->value(), margin = margin_->value(), step = turns_->currentData().toDouble()] {
                 return nest_objects(drawing, gap, margin, step);
             });
         });
@@ -114,7 +116,7 @@ private:
     Worker worker_;
     QComboBox *side_, *kind_, *turns_;
     QDoubleSpinBox *radius_, *tool_, *clearance_, *angle_, *diameter_, *depth_, *start_, *above_, *gap_, *margin_;
-    QLabel *tool_label_, *clearance_label_;
+    QLabel *tool_label_, *clearance_label_, *inlay_status_, *nest_status_;
     QWidget *v_;
     double offered_ = 0;
 };

@@ -1,4 +1,3 @@
-#include <QPointer>
 #include <memory>
 
 #include "panel.hpp"
@@ -12,7 +11,7 @@ Drawing drawing_of(Editor &editor) {
     return {editor.document().objects(), editor.document().settings(), layer.isEmpty() ? "default" : text(layer), editor.selected()};
 }
 
-bool apply(Editor &editor, const Change &change) {
+bool apply(Editor &editor, const Change &change, QLabel *status) {
     const bool done = editor.act([&] {
         editor.document().edit([&](Document::Parts &parts) {
             parts.objects = change.objects;
@@ -22,7 +21,15 @@ bool apply(Editor &editor, const Change &change) {
     if (!done) return false;
     if (change.selected >= 0) editor.select({static_cast<size_t>(change.selected)});
     editor.say(text(change.message));
+    if (status) status->setText(text(change.message)), status->show();
     return true;
+}
+
+QLabel *status_line(const char *name) {
+    QLabel *made = hint(QString());
+    made->setObjectName(name);
+    made->hide();
+    return made;
 }
 
 QLabel *Fields::add(const QString &label, QWidget *field, bool whole_row) {
@@ -53,7 +60,7 @@ void Worker::run(std::function<Json()> work, std::function<void(const Json &, co
     });
 }
 
-void Worker::change(Editor &editor, QPushButton *button, std::function<Change()> work) {
+void Worker::change(Editor &editor, QPushButton *button, QLabel *status, std::function<Change()> work) {
     const unsigned long long revision = editor.document().revision();
     auto made = std::make_shared<Change>();
     button->setEnabled(false);
@@ -63,11 +70,11 @@ void Worker::change(Editor &editor, QPushButton *button, std::function<Change()>
             *made = work();
             return Json();
         },
-        [&editor, button = QPointer<QPushButton>(button), made, revision](const Json &, const std::string &error) {
-            if (button) button->setEnabled(true);
+        [&editor, button, status, made, revision](const Json &, const std::string &error) {
+            button->setEnabled(true);
             if (!error.empty()) editor.say(text(error), true);
             else if (revision != editor.document().revision()) editor.say("The drawing changed meanwhile. Try it again.", true);
-            else apply(editor, *made);
+            else apply(editor, *made, status);
         });
 }
 

@@ -116,7 +116,6 @@ void View3D::turn(double yaw, double pitch) {
     yaw_ = std::fmod(yaw_ + yaw, 360);
     pitch_ = std::max(-90.0, std::min(90.0, pitch_ + pitch));
     dirty_ = true;
-    if (fitted_) fit();
     update();
 }
 
@@ -145,10 +144,19 @@ void View3D::set_caption(const QString &text) {
     update();
 }
 
+// The corners of everything shown, from where the eye stands now. Turning keeps the scale, so that the work does not
+// swell and shrink under the hand.
 void View3D::fit() {
-    const double radius = std::max(1e-3, static_cast<double>((high_ - low_).length()) / 2);
-    scale_ = std::max(1e-3, 0.46 * std::min(width(), height()) / radius);
     shift_ = QPointF();
+    scale_ = 1;
+    const Camera at_one = camera();
+    double across = 1e-3, up = 1e-3;
+    for (int corner = 0; corner < 8; ++corner) {
+        const QVector3D p = at_one(QVector3D(corner & 1 ? high_.x() : low_.x(), corner & 2 ? high_.y() : low_.y(), corner & 4 ? high_.z() : low_.z()));
+        across = std::max(across, std::fabs(p.x() - at_one.x));
+        up = std::max(up, std::fabs(p.y() - at_one.y));
+    }
+    scale_ = std::max(1e-3, std::min(1e4, 0.44 * std::min(width() / across, height() / up)));
     fitted_ = true;
     dirty_ = true;
     update();

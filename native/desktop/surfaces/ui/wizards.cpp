@@ -64,9 +64,7 @@ public:
         column->addLayout(foot);
         foot->add("Gap between parts", gap_ = size("wizardGap", 0, 100, 6, 2, .5), true);
         column->addWidget(push("wizardAdd", "Add project to the design", &editor, [this] { add(); }));
-        column->addWidget(status_ = hint(QString()));
-        status_->setObjectName("wizardStatus");
-        status_->hide();
+        column->addWidget(status_ = status_line("wizardStatus"));
         connect(kind_, &QComboBox::currentIndexChanged, this, [this] { show_kind(); });
         show_kind();
     }

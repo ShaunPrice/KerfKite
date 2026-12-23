@@ -111,7 +111,7 @@ public:
             const QString chosen = QFileDialog::getSaveFileName(this, "Export rotary G-code", file_name(), "G-code (*.ngc *.nc)");
             if (!chosen.isEmpty()) export_to(chosen);
         }));
-        column->addWidget(confirmed_ = new QCheckBox("I verified the independent rotary drive, degrees calibration,\ntool, work zero and fixture for this program"));
+        column->addWidget(confirmed_ = new QCheckBox("I verified the independent rotary drive,\ndegrees calibration, tool, work zero\nand fixture for this program"));
         confirmed_->setObjectName("rotaryConfirmed");
         connect(confirmed_, &QCheckBox::toggled, this, [this] { allow(); });
         column->addWidget(run_ = push("rotaryRun", "Stream reviewed rotary job", &editor, [this] { run(); }));

@@ -15,8 +15,10 @@ namespace desktop {
 namespace surfaces {
 
 Drawing drawing_of(Editor &editor);
-// Makes the change one step to undo, selects what it says and says what it did; false when it was refused.
-bool apply(Editor &editor, const Change &change);
+// Makes the change one step to undo, selects what it says and says what it did; false when it was refused. A message
+// too long for the window's line stands whole in `status`, the panel's own.
+bool apply(Editor &editor, const Change &change, QLabel *status = nullptr);
+QLabel *status_line(const char *name);  // hidden until it has something to say
 
 // Labelled fields, two to a row.
 class Fields : public QGridLayout {
@@ -42,7 +44,7 @@ public:
     // done hears the answer, or what was wrong with it, on the window's thread.
     void run(std::function<Json()> work, std::function<void(const Json &answer, const std::string &error)> done);
     // Works out a change of the drawing and makes it, unless the drawing has changed meanwhile. The button waits.
-    void change(Editor &editor, QPushButton *button, std::function<Change()> work);
+    void change(Editor &editor, QPushButton *button, QLabel *status, std::function<Change()> work);
 
 private:
     QThreadPool pool_;
