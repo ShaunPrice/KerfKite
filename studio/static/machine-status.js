@@ -34,7 +34,8 @@
      home:idle||recover,
      unlock:recover||idle&&!!status.simulated,
      zero:idle,jog:idle,run:idle&&!status.position_lost,
-     hold:connected&&!status.error&&!HOLDING.includes(status.state),
+     // Something has to be moving: a job, or a jog or homing the controller reports.
+     hold:connected&&!status.error&&!HOLDING.includes(status.state)&&(active||!['Idle','Alarm'].includes(status.state)),
      resume:connected&&!status.error&&status.state==='Hold',
      reset:connected,
    };
