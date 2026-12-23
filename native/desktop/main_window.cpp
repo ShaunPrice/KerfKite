@@ -1,9 +1,12 @@
 #include "main_window.hpp"
 
 #include <QAction>
+#include <QActionGroup>
+#include <QApplication>
 #include <QBoxLayout>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -21,11 +24,16 @@
 #include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTimer>
+#include <QToolButton>
 
 #include "kerfkite/errors.hpp"
 #include "machine_view.hpp"
 #include "side_panel.hpp"
+
+// Outside every namespace, as Qt asks: the program's icon and guides are in a static library.
+static void load_files() { Q_INIT_RESOURCE(kerfkite_files); }
 
 namespace kerfkite {
 namespace desktop {
@@ -170,13 +178,17 @@ private:
 };
 
 MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *parent) : QMainWindow(parent), workstation_(workstation), store_(store) {
+    load_files();
     editor_ = std::make_unique<Host>(*this);
+    setWindowIcon(QIcon(":/kerfkite/icon.png"));
     setAcceptDrops(true);
     left_ = new SidePanel(false);
+    left_->setObjectName("design_tabs");
     for (const auto &[tab, name] : {std::pair{Tab::Design, "Design"}, {Tab::Solid, "3D CAD"}, {Tab::Properties, "Properties"}, {Tab::Layers, "Layers"},
                                     {Tab::Text, "Text"}, {Tab::Images, "Images"}, {Tab::Templates, "Templates"}, {Tab::Projects, "Projects"}, {Tab::Objects, "Objects"}})
         left_->add_tab(tab, name);
     right_ = new SidePanel(true);
+    right_->setObjectName("machine_tabs");
     for (const auto &[tab, name] : {std::pair{Tab::Cam, "CAM"}, {Tab::Relief, "3D relief"}, {Tab::Rotary, "Rotary"}, {Tab::Control, "Control"}, {Tab::Quote, "Quote"}})
         right_->add_tab(tab, name);
     auto *right = new QWidget;
@@ -184,23 +196,18 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     column->setContentsMargins(0, 0, 0, 0);
     column->addWidget(machine_bar());
     column->addWidget(right_, 1);
-    auto *split = new QSplitter;
-    split->addWidget(left_);
-    split->addWidget(workspace());
-    split->addWidget(right);
-    split->setStretchFactor(1, 1);
-    split->setSizes({380, 640, 400});
-    split->setChildrenCollapsible(false);
-    setCentralWidget(split);
+    split_ = new QSplitter;
+    split_->addWidget(left_);
+    split_->addWidget(workspace());
+    split_->addWidget(right);
+    split_->setStretchFactor(1, 1);
+    split_->setSizes({380, 640, 400});
+    split_->setChildrenCollapsible(false);
+    setCentralWidget(split_);
     pointer_ = new QLabel;
     statusBar()->addPermanentWidget(pointer_);
-    setStyleSheet(
-        "QLabel#notice{padding:8px;border-radius:4px;background:#fff5e6;border:1px solid #e5c08d;color:#6b4410}"
-        "QLabel#notice[error=\"true\"]{background:#fdeeee;border-color:#dcb5b5;color:#8a2323}"
-        "QPushButton#stop{background:#b3261e;color:white;font-weight:bold;padding:10px;border-radius:4px}"
-        "QPushButton#stop:disabled{background:#d9c3c1}"
-        "QLabel[hint=\"true\"]{color:#5a6b74}");
     menus();
+    set_colours();
     add_drawing(*editor_);
     add_artwork(*editor_);
     add_files(*editor_);
@@ -274,6 +281,7 @@ QWidget *MainWindow::workspace() {
 
 QWidget *MainWindow::machine_bar() {
     auto *panel = new QWidget;
+    panel->setObjectName("machine_bar");
     auto *column = new QVBoxLayout(panel);
     column->setContentsMargins(6, 6, 6, 0);
     state_ = new QLabel;
@@ -342,6 +350,9 @@ void MainWindow::menus() {
         const QString chosen = QFileDialog::getOpenFileName(this, "Open project", QString(), filter);
         if (!chosen.isEmpty()) open(chosen);
     });
+    recent_ = menu("File")->addMenu("Open &recent");
+    recent_->setObjectName("recent");
+    connect(recent_, &QMenu::aboutToShow, this, &MainWindow::fill_recent);
     const auto save_as = [this, filter] {
         const QString chosen = QFileDialog::getSaveFileName(this, "Save project", file_.isEmpty() ? "design.cncstudio.json" : file_, filter);
         return !chosen.isEmpty() && save_to(chosen);
@@ -371,6 +382,7 @@ void MainWindow::menus() {
     action("Edit", "redo", "&Redo", QKeySequence::Redo, [step] { step(&Document::redo); });
     action("View", "fit", "&Fit work area", QKeySequence("Ctrl+0"), [this] { canvas_->fit(); });
     action("View", "preview_action", "&Preview toolpath", QKeySequence("Ctrl+P"), [this] { generate(); });
+    add_appearance();
     action("Help", "about", "&About KerfKite", QKeySequence(), [this] {
         QMessageBox::about(this, "KerfKite",
                            "KerfKite desktop editor, " KERFKITE_VERSION
@@ -382,7 +394,7 @@ void MainWindow::menus() {
 // ---- the drawing ---------------------------------------------------------------------------------------------
 
 void MainWindow::say(const QString &text, bool error) {
-    statusBar()->setStyleSheet(error ? "color:#b3261e;font-weight:bold" : "");
+    statusBar()->setStyleSheet(error ? dark_ > 0 ? "color:#ff9a8f;font-weight:bold" : "color:#b3261e;font-weight:bold" : "");
     statusBar()->showMessage(text);
 }
 
@@ -412,7 +424,7 @@ void MainWindow::changed() {
     named_["undo"]->setEnabled(document_.can_undo());
     named_["redo"]->setEnabled(document_.can_redo());
     const QString name = file_.isEmpty() ? (document_.name().empty() ? "Untitled" : text(document_.name())) : QFileInfo(file_).fileName();
-    setWindowTitle(name + "[*] - KerfKite");
+    setWindowTitle(name + "[*] - " + program_);
     setWindowModified(document_.modified());
     emit editor_->changed();
     emit editor_->selection_changed();
@@ -437,6 +449,7 @@ bool MainWindow::open(const QString &name) {
     changed();
     canvas_->fit();
     emit editor_->document_replaced();
+    remember(name);
     say("Opened " + QFileInfo(name).fileName() + ".");
     return true;
 }
@@ -451,6 +464,7 @@ bool MainWindow::save_to(const QString &name) {
     file_ = name;
     document_.mark_saved();
     changed();
+    remember(name);
     say("Saved " + QFileInfo(name).fileName() + ".");
     return true;
 }
@@ -616,7 +630,148 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     }
     if (!may_discard()) return event->ignore();
     timer_->stop();
+    save_layout();
     event->accept();
+}
+
+// ---- the window itself -----------------------------------------------------------------------------------------
+
+void MainWindow::set_program(const QString &name) {
+    program_ = name;
+    changed();
+}
+
+void MainWindow::save_layout() {
+    Json kept = store_.read("window");
+    if (!kept.is_object()) kept = Json::object();
+    kept["geometry"] = saveGeometry().toBase64().toStdString();
+    kept["columns"] = split_->saveState().toBase64().toStdString();
+    kept["tabs"] = Json::array({Json(text(left_->shown())), Json(text(right_->shown()))});
+    try {
+        store_.write("window", kept);
+    } catch (const std::exception &) {  // it opens as new the next time
+    }
+}
+
+void MainWindow::restore_layout() {
+    const Json kept = store_.read("window");
+    const auto bytes = [&](const char *name) { return QByteArray::fromBase64(QByteArray::fromStdString(string_of(kept, name))); };
+    if (kept.is_object() && kept.contains("geometry")) restoreGeometry(bytes("geometry"));
+    if (kept.is_object() && kept.contains("columns")) split_->restoreState(bytes("columns"));
+    if (kept.is_object() && kept.contains("tabs") && kept.at("tabs").is_array())
+        for (const Json &name : kept.at("tabs"))
+            if (auto *button = name.is_string() ? findChild<QToolButton *>(text(name.get<std::string>())) : nullptr) button->click();
+    show_appearance(text(string_of(kept, "appearance", "system")));
+}
+
+void MainWindow::fill_recent() {
+    recent_->clear();
+    const Json kept = store_.read("recent-projects");
+    if (kept.is_array())
+        for (const Json &each : kept) {
+            if (!each.is_string()) continue;
+            const QString file = text(each.get<std::string>());
+            QAction *made = recent_->addAction(QFileInfo(file).fileName().replace("&", "&&") + "   " + QDir::toNativeSeparators(QFileInfo(file).path()).replace("&", "&&"));
+            made->setEnabled(QFileInfo::exists(file));
+            connect(made, &QAction::triggered, this, [this, file] {
+                if (may_discard()) open(file);
+            });
+        }
+    if (recent_->isEmpty()) {
+        recent_->addAction("No projects yet")->setEnabled(false);
+        return;
+    }
+    recent_->addSeparator();
+    connect(recent_->addAction("Clear this list"), &QAction::triggered, this, [this] { store_.remove("recent-projects"); });
+}
+
+void MainWindow::remember(const QString &name) {
+    const std::string file = text(QFileInfo(name).absoluteFilePath());
+    const Json before = store_.read("recent-projects");
+    Json kept = Json::array({Json(file)});
+    if (before.is_array())
+        for (const Json &each : before)
+            if (each != Json(file) && kept.size() < 10) kept.push_back(each);
+    if (kept == before) return;
+    try {
+        store_.write("recent-projects", kept);
+    } catch (const std::exception &) {  // the list is only a convenience
+    }
+}
+
+void MainWindow::add_appearance() {
+    menu("View")->addSeparator();
+    auto *look = menu("View")->addMenu("&Appearance");
+    auto *group = new QActionGroup(this);
+    for (const auto &[wanted, label] : {std::pair{"system", "&Follow the system"}, {"light", "&Light"}, {"dark", "&Dark"}}) {
+        QAction *made = editor_->add_action("View", (std::string("appearance_") + wanted).c_str(), label, QKeySequence(), [this, wanted = QString(wanted)] { set_appearance(wanted); });
+        made->setCheckable(true);
+        menu("View")->removeAction(made);
+        look->addAction(made);
+        group->addAction(made);
+    }
+    named_["appearance_system"]->setChecked(true);
+}
+
+void MainWindow::set_appearance(const QString &wanted) {
+    show_appearance(wanted);
+    Json kept = store_.read("window");
+    if (!kept.is_object()) kept = Json::object();
+    kept["appearance"] = text(wanted);
+    try {
+        store_.write("window", kept);
+    } catch (const std::exception &e) {
+        say(e.what(), true);
+    }
+}
+
+void MainWindow::show_appearance(const QString &wanted) {
+    static const QString own = QApplication::style()->objectName();  // the desktop's style, before any other was asked for
+    const auto action = named_.find("appearance_" + text(wanted));
+    if (action == named_.end()) return;
+    action->second->setChecked(true);
+    if (wanted == look_) return;
+    look_ = wanted;
+    if (wanted == "system") {
+        QApplication::setStyle(own);
+        QApplication::setPalette(QPalette());
+    } else {
+        QApplication::setStyle("fusion");
+        const bool dark = wanted == "dark";
+        QPalette colours(QColor(dark ? "#323a40" : "#e8edf0"), QColor(dark ? "#23292d" : "#f3f6f8"));
+        const std::pair<QPalette::ColorRole, const char *> roles[] = {
+            {QPalette::WindowText, dark ? "#e6ecef" : "#1b2a33"}, {QPalette::Text, dark ? "#e6ecef" : "#1b2a33"},      {QPalette::ButtonText, dark ? "#e6ecef" : "#1b2a33"},
+            {QPalette::Base, dark ? "#1b2023" : "#ffffff"},       {QPalette::AlternateBase, dark ? "#2b3338" : "#e9eff2"}, {QPalette::ToolTipBase, dark ? "#323a40" : "#ffffff"},
+            {QPalette::ToolTipText, dark ? "#e6ecef" : "#1b2a33"}, {QPalette::Highlight, "#176a9a"},                       {QPalette::HighlightedText, "#ffffff"},
+            {QPalette::Link, dark ? "#7cc4ea" : "#176a9a"},       {QPalette::LinkVisited, dark ? "#b9a6e8" : "#5b4796"},   {QPalette::PlaceholderText, dark ? "#93a3ab" : "#66757d"}};
+        for (const auto &role : roles) colours.setColor(role.first, QColor(role.second));
+        for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) colours.setColor(QPalette::Disabled, role, QColor(dark ? "#7f8d95" : "#8d999f"));
+        QApplication::setPalette(colours);
+    }
+    set_colours();
+}
+
+void MainWindow::set_colours() {
+    const int dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+    if (dark == dark_) return;
+    dark_ = dark;
+    setStyleSheet(QString("QLabel#notice{padding:8px;border-radius:4px;background:#fff5e6;border:1px solid #e5c08d;color:#6b4410}"
+                          "QLabel#notice[error=\"true\"]{background:#fdeeee;border-color:#dcb5b5;color:#8a2323}"
+                          "QPushButton#stop{background:#b3261e;color:white;font-weight:bold;padding:10px;border-radius:4px}"
+                          "QPushButton#stop:disabled{background:%1;color:%2}"
+                          "QLabel[error=\"true\"]{color:%3}"
+                          "QLabel[hint=\"true\"]{color:%4}")
+                      .arg(dark ? "#4a3533" : "#d9c3c1", dark ? "#b59a97" : "#6f5653", dark ? "#ff9a8f" : "#b3261e", dark ? "#a9bac2" : "#5a6b74") +
+                  // A box to tick has to be seen: the style's own outline is lost on a dark window.
+                  (dark ? "QCheckBox::indicator{width:14px;height:14px;border:1px solid #9fb1ba;border-radius:3px;background:#161a1d}"
+                          "QCheckBox::indicator:checked{background:#176a9a;image:url(:/kerfkite/check.png)}"
+                          "QCheckBox::indicator:disabled{border-color:#5d6a71}"
+                        : ""));
+}
+
+void MainWindow::changeEvent(QEvent *event) {
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && editor_) set_colours();
 }
 
 }  // namespace desktop
