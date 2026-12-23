@@ -289,7 +289,7 @@ void setup_tools_on_an_emulated_controller() {
     m.nap = 3000;
     b.find<QPlainTextEdit>("setupMacroText")->setPlainText("G91\nG1 X200 F600\nG90");
     b.press("setupMacroRun");
-    CHECK(b.until([&] { return b.state() == "Run" && m.firmware.at[0] > 5; }));
+    CHECK(b.until([&] { return b.state() == "Run" && m.firmware.where(0) > 5; }));
     m.firmware.hit_limit_switch();
     m.nap = 20;
     CHECK(b.says("The macro stopped: ALARM:1"));
@@ -303,7 +303,7 @@ void setup_tools_on_an_emulated_controller() {
     m.nap = 3000;
     tick(b, "setupProbeConfirmed");
     b.press("setupProbeRun");
-    CHECK(b.until([&] { return b.state() == "Run" && m.firmware.at[2] < 59.5; }));
+    CHECK(b.until([&] { return b.state() == "Run" && m.firmware.where(2) < 59.5; }));
     const double was = m.firmware.offset[2];
     emit b.button("stop")->pressed();
     CHECK(b.says("Probing stopped: Stopped."));

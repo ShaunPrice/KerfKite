@@ -320,7 +320,7 @@ void refused_twice() {
     b.button("run")->click();
     CHECK(!b.button("run")->isEnabled() && b.says("Job sent"));
     m.nap = 5;
-    CHECK(b.until([&] { return b.state() == "Idle" && number_of(b.editor().status(), "progress") == 100; }, 60000));
+    CHECK(b.until([&] { return b.state() == "Idle" && number_of(b.editor().status(), "progress") == 100 && !bool_of(b.editor().status(), "commanding"); }, 60000));
     int spindle = 0;
     for (const std::string &line : m.firmware.executed) spindle += line.compare(0, 2, "M3") == 0;
     CHECK(spindle == 1);
@@ -376,20 +376,31 @@ void leaving() {
 }
 
 void escape() {
-    Machine m;
-    Bench b(true, m.options);
-    ready(b);
-    draw(b);
-    confirmed(b)->setChecked(true);
-    CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
-    // Before the machine has said that it runs.
-    b.press("run");
-    CHECK(!bool_of(b.editor().status(), "active"));
-    QKeyEvent key(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
-    QApplication::sendEvent(&b.window, &key);
-    CHECK(b.said() == "Stop sent.");
-    CHECK(b.until([&] { return b.state() == "Stopped"; }));
-    b.workstation.close();
+    // Before the machine has said that it runs: with the job on its way, and with it just gone.
+    for (const bool gone : {false, true}) {
+        Machine m;
+        Bench b(true, m.options);
+        ready(b);
+        draw(b);
+        confirmed(b)->setChecked(true);
+        CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+        const auto press = [&] {
+            CHECK(!bool_of(b.editor().status(), "active"));
+            QKeyEvent key(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QApplication::sendEvent(&b.window, &key);
+        };
+        bool pressed = false;
+        QObject::connect(b.window.statusBar(), &QStatusBar::messageChanged, &b.window, [&](const QString &text) {
+            if (!gone || pressed || !text.startsWith("Job sent")) return;
+            pressed = true;
+            press();
+        });
+        b.press("run");
+        if (!gone) press(), pressed = true;
+        CHECK(b.until([&] { return b.said() == "Stop sent."; }) && pressed);
+        CHECK(b.until([&] { return b.state() == "Stopped"; }));
+        b.workstation.close();
+    }
 }
 
 #ifndef _WIN32
@@ -508,7 +519,7 @@ Written everything() {
     b.press("run");
     CHECK(b.says("Job sent"));
     m.nap = 5;
-    CHECK(b.until([&] { return b.state() == "Idle" && number_of(b.editor().status(), "progress") == 100; }, 60000));
+    CHECK(b.until([&] { return b.state() == "Idle" && number_of(b.editor().status(), "progress") == 100 && !bool_of(b.editor().status(), "commanding"); }, 60000));
     b.workstation.close();
     out.executed = m.firmware.executed;
     out.settings = m.firmware.written;

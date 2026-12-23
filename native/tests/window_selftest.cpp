@@ -149,7 +149,7 @@ void controller() {
 
     // Stop acts when it is pressed, the machine stands still, and the panel says what comes next.
     start();
-    CHECK(b.until([&] { return firmware.moved > 450 && firmware.at[0] > 20; }));  // under way
+    CHECK(b.until([&] { return firmware.moved > 450 && firmware.where(0) > 20; }));  // under way
     emit b.button("stop")->pressed();
     CHECK(b.until([&] { return b.state() == "Stopped"; }));
     CHECK(firmware.resets == 1 && !firmware.spindle);

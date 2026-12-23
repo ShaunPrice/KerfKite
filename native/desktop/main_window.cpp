@@ -628,7 +628,7 @@ void MainWindow::stop() {
 
 void MainWindow::stop_within_reach() {
     const Allowed can = allowed(status_);
-    const bool moving = can.reset && (sending_ > 0 || can.hold || can.resume || bool_of(status_, "active"));
+    const bool moving = can.reset && (bool_of(status_, "commanding") || can.hold || can.resume || bool_of(status_, "active"));
     // The desktop's own file dialogs can shut every window out. While the machine moves Qt's are used, which do not.
     static const bool always = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
     if (!always) QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, moving);
@@ -665,8 +665,8 @@ void MainWindow::run() {
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
-    // Also before the machine has said that it runs.
-    if (event->key() == Qt::Key_Escape && (bool_of(status_, "active") || (sending_ > 0 && bool_of(status_, "connected")))) return stop();
+    // Also before the machine has said that it runs: "commanding" stays until the first status after the answer.
+    if (event->key() == Qt::Key_Escape && (bool_of(status_, "active") || (bool_of(status_, "commanding") && bool_of(status_, "connected")))) return stop();
     QMainWindow::keyPressEvent(event);
 }
 
@@ -682,7 +682,7 @@ void MainWindow::dropEvent(QDropEvent *event) {
 
 void MainWindow::closeEvent(QCloseEvent *event) {
     if (leaving_) return event->accept();
-    const bool running = bool_of(status_, "active") || (sending_ > 0 && bool_of(status_, "connected"));
+    const bool running = bool_of(status_, "active") || (bool_of(status_, "commanding") && bool_of(status_, "connected"));
     if (running &&
         QMessageBox::warning(this, "KerfKite", "A job is running. Stop it and quit?", QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
         return event->ignore();
