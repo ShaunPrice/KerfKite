@@ -5,6 +5,7 @@
 #define KERFKITE_DESKTOP_MAIN_WINDOW_HPP
 
 #include <QMainWindow>
+#include <QPointer>
 #include <map>
 #include <memory>
 #include <string>
@@ -84,6 +85,8 @@ private:
     void show_status(const Json &status);
     void send(const char *path, Json data, const std::function<void(const Json &)> &sent, const std::function<void(const Json &)> &refused = nullptr);
     void run();
+    void stop();
+    void stop_within_reach();  // a dialog that has the window shut out must not keep STOP from a moving machine
 
     Workstation &workstation_;
     Document document_;
@@ -114,6 +117,7 @@ private:
     std::map<std::string, QAction *> named_;
     std::vector<QAction *> actions_;
     std::map<QString, QMenu *> menus_;
+    QPointer<QPushButton> stop_above_;
     QMenu *import_, *export_, *recent_;
     QSplitter *split_;
     QString look_ = "system";

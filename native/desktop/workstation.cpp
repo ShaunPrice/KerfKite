@@ -50,6 +50,14 @@ void settle_process() {
 #endif
 }
 
+// Whether a request is for the machine or its pairing, and not a calculation.
+bool of_machine(const std::string &path) {
+    if (path == "/api/level/program") return false;
+    for (const char *each : {"/api/status", "/api/ports", "/api/machine", "/api/setup", "/api/level", "/api/phone-monitor", "/api/arm", "/api/disarm"})
+        if (path.compare(0, std::string(each).size(), each) == 0) return true;
+    return false;
+}
+
 }  // namespace
 
 Workstation::Workstation(bool enable_hardware, server::MachineOptions machine, QObject *parent)
@@ -61,6 +69,7 @@ Workstation::Workstation(server::Options options, server::MachineOptions machine
     // In turn, as one browser's requests are: a jog asked for before a zero is sent before it.
     ordinary_.setMaxThreadCount(1);
     urgent_.setMaxThreadCount(1);
+    calculations_.setMaxThreadCount(1);
     design_.setMaxThreadCount(2);
 }
 
@@ -68,7 +77,10 @@ Workstation::~Workstation() { close(); }
 
 void Workstation::close() {
     ordinary_.clear();
+    calculations_.clear();
     design_.clear();
+    ++stops_;
+    studio_.device().refuse_waiting();  // a job still being worked out is not started now
     const auto stop_job = [this] {
         if (!server::truthy(server::member(studio_.device().status(), "active"))) return;
         Json stop = Json::object();
@@ -80,11 +92,12 @@ void Workstation::close() {
     stop_job();
     ordinary_.waitForDone();
     urgent_.waitForDone();
+    studio_.device().disconnect();  // before a long calculation is waited for
+    calculations_.waitForDone();
     design_.waitForDone();
-    studio_.device().disconnect();
 }
 
-Json Workstation::call(const char *method, const std::string &path, const Json &data) {
+Json Workstation::call(const char *method, const std::string &path, const Json &data, const std::string &stops) {
     if (alone_ && path.compare(0, 18, "/api/phone-monitor") == 0) {
         const Json *action = server::member(data, "action");
         Json out = Json::object();
@@ -98,6 +111,7 @@ Json Workstation::call(const char *method, const std::string &path, const Json &
     request.headers.emplace_back("host", "127.0.0.1");
     request.headers.emplace_back("content-type", "application/json");
     request.headers.emplace_back("x-studio-token", studio_.token());
+    if (!stops.empty()) request.headers.emplace_back("x-kerfkite-stops", stops);
     if (request.method == "POST") request.body = data.dump();
     Json out;
     try {
@@ -119,13 +133,14 @@ Json Workstation::call(const char *method, const std::string &path, const Json &
 void Workstation::ask_on(QThreadPool &pool, const char *method, std::string path, Json data, Answer answer, bool until_stop) {
     QPointer<Workstation> alive(this);
     const unsigned stops = stops_;
-    pool.start([this, alive, method, until_stop, stops, path = std::move(path), data = std::move(data), answer = std::move(answer)] {
+    const std::string counted = until_stop ? std::to_string(studio_.device().stops()) : std::string();
+    pool.start([this, alive, method, until_stop, stops, counted, path = std::move(path), data = std::move(data), answer = std::move(answer)] {
         Json result;
         if (until_stop && stops != stops_) {
             result = Json::object();
             result["error"] = "Not sent: the machine was stopped first.";
         } else {
-            result = call(method, path, data);  // the pools are waited for before this object goes
+            result = call(method, path, data, counted);  // the pools are waited for before this object goes
         }
         QMetaObject::invokeMethod(
             this,
@@ -137,11 +152,12 @@ void Workstation::ask_on(QThreadPool &pool, const char *method, std::string path
 }
 
 void Workstation::ask(const char *method, const std::string &path, Json data, Answer answer) {
-    ask_on(ordinary_, method, path, std::move(data), std::move(answer), false);
+    ask_on(of_machine(path) ? ordinary_ : calculations_, method, path, std::move(data), std::move(answer), false);
 }
 
 void Workstation::command(const std::string &path, Json data, Answer answer) {
-    ask_on(ordinary_, "POST", path, std::move(data), std::move(answer), true);
+    const Json *action = server::member(data, "action");
+    ask_on(action && *action == Json("hold") ? urgent_ : ordinary_, "POST", path, std::move(data), std::move(answer), true);
 }
 
 void Workstation::work(std::function<Json(const Route &)> job, Answer answer) {

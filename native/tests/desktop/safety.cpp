@@ -1,0 +1,431 @@
+// Every way from the window to the controller, tried as an operator in a hurry would, or with the computer in the way.
+// Against the simulator and emulated controllers only.
+#include <QDialog>
+#include <QKeyEvent>
+
+#include "bench.hpp"
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#endif
+
+using namespace bench;
+
+namespace {
+
+// A GRBL controller at a port called FAKE. `nap`: microseconds a turn of the transport's loop takes.
+struct Machine {
+    explicit Machine(emulated::GrblSetup setup = emulated::GrblSetup()) : firmware(clock, setup) {
+        options.open = [this](const std::string &) { return std::make_unique<Link>(*this); };
+        options.ports = [this] { return plugged ? std::vector<PortInfo>{{"FAKE", "emulated firmware"}} : std::vector<PortInfo>(); };
+        options.clock = [this] { return clock.now.load(); };
+        options.wait = [this] {
+            firmware.pause(0.0002);
+            QThread::usleep(static_cast<unsigned long>(nap.load()));
+            return false;
+        };
+    }
+    struct Link : emulated::EmulatedLink {
+        explicit Link(Machine &m) : EmulatedLink(m.firmware, 0.01), machine(m) {}
+        void write(const std::string &bytes) override {
+            if (!machine.plugged) throw std::runtime_error("write failed: Input/output error");
+            EmulatedLink::write(bytes);
+        }
+        std::string readline(size_t limit) override {
+            if (!machine.plugged) throw std::runtime_error("read failed: Input/output error");
+            return EmulatedLink::readline(limit);
+        }
+        Machine &machine;
+    };
+    std::atomic<int> nap{20};
+    std::atomic<bool> plugged{true};
+    emulated::Clock clock;
+    emulated::Grbl firmware;
+    MachineOptions options;
+};
+
+bool idle(Bench &b) {
+    return b.until([&] { return b.state().endsWith("Idle") && b.button("zero")->isEnabled(); });
+}
+void connect_port(Bench &b, const char *port) {
+    auto *box = b.find<QComboBox>("port");
+    CHECK(b.until([&] { return box->findData(port) >= 0; }));
+    box->setCurrentIndex(box->findData(port));
+    b.press("connect");
+    CHECK(b.until([&] { return bool_of(b.editor().status(), "connected"); }));
+}
+void ready(Bench &b) {  // connected, and its work zero set
+    connect_port(b, "FAKE");
+    CHECK(idle(b));
+    b.press("zero");
+    CHECK(idle(b));
+}
+QCheckBox *confirmed(Bench &b) { return b.find<QCheckBox>("confirmed"); }
+Json asked(Bench &b, const char *method, const char *path, Json data = Json::object()) {
+    Json out;
+    bool done = false;
+    b.workstation.ask(method, path, std::move(data), [&](const Json &answer) { out = answer, done = true; });
+    CHECK(b.until([&] { return done; }));
+    return out;
+}
+void mouse(QWidget *widget, QEvent::Type type) {
+    const QPointF at(widget->rect().center());
+    QMouseEvent event(type, at, widget->mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(widget, &event);
+}
+void rest(Bench &b, int milliseconds) {
+    b.until([] { return false; }, milliseconds);
+}
+
+// A rectangle to be cut slowly on a machine of 300 x 200 mm, previewed.
+void draw(Bench &b, double feed = 300) {
+    b.press("rectangle");
+    b.editor().act([&] { b.document().edit([&](Document::Parts &p) { p.settings["width"] = 300, p.settings["height"] = 200, p.settings["feed"] = feed; }); });
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
+}
+void start(Bench &b) {
+    confirmed(b)->setChecked(true);
+    CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+    b.press("run");
+    CHECK(b.until([&] { return b.state() == "Run"; }));
+}
+
+// A calculation that takes a while, by the design routes.
+Json long_calculation() {
+    Json paths = Json::array();
+    for (int y = 0; y < 95; ++y) {
+        Json path = Json::array();
+        for (int x = 0; x < 1000; ++x) path.push_back(Json::array({Json(5 + x * .29), Json(5 + y * 2 + (x % 2) * .5)}));
+        paths.push_back(std::move(path));
+    }
+    return Json{{"mode", "router"}, {"operation", "line"}, {"protocol", "grbl"}, {"width", 300}, {"height", 200}, {"feed", 600}, {"plunge", 100}, {"power", 1000}, {"safe", 5},
+                {"depth", 1}, {"step", .5}, {"passes", 1}, {"tool_diameter", 3}, {"stock_thickness", 10}, {"paths", std::move(paths)}};
+}
+
+void hold_and_stop_wait_for_nothing() {
+    Machine m;
+    Bench b(true, m.options);
+    ready(b);
+    draw(b);
+    m.nap = 2000;
+    start(b);
+    const Json slow = long_calculation();
+    int calculated = 0;
+    const auto calculate = [&] {
+        for (int i = 0; i < 4; ++i) b.workstation.ask("POST", "/api/generate", slow, [&](const Json &) { ++calculated; });
+        for (int i = 0; i < 4; ++i)
+            b.workstation.work([slow](const Workstation::Route &route) { return route("/api/generate", slow); }, [&](const Json &) { ++calculated; });
+    };
+    calculate();
+    b.press("hold");
+    CHECK(b.until([&] { return b.state() == "Hold" || b.state() == "Hold requested" || b.state() == "Decelerating"; }));
+    CHECK(calculated < 4);
+    CHECK(b.until([&] { return b.state() == "Hold"; }) && calculated < 8);  // and the state is seen, too
+    CHECK(b.until([&] { return b.button("resume")->isEnabled(); }));
+    b.press("resume");
+    CHECK(b.until([&] { return b.state() == "Run"; }));
+    CHECK(b.until([&] { return calculated == 8; }, 60000));
+    calculated = 0;
+    calculate();
+    emit b.button("stop")->pressed();
+    CHECK(b.until([&] { return m.firmware.resets == 1; }) && calculated < 4);
+    b.workstation.close();
+}
+
+// What is in the queue when STOP is pressed, or the window goes, is not sent any more.
+void nothing_after_a_stop() {
+    for (const bool closing : {false, true}) {
+        Machine m;
+        Bench b(true, m.options);
+        ready(b);
+        draw(b);
+        const Json jog{{"action", "jog"}, {"axis", "X"}, {"distance", 10}, {"feed", 1000}};
+        Json run{{"confirmed", true}, {"project", long_calculation()}};
+        std::vector<std::string> said;
+        const auto answer = [&](const Json &a) { said.push_back(string_of(a, "error")); };
+        b.workstation.command("/api/run", std::move(run), answer);
+        b.workstation.command("/api/command", jog, answer);
+        b.workstation.command("/api/setup/macro", Json{{"confirmed", true}, {"lines", Json::array({Json("G0 X50")})}}, answer);
+        QThread::msleep(20);  // the first is being worked out
+        if (closing) b.workstation.close();
+        else emit b.button("stop")->pressed();
+        CHECK(b.until([&] { return said.size() == (closing ? 1u : 3u); }));
+        for (const std::string &each : said) CHECK(each.find("stopped first") != std::string::npos);
+        rest(b, 100);
+        CHECK(m.firmware.moved == 0 && m.firmware.executed.size() == 1 && !m.firmware.spindle);  // work zero
+        b.workstation.close();
+    }
+}
+
+void stop_above_every_dialog() {
+    Machine m;
+    Bench b(true, m.options);
+    ready(b);
+    draw(b);
+    const auto above = [&] { return b.window.findChild<QPushButton *>("stop_above"); };
+    const auto dialog = [&](Qt::WindowModality modality) {
+        auto *made = new QDialog(&b.window);
+        made->setWindowModality(modality);
+        made->resize(300, 200);
+        made->show();
+        return made;
+    };
+    // Not while nothing moves.
+    std::unique_ptr<QDialog> quiet(dialog(Qt::WindowModal));
+    rest(b, 600);
+    CHECK(!above() && !QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
+    quiet.reset();
+    m.nap = 2000;
+    int resets = 0;
+    for (const Qt::WindowModality modality : {Qt::WindowModal, Qt::ApplicationModal}) {
+        start(b);
+        CHECK(b.until([&] { return QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs); }));
+        CHECK(!above());
+        std::unique_ptr<QDialog> open(dialog(modality));
+        CHECK(b.until([&] { return above() && above()->isVisible(); }));
+        // Of the dialog's own family, or it would be shut out as the window is.
+        CHECK(above()->parentWidget() == QApplication::activeModalWidget() && above()->isWindow());
+        CHECK(above()->mapToGlobal(QPoint(0, 0)) == b.button("stop")->mapToGlobal(QPoint(0, 0)) && above()->size() == b.button("stop")->size());
+        if (modality == Qt::WindowModal && !pictures.isEmpty()) above()->grab().save(pictures + "/stop-above.png");
+        mouse(above(), QEvent::MouseButtonPress);
+        CHECK(b.until([&] { return m.firmware.resets == resets + 1; }));
+        ++resets;
+        CHECK(b.until([&] { return !above(); }));
+        open.reset();
+        CHECK(b.until([&] { return b.button("unlock")->isEnabled(); }));
+        b.press("unlock");
+        CHECK(idle(b));
+        b.press("zero");
+        CHECK(idle(b));
+    }
+    CHECK(!QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs));
+    // A dialog of the program itself, by its menu entry.
+    start(b);
+    b.act("solid_assembly");
+    CHECK(QApplication::activeModalWidget() && b.until([&] { return above() && above()->isVisible(); }));
+    mouse(above(), QEvent::MouseButtonPress);
+    CHECK(b.until([&] { return m.firmware.resets == resets + 1; }));
+    if (auto *open = qobject_cast<QDialog *>(QApplication::activeModalWidget())) open->reject();
+    b.workstation.close();
+}
+
+// The operator's word is for one job, as it was when it was given.
+void the_word_is_for_this_job() {
+    Machine m;
+    Bench b(true, m.options);
+    ready(b);
+    draw(b);
+    auto *follow = b.find<QCheckBox>("levelUse");
+    const auto change = [&](const std::function<void(Document::Parts &)> &how) { b.editor().act([&] { b.document().edit(how); }); };
+    const std::vector<std::pair<const char *, std::function<void()>>> changes = {
+        {"moved", [&] { b.editor().act([&] { b.document().move(0, 1, 0); }); }},
+        {"undone", [&] { b.act("undo"); }},
+        {"a setting", [&] { change([](Document::Parts &p) { p.settings["depth"] = 2; }); }},
+        {"the controller", [&] { change([](Document::Parts &p) { p.settings["protocol"] = "fluidnc"; }); }},
+        {"and back", [&] { change([](Document::Parts &p) { p.settings["protocol"] = "grbl"; }); }},
+        {"a layer", [&] { change([](Document::Parts &p) { p.extras["designLayers"] = Json::parse(R"([{"id":"default","name":"D","color":"#176a9a","visible":true,"output":true,"settings":{"feed":310}}])"); }); }},
+        {"an object", [&] { change([](Document::Parts &p) { p.objects.at(0)["operationSettings"] = Json{{"feed", 320}}; }); }},
+        {"the machine profile", [&] { change([](Document::Parts &p) { p.extras["machineProfile"] = Json{{"name", "Other"}}; }); }},
+        {"the rotary setup", [&] { change([](Document::Parts &p) { p.extras["rotary"] = Json{{"diameter", 60}}; }); }},
+        {"another preview", [&] { b.press("preview"); CHECK(b.says("Preview ready")); }},
+        {"levelling", [&] { follow->setChecked(true); }},
+        {"no levelling", [&] { follow->setChecked(false); }},
+        {"a new drawing", [&] { b.document().mark_saved(); b.act("new"); }}};
+    for (const auto &each : changes) {
+        if (!b.editor().preview_current()) {
+            b.press("preview");
+            CHECK(b.says("Preview ready"));
+        }
+        confirmed(b)->setChecked(true);
+        const bool fits = b.document().setting("protocol") == Json("grbl");
+        CHECK(b.until([&] { return b.button("run")->isEnabled() == fits; }));
+        each.second();
+        const bool taken_back = !confirmed(b)->isChecked() && !b.button("run")->isEnabled();
+        CHECK(taken_back);
+        if (!taken_back) std::printf("still confirmed after: %s\n", each.first);
+    }
+    // Another controller since, or a work zero that was lost.
+    draw(b);
+    confirmed(b)->setChecked(true);
+    b.press("connect");
+    CHECK(b.until([&] { return b.state() == "Not connected"; }) && !confirmed(b)->isChecked());
+    ready(b);
+    confirmed(b)->setChecked(true);
+    CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+    CHECK(asked(b, "POST", "/api/setup/setting", Json{{"confirmed", true}, {"key", "100"}, {"value", 90}}).contains("ok"));
+    CHECK(b.until([&] { return !confirmed(b)->isChecked(); }) && !b.button("run")->isEnabled());
+    CHECK(b.until([&] { return b.find<QLabel>("notice")->text().contains("steps or direction"); }));
+    b.workstation.close();
+}
+
+// The workstation refuses by itself what the window's buttons do not offer.
+void refused_twice() {
+    Machine m;
+    Bench b(true, m.options);
+    ready(b);
+    draw(b);
+    const Json project = b.editor().previewed_request();
+    const auto run = [&](Json data) { return string_of(asked(b, "POST", "/api/run", std::move(data)), "error"); };
+    CHECK(run(Json{{"project", project}}).find("Confirm") != std::string::npos);
+    CHECK(run(Json{{"project", project}, {"confirmed", "yes"}}).find("Confirm") != std::string::npos);
+    const auto with = [&project](const char *name, Json value) {  // for the whole job, as the window makes it
+        Json out = project;
+        for (Json &operation : out["operations"]) operation[name] = value;
+        out[name] = std::move(value);
+        return out;
+    };
+    Json other = with("protocol", "grblhal");
+    CHECK(run(Json{{"project", other}, {"confirmed", true}}).find("protocol differs") != std::string::npos);
+    other = with("protocol", "linuxcnc");
+    CHECK(run(Json{{"project", other}, {"confirmed", true}}).find("File export only") != std::string::npos);
+    CHECK(run(Json{{"project", project}, {"confirmed", true}, {"leveled", true}}).find("Probe the stock") != std::string::npos);
+    other = with("width", 301);
+    CHECK(run(Json{{"project", other}, {"confirmed", true}}).find("exceeds configured") != std::string::npos);
+    other = project;
+    other["rotary"] = Json{{"diameter", 50}};
+    CHECK(run(Json{{"project", other}, {"confirmed", true}}).find("rotary") != std::string::npos);
+    CHECK(run(Json{{"project", project}, {"confirmed", true}, {"rotary", Json{{"diameter", 50}}}}).find("Confirm") != std::string::npos);
+    b.editor().act([&] { b.document().set("protocol", "fluidnc"); });
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
+    confirmed(b)->setChecked(true);
+    rest(b, 400);
+    CHECK(!b.button("run")->isEnabled());
+    // A preview that is not to be run stays unrun.
+    b.editor().act([&] { b.document().set("protocol", "grbl"); });
+    b.editor().show_preview(asked(b, "POST", "/api/generate", b.editor().request()), b.editor().request(), false);
+    confirmed(b)->setChecked(true);
+    rest(b, 400);
+    CHECK(!b.button("run")->isEnabled() && !b.button("export_gcode")->isEnabled());
+    bool refused = false;
+    try {
+        b.editor().run_request();
+    } catch (const std::exception &) {
+        refused = true;
+    }
+    CHECK(refused && m.firmware.moved == 0 && m.firmware.executed.size() == 1 && m.firmware.resets == 0);
+    // Pressed twice, run once.
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
+    m.nap = 500;
+    confirmed(b)->setChecked(true);
+    CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+    b.button("run")->click();
+    b.button("run")->click();
+    CHECK(!b.button("run")->isEnabled() && b.says("Job sent"));
+    m.nap = 5;
+    CHECK(b.until([&] { return b.state() == "Idle" && number_of(b.editor().status(), "progress") == 100; }, 60000));
+    int spindle = 0;
+    for (const std::string &line : m.firmware.executed) spindle += line.compare(0, 2, "M3") == 0;
+    CHECK(spindle == 1);
+    b.workstation.close();
+}
+
+void unplugged() {
+    Machine m;
+    Bench b(true, m.options);
+    ready(b);
+    draw(b);
+    m.nap = 2000;
+    start(b);
+    m.plugged = false;
+    CHECK(b.until([&] { return b.state() == "Not connected"; }));
+    CHECK(b.find<QLabel>("notice")->text().contains("Serial connection failed") && !b.button("run")->isEnabled() && !b.button("stop")->isEnabled());
+    CHECK(!confirmed(b)->isChecked());
+    // Plugged in again nothing goes on by itself, and the board has started anew: work zero is to be set.
+    m.plugged = true;
+    m.nap = 20;
+    const size_t before = m.firmware.executed.size();
+    rest(b, 300);
+    CHECK(m.firmware.executed.size() == before && b.state() == "Not connected");
+    b.workstation.close();
+}
+
+void leaving() {
+    Machine m;
+    Bench b(true, m.options);
+    ready(b);
+    draw(b);
+    m.nap = 2000;
+    start(b);
+    // The machine's question is answered with Yes (main's timer), the drawing's with Cancel: nothing has ended.
+    QTimer cancel;
+    int questions = 0;
+    QObject::connect(&cancel, &QTimer::timeout, [&] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            if (box->button(QMessageBox::Discard)) ++questions, box->button(QMessageBox::Cancel)->click();
+    });
+    cancel.start(5);
+    CHECK(!b.window.close() && questions == 1 && b.window.isVisible());
+    rest(b, 300);
+    CHECK(m.firmware.resets == 0 && bool_of(b.editor().status(), "active"));
+    cancel.stop();
+    // And asked again the next time. With another window still open the machine stops all the same.
+    QWidget other;
+    other.show();
+    b.document().mark_saved();
+    CHECK(b.window.close() && !b.window.isVisible());
+    CHECK(b.until([&] { return m.firmware.resets == 1; }));
+    b.workstation.close();
+}
+
+void escape() {
+    Machine m;
+    Bench b(true, m.options);
+    ready(b);
+    draw(b);
+    confirmed(b)->setChecked(true);
+    CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+    // Before the machine has said that it runs.
+    b.press("run");
+    CHECK(!bool_of(b.editor().status(), "active"));
+    QKeyEvent key(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(&b.window, &key);
+    CHECK(b.said() == "Stop sent.");
+    CHECK(b.until([&] { return b.state() == "Stopped"; }));
+    b.workstation.close();
+}
+
+#ifndef _WIN32
+// The program started twice, for one controller. A pseudo-terminal stands in for the port.
+void two_copies() {
+    const int controller = ::posix_openpt(O_RDWR | O_NOCTTY);
+    CHECK(controller >= 0 && ::grantpt(controller) == 0 && ::unlockpt(controller) == 0);
+    const std::string port = ::ptsname(controller);
+    MachineOptions options;
+    options.ports = [port] { return std::vector<PortInfo>{{port, "a controller"}}; };
+    Bench first(true, options), second(true, options);
+    connect_port(first, port.c_str());
+    auto *box = second.find<QComboBox>("port");
+    CHECK(second.until([&] { return box->findData(port.c_str()) >= 0; }));
+    box->setCurrentIndex(box->findData(port.c_str()));
+    second.press("connect");
+    CHECK(second.until([&] { return second.said().contains("in use by another program"); }));
+    CHECK(second.state() == "Not connected" && bool_of(first.editor().status(), "connected"));
+    first.workstation.close();
+    CHECK(second.until([&] { return second.button("connect")->isEnabled(); }));
+    second.press("connect");
+    CHECK(second.until([&] { return bool_of(second.editor().status(), "connected"); }));
+    second.workstation.close();
+    ::close(controller);
+}
+#endif
+
+}  // namespace
+
+void test_safety() {
+    hold_and_stop_wait_for_nothing();
+    nothing_after_a_stop();
+    stop_above_every_dialog();
+    the_word_is_for_this_job();
+    refused_twice();
+    unplugged();
+    leaving();
+    escape();
+#ifndef _WIN32
+    two_copies();
+#endif
+}

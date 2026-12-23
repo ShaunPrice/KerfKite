@@ -304,12 +304,7 @@ QWidget *MainWindow::machine_bar() {
     column->addWidget(notice_);
     column->addWidget(button("stop", "STOP"));
     buttons_["stop"]->setToolTip("Aborts the job at once. It is no substitute for the machine's own emergency stop.");
-    connect(buttons_["stop"], &QPushButton::pressed, this, [this] {  // when it is pressed, not when it is let go
-        say("Stop sent.");
-        workstation_.stop([this](const Json &answer) {
-            if (answer.contains("error")) say(text(string_of(answer, "error")) + " Use the machine's own stop.", true);
-        });
-    });
+    connect(buttons_["stop"], &QPushButton::pressed, this, &MainWindow::stop);  // when it is pressed, not when it is let go
     confirmed_ = new QCheckBox("Work zero, tool, head and clearances are checked");
     confirmed_->setObjectName("confirmed");
     column->addWidget(confirmed_);
@@ -564,6 +559,11 @@ void MainWindow::poll() {
 }
 
 void MainWindow::show_status(const Json &status) {
+    // The operator's word is for the machine as it was: not for one that was connected since, or lost its work zero.
+    const auto gone = [](const Json &now, const Json &before) {
+        return (bool_of(before, "connected") && !bool_of(now, "connected")) || (bool_of(now, "position_lost") && !bool_of(before, "position_lost"));
+    };
+    if (gone(status, status_)) confirmed_->setChecked(false);
     status_ = status;
     if (sending_ > 0) status_["commanding"] = true;
     Allowed can = allowed(status);
@@ -599,6 +599,7 @@ void MainWindow::show_status(const Json &status) {
     const long long notices = static_cast<long long>(number_of(status, "notices"));
     if (notices > shown_notices_ && !string_of(status, "notice").empty()) say("The controller refused the command: " + text(string_of(status, "notice")), true);
     shown_notices_ = notices;
+    stop_within_reach();
     emit editor_->status_changed();
 }
 
@@ -618,6 +619,39 @@ void MainWindow::send(const char *path, Json data, const std::function<void(cons
     });
 }
 
+void MainWindow::stop() {
+    say("Stop sent.");
+    workstation_.stop([this](const Json &answer) {
+        if (answer.contains("error")) say(text(string_of(answer, "error")) + " Use the machine's own stop.", true);
+    });
+}
+
+void MainWindow::stop_within_reach() {
+    const Allowed can = allowed(status_);
+    const bool moving = can.reset && (sending_ > 0 || can.hold || can.resume || bool_of(status_, "active"));
+    // The desktop's own file dialogs can shut every window out. While the machine moves Qt's are used, which do not.
+    static const bool always = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    if (!always) QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, moving);
+    QWidget *dialog = moving && isVisible() && !isMinimized() ? QApplication::activeModalWidget() : nullptr;
+    if (stop_above_ && stop_above_->parentWidget() != dialog) stop_above_->hide(), stop_above_->deleteLater(), stop_above_ = nullptr;
+    if (!dialog) return;
+    if (!stop_above_) {
+        // The dialog's own window: any other would be shut out as this one is.
+        stop_above_ = new QPushButton("STOP", dialog);
+        stop_above_->setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
+        stop_above_->setAttribute(Qt::WA_ShowWithoutActivating);
+        stop_above_->setObjectName("stop_above");
+        stop_above_->setAccessibleName("Stop the machine");
+        stop_above_->setStyleSheet("background:#b3261e;color:white;font-weight:bold;padding:10px");
+        stop_above_->setAutoDefault(false);
+        connect(stop_above_, &QPushButton::pressed, this, &MainWindow::stop);
+    }
+    // Where STOP is.
+    const QRect place(buttons_["stop"]->mapToGlobal(QPoint(0, 0)), buttons_["stop"]->size());
+    if (stop_above_->geometry() != place) stop_above_->setGeometry(place);
+    if (!stop_above_->isVisible()) stop_above_->show();
+}
+
 void MainWindow::run() {
     Json data;
     try {
@@ -631,10 +665,8 @@ void MainWindow::run() {
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
-    if (event->key() == Qt::Key_Escape && bool_of(status_, "active")) {
-        emit buttons_["stop"]->pressed();
-        return;
-    }
+    // Also before the machine has said that it runs.
+    if (event->key() == Qt::Key_Escape && (bool_of(status_, "active") || (sending_ > 0 && bool_of(status_, "connected")))) return stop();
     QMainWindow::keyPressEvent(event);
 }
 
@@ -649,15 +681,19 @@ void MainWindow::dropEvent(QDropEvent *event) {
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {
-    if (bool_of(status_, "active") && !leaving_) {
-        if (QMessageBox::warning(this, "KerfKite", "A job is running. Stop it and quit?", QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
-            return event->ignore();
-        leaving_ = true;
-    }
+    if (leaving_) return event->accept();
+    const bool running = bool_of(status_, "active") || (sending_ > 0 && bool_of(status_, "connected"));
+    if (running &&
+        QMessageBox::warning(this, "KerfKite", "A job is running. Stop it and quit?", QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+        return event->ignore();
     if (!may_discard()) return event->ignore();
+    leaving_ = true;
+    // At once, and whatever other window is still open: with this one the machine's controls are gone.
+    if (running) workstation_.stop(nullptr);
     timer_->stop();
     save_layout();
     event->accept();
+    QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
 }
 
 // ---- the window itself -----------------------------------------------------------------------------------------

@@ -57,6 +57,10 @@ Levelling::Levelling(Editor &editor) : editor_(editor) {
         if (use_->isChecked()) out["leveled"] = true;
         return out;
     });
+    // Another program than the one the operator has confirmed.
+    connect(use_, &QCheckBox::toggled, this, [this] {
+        if (auto *confirmed = editor_.window()->findChild<QCheckBox *>("confirmed")) confirmed->setChecked(false);
+    });
     connect(&editor, &Editor::status_changed, this, [this] { probe_->setEnabled(!busy_ && ready_to_move(editor_)); });
     // Setting zero, homing, changing the head or reconnecting forgets the surface.
     connect(&timer_, &QTimer::timeout, this, [this] {

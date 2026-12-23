@@ -3,11 +3,49 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QMessageBox>
+#include <QSocketNotifier>
+#include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "main_window.hpp"
 #include "workbench/ui/assistant.hpp"
+
+namespace {
+
+// The program is ended from outside: by a log-out, a shutdown or Ctrl+C. The machine is stopped first; a controller
+// left to itself would finish what it holds, with the spindle or the beam on.
+kerfkite::desktop::Workstation *open_station = nullptr;
+
+void stop_when_told(QApplication &application) {
+    QObject::connect(&application, &QCoreApplication::aboutToQuit, [] {
+        if (open_station) open_station->close();
+    });
+    // The display went away: Qt then leaves by exit(), with the machine still running.
+    std::atexit([] {
+        if (open_station) open_station->close();
+    });
+#ifndef _WIN32
+    static int told[2];
+    if (::pipe(told) != 0) return;
+    auto *notifier = new QSocketNotifier(told[0], QSocketNotifier::Read, &application);
+    QObject::connect(notifier, &QSocketNotifier::activated, [] {
+        if (open_station) open_station->close();
+        QCoreApplication::exit(0);
+    });
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP})
+        std::signal(signal, [](int) {
+            const char byte = 1;
+            if (::write(told[1], &byte, 1) != 1) std::_Exit(1);
+        });
+#endif
+}
+
+}  // namespace
 
 int main(int argc, char **argv) {
     // An assistant's dialogs are answered for it, which only Qt's own can be.
@@ -37,6 +75,11 @@ int main(int argc, char **argv) {
     }
     try {
         kerfkite::desktop::Workstation workstation(arguments.isSet("enable-hardware"));
+        const struct Open {
+            explicit Open(kerfkite::desktop::Workstation *station) { open_station = station; }
+            ~Open() { open_station = nullptr; }
+        } open(&workstation);
+        stop_when_told(application);
         kerfkite::desktop::MainWindow window(workstation);
         window.resize(1280, 860);
         window.restore_layout();
