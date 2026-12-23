@@ -68,10 +68,12 @@ Stage::Stage(Modeller &modeller) : modeller_(modeller), view_(new View3D) {
     column->addLayout(work);
     work->addWidget(rebuild_ = push("solid-build", "Rebuild", this, [this] { modeller_.rebuild(); }));
     work->addWidget(export_ = push("solid-export", QString::fromUtf8("Export STL\xe2\x80\xa6"), this, [this] {
-        save_file(modeller_.editor(), "solid-part.stl", "STL (*.stl)", [this](const QString &file) {
-            export_stl(modeller_.editor(), file, [this, file](const QString &trouble) { modeller_.say(trouble.isEmpty() ? "Exported " + file + "." : trouble, !trouble.isEmpty()); });
-        });
-    }));
+                        save_file(modeller_.editor(), "solid-part.stl", "STL (*.stl)", [this](const QString &file) {
+                            export_stl(modeller_.editor(), file, [this, file](const QString &trouble) {
+                                modeller_.say(trouble.isEmpty() ? "Exported " + file + "." : trouble, !trouble.isEmpty());
+                            });
+                        });
+                    }));
     auto *measures = new QHBoxLayout;
     column->addLayout(measures);
     measures->addWidget(new QLabel("Overall size (mm)"));
@@ -121,10 +123,11 @@ void Stage::show_lesson() {
     guide_->setEnabled(step < 0 && !modeller_.failed());
     lesson_->setVisible(step >= 0);
     if (step < 0) return;
-    static const char *words[] = {"Set the width parameter to 80 and wait for the solid to rebuild. Check the overall X dimension.",
-                                  "Select bore in the feature list and choose Suppress. Watch the through hole disappear.",
-                                  "Choose Enable on the bore to restore the cut. Compare the volume.",
-                                  "The rebuilt plate measures 80 mm across and has a through hole. Keep it to prepare a machining operation, or exit to return to your part."};
+    static const char *words[] = {
+        "Set the width parameter to 80 and wait for the solid to rebuild. Check the overall X dimension.",
+        "Select bore in the feature list and choose Suppress. Watch the through hole disappear.",
+        "Choose Enable on the bore to restore the cut. Compare the volume.",
+        "The rebuilt plate measures 80 mm across and has a through hole. Keep it to prepare a machining operation, or exit to return to your part."};
     lesson_title_->setText(step == 3 ? QString("Plate tutorial complete") : QString::fromUtf8("Plate tutorial \xc2\xb7 %1 of 3").arg(step + 1));
     lesson_text_->setText(words[step]);
     keep_->setVisible(step == 3);

@@ -138,7 +138,8 @@ Proposed with_step(const Json &model, const std::string &content) {
 Proposed with_feature(const Json &model, Json feature) {
     if (!feature.is_object() || !feature.contains("kind") || !feature.at("kind").is_string()) throw ValueError("Supply a feature with its kind.");
     const Json *id = member(feature, "id");
-    if (!id || !id->is_string() || has_id(features_of(model), id->get<std::string>())) feature["id"] = free_id(features_of(model), feature.at("kind").get<std::string>());
+    if (!id || !id->is_string() || has_id(features_of(model), id->get<std::string>()))
+        feature["id"] = free_id(features_of(model), feature.at("kind").get<std::string>());
     return appended(model, std::move(feature));
 }
 

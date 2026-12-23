@@ -142,7 +142,8 @@ void PartPanel::change(const std::function<void(Json &)> &change) {
     modeller_.edit([&](Json &model) { change(model["features"].at(at)); });
 }
 
-QLineEdit *PartPanel::field(QBoxLayout *into, const QString &label, const QString &name, const QString &value, const std::function<void(Json &, const std::string &)> &set) {
+QLineEdit *PartPanel::field(QBoxLayout *into, const QString &label, const QString &name, const QString &value,
+                            const std::function<void(Json &, const std::string &)> &set) {
     auto *box = new QVBoxLayout;
     box->setSpacing(1);
     auto *words = new QLabel(label);
@@ -181,7 +182,8 @@ void PartPanel::parameters() {
             modeller_.edit([&](Json &model) { model["parameters"][name] = text(typed); }, "parameter " + text(name));
         });
         connect(line, &QLineEdit::editingFinished, this, [this] { modeller_.commit(); });
-        auto *drop = button("solid-drop-param", QString::fromUtf8("\xc3\x97"), [this, name] { modeller_.edit([&](Json &model) { model["parameters"].erase(name); }); });
+        auto *drop =
+            button("solid-drop-param", QString::fromUtf8("\xc3\x97"), [this, name] { modeller_.edit([&](Json &model) { model["parameters"].erase(name); }); });
         drop->setAccessibleName("Remove parameter " + text(name));
         drop->setToolTip(drop->accessibleName());
         drop->setFixedWidth(28);
@@ -312,7 +314,8 @@ void PartPanel::pattern(QVBoxLayout *column, const Json &feature) {
     if (kind == "polar") property(QString::fromUtf8("Angle per copy (\xc2\xb0)"), "angle");
     const char *key = kind == "linear" ? "step" : "center";
     const QString stem = kind == "linear" ? "Step " : "Centre ";
-    vector(column, {stem + "X", stem + "Y", stem + "Z"}, QString("solid-f-pattern-") + key, list_of(*held, key, 3), [key](Json &feature) { return &feature["pattern"][key]; });
+    vector(column, {stem + "X", stem + "Y", stem + "Z"}, QString("solid-f-pattern-") + key, list_of(*held, key, 3),
+           [key](Json &feature) { return &feature["pattern"][key]; });
 }
 
 void PartPanel::form() {
@@ -322,7 +325,9 @@ void PartPanel::form() {
     if (index < 0 || index >= static_cast<int>(all.size())) return;
     const Json &feature = all.at(static_cast<size_t>(index));
     const std::string kind = string_of(feature, "kind");
-    form_->addWidget(heading(kind == "script" ? QString("Scripted solid") : kind == "step" ? QString("Imported STEP solid") : label_of(kKinds, kind, "Unknown feature")));
+    form_->addWidget(heading(kind == "script" ? QString("Scripted solid")
+                             : kind == "step" ? QString("Imported STEP solid")
+                                              : label_of(kKinds, kind, "Unknown feature")));
     if (kind == "script") script_fields(form_, feature);
     scalar(form_, "Feature name", "id", feature);
     choice(form_, "Boolean operation", "solid-f-op", kOperations, text(string_of(feature, "op", "add")), [](Json &f, const std::string &op) { f["op"] = op; });
@@ -351,7 +356,8 @@ void PartPanel::form() {
             const char *const *key = keys[level[0] == 't'];
             const char *shape = key[0];
             const std::string now = string_of(feature, shape);
-            choice(form_, QString(title) + " section", QString("solid-f-%1").arg(shape).toUtf8().constData(), {{"rectangle", "Rectangle"}, {"circle", "Circle"}, {"ellipse", "Ellipse"}}, text(now),
+            choice(form_, QString(title) + " section", QString("solid-f-%1").arg(shape).toUtf8().constData(),
+                   {{"rectangle", "Rectangle"}, {"circle", "Circle"}, {"ellipse", "Ellipse"}}, text(now),
                    [shape](Json &f, const std::string &next) { f[shape] = next; });
             auto *measures = new QHBoxLayout;
             form_->addLayout(measures);
@@ -435,7 +441,10 @@ MachiningPanel::MachiningPanel(Modeller &modeller) : modeller_(modeller), contou
     grid->addWidget(new QLabel("Placement Y"), 1, 0);
     grid->addWidget(y, 1, 1);
     grid->addWidget(new QLabel("Process"), 2, 0);
-    grid->addWidget(process_ = choice_field("solid-process", {{"router", "Router contour"}, {"laser", "Laser outline"}, {"knife", "Knife outline"}, {"relief", "Router top relief"}}), 2, 1);
+    grid->addWidget(
+        process_ = choice_field("solid-process",
+                                {{"router", "Router contour"}, {"laser", "Laser outline"}, {"knife", "Knife outline"}, {"relief", "Router top relief"}}),
+        2, 1);
     process_->setAccessibleName("Machining process");
     auto *contour = new QGridLayout(contour_);
     contour->setContentsMargins(0, 0, 0, 0);
@@ -453,10 +462,14 @@ MachiningPanel::MachiningPanel(Modeller &modeller) : modeller_(modeller), contou
     link->setChecked(true);
     column->addWidget(link);
     column->addWidget(transfer_ = push("solid-transfer", "Prepare in CAM", this, [this, x, y, link] {
-        modeller_.transfer({x->value(), y->value(), process_->currentData().toString(), source_->currentData() == QVariant("section"), slice_->value(), link->isChecked()});
-    }));
-    column->addWidget(hint("Placement sets the lower left of the part in the work area. Silhouettes include through holes. Sections include all boundaries at the chosen Z. Review the "
-                           "paths and their cutting depth in CAM. Linked contours update after a successful rebuild. Use Properties to detach a contour for independent drawing edits."));
+                          modeller_.transfer({x->value(), y->value(), process_->currentData().toString(), source_->currentData() == QVariant("section"),
+                                              slice_->value(), link->isChecked()});
+                      }));
+    column->addWidget(
+        hint("Placement sets the lower left of the part in the work area. Silhouettes include through holes. Sections include all boundaries at the chosen Z. "
+             "Review the "
+             "paths and their cutting depth in CAM. Linked contours update after a successful rebuild. Use Properties to detach a contour for independent "
+             "drawing edits."));
     for (QComboBox *box : {process_, source_}) connect(box, &QComboBox::currentIndexChanged, this, [this] { arrange(); });
     const auto ready = [this] { transfer_->setEnabled(!modeller_.mesh().is_null() && modeller_.lesson_step() < 0); };
     connect(&modeller_, &Modeller::mesh_changed, this, ready);

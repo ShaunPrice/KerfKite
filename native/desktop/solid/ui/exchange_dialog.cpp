@@ -122,7 +122,8 @@ public:
         auto *row = new QHBoxLayout(this);
         auto *left = new QVBoxLayout;
         row->addLayout(left, 1);
-        kind_ = named(choice_field("exchange-kind", {{"surface", "Editable surface patches"}, {"reference", "Imported STEP"}, {"part", "Current solid part"}}), "Geometry");
+        kind_ = named(choice_field("exchange-kind", {{"surface", "Editable surface patches"}, {"reference", "Imported STEP"}, {"part", "Current solid part"}}),
+                      "Geometry");
         left->addWidget(kind_);
         view_->setObjectName("exchange-canvas");
         view_->setAccessibleName("Geometry preview. Drag or use the arrow keys to turn. Click a control point to edit it.");
@@ -260,7 +261,8 @@ private:
             selected_ = 0;
             build();
         });
-        connect(continuity_, &QComboBox::activated, this, [this] { commit(with_continuity(surface(), patch_, text(continuity_->currentData().toString())), patch_, selected_); });
+        connect(continuity_, &QComboBox::activated, this,
+                [this] { commit(with_continuity(surface(), patch_, text(continuity_->currentData().toString())), patch_, selected_); });
         grid->addWidget(new QLabel("Trim surface bounds"), 4, 0, 1, 2);
         static const char *names[] = {"exchange-u0", "exchange-u1", "exchange-v0", "exchange-v1"};
         static const char *labels[] = {"U start", "U end", "V start", "V end"};
@@ -376,7 +378,8 @@ private:
         controls();
         QString words = kind() == "reference" ? text(string_of(held_.at("reference"), "name")) + QString::fromUtf8(" \xc2\xb7 ") : QString();
         words += size_text(answer, 2, false) + " mm";
-        if (answer.contains("faces")) words += QString::fromUtf8(" \xc2\xb7 %1 faces \xc2\xb7 %2 solids").arg(number_of(answer, "faces")).arg(number_of(answer, "solids"));
+        if (answer.contains("faces"))
+            words += QString::fromUtf8(" \xc2\xb7 %1 faces \xc2\xb7 %2 solids").arg(number_of(answer, "faces")).arg(number_of(answer, "solids"));
         say(refusal_.isEmpty() ? words : refusal_);
         refusal_.clear();
     }
@@ -715,8 +718,8 @@ private:
     QPlainTextEdit *coordinates_ = nullptr;
     QComboBox *kind_, *patches_ = nullptr, *axis_ = nullptr, *continuity_ = nullptr, *basis_ = nullptr, *point_ = nullptr, *loop_ = nullptr;
     QDoubleSpinBox *trim_[4] = {}, *at_[3] = {}, *degree_u_ = nullptr, *degree_v_ = nullptr, *weight_ = nullptr;
-    QPushButton *import_, *export_, *add_, *relief_, *keep_ = nullptr, *join_ = nullptr, *drop_ = nullptr, *apply_ = nullptr, *row_ = nullptr, *column_ = nullptr, *guide_ = nullptr,
-                                                    *square_ = nullptr, *hole_ = nullptr, *fill_ = nullptr;
+    QPushButton *import_, *export_, *add_, *relief_, *keep_ = nullptr, *join_ = nullptr, *drop_ = nullptr, *apply_ = nullptr, *row_ = nullptr,
+                                                     *column_ = nullptr, *guide_ = nullptr, *square_ = nullptr, *hole_ = nullptr, *fill_ = nullptr;
 };
 
 }  // namespace

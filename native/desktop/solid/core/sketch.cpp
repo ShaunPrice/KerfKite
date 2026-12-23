@@ -284,7 +284,8 @@ std::string Sketch::remove() {
 
 std::string Sketch::drag_point(P2 to) {
     for (const Json &relation : constraints)
-        if (relation.at("kind") == Json("fixed") && relation.at("point") == Json(active)) throw ValueError("Release the fixed-point constraint to drag this vertex.");
+        if (relation.at("kind") == Json("fixed") && relation.at("point") == Json(active))
+            throw ValueError("Release the fixed-point constraint to drag this vertex.");
     const size_t i = static_cast<size_t>(active);
     for (size_t k = 0; k < 2; ++k)
         if (!driven(points.at(i).at(k))) {
@@ -390,7 +391,8 @@ Crossing Sketch::crossing(size_t i, size_t j, bool around) const {
     for (const size_t k : out.edges)
         if (has_fillet(k)) return out;
     double t = 0, u = 0;
-    if (!meet(coords[out.edges[0]], coords[out.edges[1]], coords[out.edges[2]], coords[out.edges[3]], out.at, t, u) || std::min({t, u, 1 - t, 1 - u}) <= 1e-10) return out;
+    if (!meet(coords[out.edges[0]], coords[out.edges[1]], coords[out.edges[2]], coords[out.edges[3]], out.at, t, u) || std::min({t, u, 1 - t, 1 - u}) <= 1e-10)
+        return out;
     out.found = true;
     if (around)
         for (size_t k = 0; k < n - (j - i); ++k) out.kept.push_back(static_cast<int>((j + k + 1) % n));
@@ -423,7 +425,8 @@ std::string Sketch::trim(size_t first, size_t second, bool around) {
     Json join = point(hit.at);
     if (moves) {
         join = Json::array({"cross_x(" + arguments + ")", "cross_y(" + arguments + ")"});
-        if (join.at(0).get<std::string>().size() > 160) throw ValueError("The join expression is too long. Name the endpoint expressions as model parameters first.");
+        if (join.at(0).get<std::string>().size() > 160)
+            throw ValueError("The join expression is too long. Name the endpoint expressions as model parameters first.");
     }
     std::vector<int> next{kNew};
     next.insert(next.end(), hit.kept.begin(), hit.kept.end());
@@ -442,7 +445,8 @@ std::string Sketch::trim(size_t first, size_t second, bool around) {
     return "Trimmed loop ready. Apply sketch to validate and keep it.";
 }
 
-Trial Sketch::relation(const std::string &action, size_t at, const std::string &kind, size_t a, size_t b, const std::string &value, const std::string &fixed_y) const {
+Trial Sketch::relation(const std::string &action, size_t at, const std::string &kind, size_t a, size_t b, const std::string &value,
+                       const std::string &fixed_y) const {
     Json rows = Json::array(), next = Json::object();
     next["kind"] = kind;
     if (kind == "fixed") {

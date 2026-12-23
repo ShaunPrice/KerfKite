@@ -29,7 +29,8 @@ public:
         auto *row = new QHBoxLayout(this);
         auto *left = new QVBoxLayout;
         row->addLayout(left, 1);
-        left->addWidget(lesson_ = hint("Check the fitted shaft. Change its parent datum X from 20 to 24 mm and solve again to see interference. Restore X to 20 mm to recover clearance."));
+        left->addWidget(lesson_ = hint("Check the fitted shaft. Change its parent datum X from 20 to 24 mm and solve again to see interference. Restore X to "
+                                       "20 mm to recover clearance."));
         lesson_->setObjectName("assembly-lesson");
         lesson_->hide();
         view_->setObjectName("assembly-view");
@@ -171,7 +172,10 @@ private:
     QGroupBox *mate_box() {
         auto *made = new QGroupBox("Mate");
         auto *grid = new QGridLayout(made);
-        kind_ = named(choice_field("assembly-kind", {{"fixed", "Fixed frames"}, {"planar", "Coincident planes"}, {"concentric", "Concentric axes"}, {"point", "Coincident points"}}), "Mate type");
+        kind_ =
+            named(choice_field("assembly-kind",
+                               {{"fixed", "Fixed frames"}, {"planar", "Coincident planes"}, {"concentric", "Concentric axes"}, {"point", "Coincident points"}}),
+                  "Mate type");
         grid->addWidget(new QLabel("Mate type"), 0, 0);
         grid->addWidget(kind_, 0, 1);
         vector(grid, "Parent origin XYZ", "parent-origin");
@@ -192,9 +196,14 @@ private:
     QGroupBox *more_box() {
         auto *made = new QGroupBox("Additional mates");
         auto *grid = new QGridLayout(made);
-        grid->addWidget(hint("Add a mate between existing parts. The solver can slide or turn their driving joints. Independent parts stay at their world placements."), 0, 0, 1, 2);
+        grid->addWidget(
+            hint("Add a mate between existing parts. The solver can slide or turn their driving joints. Independent parts stay at their world placements."), 0,
+            0, 1, 2);
         target_ = named(choice_field("assembly-target", {}), "Other part");
-        relation_ = named(choice_field("assembly-relation", {{"planar", "Coincident planes"}, {"concentric", "Concentric axes"}, {"point", "Coincident points"}, {"fixed", "Fixed frames"}}), "Additional mate");
+        relation_ =
+            named(choice_field("assembly-relation",
+                               {{"planar", "Coincident planes"}, {"concentric", "Concentric axes"}, {"point", "Coincident points"}, {"fixed", "Fixed frames"}}),
+                  "Additional mate");
         grid->addWidget(new QLabel("Other part"), 1, 0);
         grid->addWidget(target_, 1, 1);
         grid->addWidget(new QLabel("Additional mate"), 2, 0);
@@ -207,8 +216,9 @@ private:
         grid->addWidget(relate_ = push("assembly-add-relation", "Add mate", this, [this] {
             attempt([&] {
                 read();
-                add_relation(assembly_, active_, {text(target_->currentText()), text(relation_->currentData().toString()), vector("extra-parent"), vector("extra-parent-turn"),
-                                                  vector("extra-child"), vector("extra-child-turn")});
+                add_relation(assembly_, active_,
+                             {text(target_->currentText()), text(relation_->currentData().toString()), vector("extra-parent"), vector("extra-parent-turn"),
+                              vector("extra-child"), vector("extra-child-turn")});
                 invalidate();
                 controls();
                 solve();
@@ -234,7 +244,9 @@ private:
         parent_->setCurrentIndex(mate ? std::max(0, parent_->findData(text(string_of(*mate, "parent")))) : 0);
         kind_->setCurrentIndex(std::max(0, kind_->findData(mate ? text(string_of(*mate, "kind")) : QString("fixed"))));
         name_->setText(text(active_));
-        const auto put = [&](const char *key, const Json *from, const char *name) { vectors_.at(key)->setText(text(vector_text(from ? member(*from, name) : nullptr))); };
+        const auto put = [&](const char *key, const Json *from, const char *name) {
+            vectors_.at(key)->setText(text(vector_text(from ? member(*from, name) : nullptr)));
+        };
         put("origin", part, "origin");
         put("rotation", part, "rotation");
         const Json *parent_frame = mate ? member(*mate, "parentFrame") : nullptr, *child_frame = mate ? member(*mate, "childFrame") : nullptr;
@@ -286,8 +298,9 @@ private:
     }
     void read() {
         if (active_.empty()) return;
-        set_placement(assembly_, active_, {text(parent_->currentData().toString()), text(kind_->currentData().toString()), vector("origin"), vector("rotation"), vector("parent-origin"),
-                                           vector("parent-rotation"), vector("child-origin"), vector("child-rotation"), vector("offset"), vector("turn")});
+        set_placement(assembly_, active_,
+                      {text(parent_->currentData().toString()), text(kind_->currentData().toString()), vector("origin"), vector("rotation"),
+                       vector("parent-origin"), vector("parent-rotation"), vector("child-origin"), vector("child-rotation"), vector("offset"), vector("turn")});
     }
 
     // ---- solving
@@ -323,7 +336,8 @@ private:
         for (const Json &pair : answer.at("interferences"))
             for (const Json &part : pair.at("parts")) touching.insert(part.get<std::string>());
         std::vector<Mesh3D> meshes;
-        for (const auto &item : answer.at("parts").items()) meshes.push_back(mesh_of(item.value(), QColor(touching.count(item.key()) ? "#ec7259" : colors[meshes.size() % 4])));
+        for (const auto &item : answer.at("parts").items())
+            meshes.push_back(mesh_of(item.value(), QColor(touching.count(item.key()) ? "#ec7259" : colors[meshes.size() % 4])));
         const View3D::Camera camera = view_->camera();
         view_->show(std::move(meshes), {});
         view_->set_camera(camera);

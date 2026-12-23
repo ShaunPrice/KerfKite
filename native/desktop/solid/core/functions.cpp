@@ -65,7 +65,8 @@ Json play_sketch(const Json &a) {
             else if (action == "fillet") ask(sketch.fillet(text(step, 1)));
             else if (action == "sharpen") told = sketch.sharpen();
             else if (action == "curve")
-                ask(sketch.curve({{{text(step.at(1), 0), text(step.at(1), 1)}, {text(step.at(1), 2), text(step.at(1), 3)}}}, step.at(2).get<bool>(), step.at(3).get<bool>()));
+                ask(sketch.curve({{{text(step.at(1), 0), text(step.at(1), 1)}, {text(step.at(1), 2), text(step.at(1), 3)}}}, step.at(2).get<bool>(),
+                                 step.at(3).get<bool>()));
             else if (action == "straighten") told = sketch.straighten();
             else if (action == "trim") told = sketch.trim(whole(1), whole(2), step.at(3).get<bool>());
             else if (action == "relation" && (text(step, 1) == "add" || !sketch.constraints.empty()))
@@ -122,8 +123,9 @@ Json play_assembly(const Json &a) {
             else if (action == "place") {
                 const Json &f = step.at(2);
                 const auto field = [&](const char *name) { return f.at(name).get<std::string>(); };
-                set_placement(assembly, text(1), {field("parent"), field("kind"), field("origin"), field("rotation"), field("parent-origin"), field("parent-rotation"),
-                                                  field("child-origin"), field("child-rotation"), field("offset"), field("turn")});
+                set_placement(assembly, text(1),
+                              {field("parent"), field("kind"), field("origin"), field("rotation"), field("parent-origin"), field("parent-rotation"),
+                               field("child-origin"), field("child-rotation"), field("offset"), field("turn")});
             } else if (action == "rename") rename_part(assembly, text(1), text(2));
             else if (action == "remove") remove_part(assembly, text(1));
             else if (action == "relate") add_relation(assembly, text(1), {text(2), text(3), text(4), text(5), text(6), text(7)});

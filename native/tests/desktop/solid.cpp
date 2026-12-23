@@ -345,10 +345,22 @@ void linked() {
     CHECK(b.ready() && width() == 65);
     b.press("preview");
     CHECK(b.says("Preview ready"));
+    // Nor is one started that was previewed before what has just been typed.
+    b.press("connect");
+    CHECK(b.until([&] { return b.state().contains("Idle"); }));
+    b.find<QCheckBox>("confirmed")->setChecked(true);
+    b.type("solid-f-size-0", "66");
+    b.press("run");
+    CHECK(b.said().contains("needs its CAD source rebuilt") && !kerfkite::desktop::bool_of(b.editor().status(), "active"));
+    CHECK(b.ready() && width() == 66);
+    b.type("solid-f-size-0", "65");
+    CHECK(b.ready() && width() == 65);
     // Stepping back over the new outline and then over the edit leaves both as they were.
     b.act("undo");
     b.act("undo");
-    CHECK(b.shows("solid-status", "Unknown parameter") && b.in<QLineEdit>("solid-f-size-0")->text() == "bad_width" && width() == 74);
+    CHECK(b.ready() && b.in<QLineEdit>("solid-f-size-0")->text() == "66" && width() == 66);
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
     b.act("redo");
     b.act("redo");
     CHECK(b.ready() && width() == 65);

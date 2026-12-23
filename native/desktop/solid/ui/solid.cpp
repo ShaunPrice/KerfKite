@@ -37,7 +37,8 @@ void save_answer(Editor &editor, const char *path, Json data, const QString &fil
         done);
 }
 
-void propose(Editor &editor, const std::function<Proposed(const Json &)> &change, const char *meanwhile, const std::function<void(const std::string &)> &applied, const Done &refused) {
+void propose(Editor &editor, const std::function<Proposed(const Json &)> &change, const char *meanwhile,
+             const std::function<void(const std::string &)> &applied, const Done &refused) {
     Modeller &m = Modeller::of(editor);
     try {
         if (m.lesson_step() >= 0 || m.failed()) throw ValueError(kNoLesson);
@@ -86,7 +87,8 @@ void add_step(Editor &editor, const std::string &content, const Done &done) {
 
 void add_feature(Editor &editor, const Json &feature, const Done &done) {
     propose(
-        editor, [&](const Json &model) { return with_feature(model, feature); }, "The part changed meanwhile. Add the feature again.", [done](const std::string &) { done(QString()); }, done);
+        editor, [&](const Json &model) { return with_feature(model, feature); }, "The part changed meanwhile. Add the feature again.",
+        [done](const std::string &) { done(QString()); }, done);
 }
 
 void set_parameter(Editor &editor, const std::string &name, const Json &value) {
@@ -128,8 +130,13 @@ void show(Editor &editor, bool model) {
 }
 
 Json camera(Editor &editor, const std::string &command, const std::vector<double> &arguments) {
-    static const std::pair<const char *, std::pair<double, double>> looks[] = {{"iso", {-45, 35.264389682754654}}, {"top", {0, 90}}, {"bottom", {0, -90}}, {"front", {0, 0}},
-                                                                               {"back", {180, 0}},                 {"right", {-90, 0}}, {"left", {90, 0}}};
+    static const std::pair<const char *, std::pair<double, double>> looks[] = {{"iso", {-45, 35.264389682754654}},
+                                                                               {"top", {0, 90}},
+                                                                               {"bottom", {0, -90}},
+                                                                               {"front", {0, 0}},
+                                                                               {"back", {180, 0}},
+                                                                               {"right", {-90, 0}},
+                                                                               {"left", {90, 0}}};
     View3D &view = view_of(editor);
     View3D::Camera now = view.camera();
     const size_t wanted = command == "orbit" || command == "pan" ? 2 : command == "zoom" ? 1 : 0;
@@ -169,7 +176,8 @@ Json camera_state(Editor &editor) {
 }
 
 void restore_camera(Editor &editor, const Json &state) {
-    view_of(editor).set_camera({number_of(state, "yaw") / kDegree, number_of(state, "pitch") / kDegree, number_of(state, "zoom", 1), QPointF(number_of(state, "panX"), number_of(state, "panY"))});
+    view_of(editor).set_camera({number_of(state, "yaw") / kDegree, number_of(state, "pitch") / kDegree, number_of(state, "zoom", 1),
+                                QPointF(number_of(state, "panX"), number_of(state, "panY"))});
 }
 
 void set_script_opener(Editor &editor, std::function<void()> open) { Modeller::of(editor).open_script = std::move(open); }
@@ -201,7 +209,8 @@ void add_solid(Editor &editor) {
     editor.add_section(Tab::Properties, "CAD link", new LinkPanel(m));
 
     editor.add_action("Tools", "solid_exchange", QString::fromUtf8("Surfaces and STEP\xe2\x80\xa6"), QKeySequence(), [&editor] { open_exchange(editor); });
-    editor.add_action("Tools", "solid_assembly", QString::fromUtf8("Assembly mates and interference\xe2\x80\xa6"), QKeySequence(), [&editor] { open_assembly(editor); });
+    editor.add_action("Tools", "solid_assembly", QString::fromUtf8("Assembly mates and interference\xe2\x80\xa6"), QKeySequence(),
+                      [&editor] { open_assembly(editor); });
     editor.add_import("STEP geometry", {"*.step", "*.stp"}, [&editor](const QString &file) {
         solid::show(editor, true);
         open_exchange(editor, file);
@@ -220,11 +229,17 @@ void add_solid(Editor &editor) {
         save_file(editor, "part-geometry.step", "STEP (*.step *.stp)", [&](const QString &file) { export_step(editor, what, file, said(file)); });
     });
 
-    // A job is only made from what is up to date with the part it was drawn from.
-    editor.add_request_step([&editor, &m](Json &) {
+    // A job is only made, and only started, from what is up to date with the part it was drawn from.
+    const auto current = [&editor, &m] {
         m.commit();
         const Document &d = editor.document();
         require_current(d.objects(), d.extra("solidRevision"), [&d](size_t i) { return d.output(i); });
+    };
+    editor.add_request_step([current](Json &) { current(); });
+    editor.add_run_options([&editor, current](const Json &) {
+        current();
+        if (!editor.preview_current()) throw ValueError("Preview the current drawing first.");
+        return Json();
     });
 
     // The model stands in the drawing's place while its tab is open.

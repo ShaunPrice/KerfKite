@@ -36,7 +36,8 @@ private:
     void script_fields(QVBoxLayout *column, const Json &feature);
     void points(QVBoxLayout *column, const Json &feature);
     void pattern(QVBoxLayout *column, const Json &feature);
-    QLineEdit *field(QBoxLayout *into, const QString &label, const QString &name, const QString &value, const std::function<void(Json &model, const std::string &)> &set);
+    QLineEdit *field(QBoxLayout *into, const QString &label, const QString &name, const QString &value,
+                     const std::function<void(Json &model, const std::string &)> &set);
     void scalar(QBoxLayout *into, const QString &label, const char *key, const Json &feature);
     void vector(QVBoxLayout *into, const QStringList &labels, const QString &name, const Json &values, const Get &at);
     QComboBox *choice(QBoxLayout *into, const QString &label, const char *name, const std::vector<std::pair<QString, QString>> &choices, const QString &now,
@@ -46,7 +47,6 @@ private:
     void open_sketch();
 
     Modeller &modeller_;
-    int shown_ = -1;  // the feature the form is of
     QVBoxLayout *parameters_, *form_;
     QLineEdit *name_;
     QListWidget *list_;

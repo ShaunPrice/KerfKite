@@ -128,7 +128,8 @@ protected:
         const auto near = [&](const QPointF &to, double reach) { return QLineF(at, to).length() <= reach; };
         if (trimming) {
             for (size_t i = 0; i < sketch_.size(); ++i)
-                if (!sketch_.has_curve(i) && distance(at, to_screen(sketch_.coords[i]), to_screen(sketch_.coords[(i + 1) % sketch_.size()])) <= 7) return pick_edge(i);
+                if (!sketch_.has_curve(i) && distance(at, to_screen(sketch_.coords[i]), to_screen(sketch_.coords[(i + 1) % sketch_.size()])) <= 7)
+                    return pick_edge(i);
             return;
         }
         const size_t active = static_cast<size_t>(std::max(0, sketch_.active));
@@ -167,7 +168,8 @@ private:
         for (size_t k = 0; k < points.size(); ++k) {
             const QPointF next = to_screen(points[(k + 1) % points.size()]);
             const int edge = edges[k];
-            if (edge != kNew && has_handles(static_cast<size_t>(edge))) path.cubicTo(handle(static_cast<size_t>(edge), 0), handle(static_cast<size_t>(edge), 1), next);
+            if (edge != kNew && has_handles(static_cast<size_t>(edge)))
+                path.cubicTo(handle(static_cast<size_t>(edge), 0), handle(static_cast<size_t>(edge), 1), next);
             else path.lineTo(next);
         }
         return path;
@@ -385,7 +387,8 @@ private:
         fields->setContentsMargins(0, 0, 0, 0);
         grid->addWidget(inside, 0, 0);
         folds(made, inside);
-        fields->addWidget(hint("The edge from the selected vertex to the next. Drag its two square handles, or enter dimensions below. Tangent alignment follows the adjoining edge as "
+        fields->addWidget(hint("The edge from the selected vertex to the next. Drag its two square handles, or enter dimensions below. Tangent alignment "
+                               "follows the adjoining edge as "
                                "the sketch changes."),
                           0, 0, 1, 3);
         for (int side = 0; side < 2; ++side) {
@@ -425,9 +428,15 @@ private:
         grid->addWidget(inside, 0, 0);
         folds(made, inside);
         made->setChecked(!sketch_.constraints.empty());
-        fields->addWidget(hint("Fix a point, dimension a point pair, or relate two edges. Each edge starts at the selected point and ends at the next point."), 0, 0, 1, 2);
-        relation_ = named(choice_field("sketch-relation-kind", {{"fixed", "Fixed point"}, {"distance", "Point distance"}, {"parallel", "Parallel edges"},
-                                                                {"perpendicular", "Perpendicular edges"}, {"equal", "Equal edge lengths"}, {"angle", "Directed edge angle"}}), "Relation");
+        fields->addWidget(hint("Fix a point, dimension a point pair, or relate two edges. Each edge starts at the selected point and ends at the next point."),
+                          0, 0, 1, 2);
+        relation_ = named(choice_field("sketch-relation-kind", {{"fixed", "Fixed point"},
+                                                                {"distance", "Point distance"},
+                                                                {"parallel", "Parallel edges"},
+                                                                {"perpendicular", "Perpendicular edges"},
+                                                                {"equal", "Equal edge lengths"},
+                                                                {"angle", "Directed edge angle"}}),
+                          "Relation");
         a_ = named(choice_field("sketch-ref-a", {}), "First reference");
         b_ = named(choice_field("sketch-ref-b", {}), "Second reference");
         value_ = line("sketch-val", "Dimension");
@@ -509,8 +518,9 @@ private:
     }
     void relate(const std::string &action) {
         try_out([&] {
-            return sketch_.relation(action, static_cast<size_t>(std::max(0, list_->currentIndex())), text(relation_->currentData().toString()), static_cast<size_t>(a_->currentIndex()),
-                                    static_cast<size_t>(b_->currentIndex()), text(value_->text()), text(fixed_y_->text()));
+            return sketch_.relation(action, static_cast<size_t>(std::max(0, list_->currentIndex())), text(relation_->currentData().toString()),
+                                    static_cast<size_t>(a_->currentIndex()), static_cast<size_t>(b_->currentIndex()), text(value_->text()),
+                                    text(fixed_y_->text()));
         });
     }
     void finish() {
@@ -648,9 +658,14 @@ private:
         value_label_->setVisible(valued);
         fixed_y_->setVisible(fixed);
         y_label_->setVisible(fixed);
-        value_label_->setText(kind == "angle" ? QString::fromUtf8("Angle (\xc2\xb0)") : fixed ? QString("Fixed ") + sketch_.axis(0) + " (mm)" : QString("Distance (mm)"));
-        value_->setAccessibleName(kind == "angle" ? QString::fromUtf8("Angle (\xc2\xb0 or expression)") : fixed ? value_label_->text() : QString("Distance (mm or expression)"));
-        const auto first = sketch_.relation_defaults(text(kind), static_cast<size_t>(std::max(0, a_->currentIndex())), static_cast<size_t>(std::max(0, b_->currentIndex())));
+        value_label_->setText(kind == "angle" ? QString::fromUtf8("Angle (\xc2\xb0)")
+                              : fixed         ? QString("Fixed ") + sketch_.axis(0) + " (mm)"
+                                              : QString("Distance (mm)"));
+        value_->setAccessibleName(kind == "angle" ? QString::fromUtf8("Angle (\xc2\xb0 or expression)")
+                                  : fixed         ? value_label_->text()
+                                                  : QString("Distance (mm or expression)"));
+        const auto first =
+            sketch_.relation_defaults(text(kind), static_cast<size_t>(std::max(0, a_->currentIndex())), static_cast<size_t>(std::max(0, b_->currentIndex())));
         value_->setText(text(first[0]));
         fixed_y_->setText(text(first[1]));
     }
@@ -689,10 +704,11 @@ private:
     QGroupBox *trim_, *point_, *curve_, *relations_;
     QDoubleSpinBox *step_ = nullptr;
     QCheckBox *snap_ = nullptr, *starts_ = nullptr, *ends_ = nullptr;
-    QComboBox *first_ = nullptr, *second_ = nullptr, *retain_ = nullptr, *vertex_ = nullptr, *axis_ = nullptr, *link_ = nullptr, *relation_ = nullptr, *a_ = nullptr, *b_ = nullptr,
-              *list_ = nullptr;
+    QComboBox *first_ = nullptr, *second_ = nullptr, *retain_ = nullptr, *vertex_ = nullptr, *axis_ = nullptr, *link_ = nullptr, *relation_ = nullptr,
+              *a_ = nullptr, *b_ = nullptr, *list_ = nullptr;
     QLineEdit *radius_ = nullptr, *control_[2][2] = {}, *value_ = nullptr, *fixed_y_ = nullptr;
-    QPushButton *cross_ = nullptr, *cut_ = nullptr, *assign_ = nullptr, *release_ = nullptr, *sharpen_ = nullptr, *straight_ = nullptr, *replace_ = nullptr, *drop_ = nullptr, *done_;
+    QPushButton *cross_ = nullptr, *cut_ = nullptr, *assign_ = nullptr, *release_ = nullptr, *sharpen_ = nullptr, *straight_ = nullptr, *replace_ = nullptr,
+                *drop_ = nullptr, *done_;
 };
 
 }  // namespace
