@@ -27,7 +27,10 @@ None of this has been run on a physical machine. The machine driver was checked 
 - The footer shows the installed version.
 
 ### Native desktop editor: first stage
-- `kerfkite-desktop` is a native window over the C++ core, with no browser, server or port: basic shapes, projects, machining preview, G-code export and machine control. It builds from source with Qt 6 and is in no installer yet. See [Native desktop editor](docs/DESKTOP-EDITOR.md).
+- `kerfkite-desktop` is a native window over the C++ core, with no browser, server or port: basic shapes, projects, machining preview, G-code export and machine control. It builds from source with Qt 6 and is in no release yet. See [Native desktop editor](docs/DESKTOP-EDITOR.md).
+- Packages with it beside Studio, for Windows, macOS and Linux, can be made and tried out from the **Build and check the desktop editor** workflow. They install over the present release. `kerfkite-desktop --self-check` says whether an installation works. See [Install](docs/INSTALL.md#kerfkite-desktop-the-native-editor).
+- The Windows package carries the Visual C++ runtime libraries that its programs need. Until now a computer without them could not start the workshop.
+- Windows Setup stops before it changes anything while KerfKite is running.
 
 ### Pocket 0.6.0
 - **Stop** acts at the first tap, without a question, and is never disabled while the phone is paired. It was unavailable while the status was out of date or another action was waiting. The browser monitor's Stop is the same.
