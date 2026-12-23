@@ -19,10 +19,16 @@ None of this has been run on a physical machine. The machine driver was checked 
 - Jobs are sent ahead into a GRBL controller's buffer, so short moves run into each other instead of stopping after each. See [How a job is sent](docs/PROTOCOLS.md#how-a-job-is-sent).
 - A job is refused when the controller has lost its work zero: after it restarts, or is stopped while moving. Set work zero or home first.
 - After connecting, the buttons wait until the controller has told its settings. Before, they were offered up to two seconds too soon and then refused.
+- A stop also ends what was asked for before it and not yet done: a job that is still being calculated is not sent after it. Hold no longer waits behind a calculation.
+- After a change of an axis's steps or direction (`$3`, `$100` to `$102`, `M92`) a new work zero is asked for, and homing alone does not do.
+- The confirmation before a run is taken back when the job, the connection or the work zero changes.
+- The pendant's reset asks nothing while the machine moves.
+- A serial port that one KerfKite uses is refused to another. A job that the computer slept through ends as lost and is not carried on.
 - An open safety door holds the job, and **Resume** continues it once the door is closed.
 - Alarms and errors are given in words as well as by number, the position is shown in work coordinates, and the machine panel says what is needed next and offers only what can be done.
 
 ### Studio
+- Assigning settings, tabs or a tool to an object keeps how the pen is lifted. A dog-bone has the same points on every computer.
 - A project whose machining settings no longer produce a toolpath opens, with the reason, instead of being refused.
 - The message line is not overwritten by the last controller error at every status update.
 - The footer shows the installed version.
