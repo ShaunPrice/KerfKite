@@ -117,6 +117,7 @@ void add_machining(Editor &);
 void add_surfaces(Editor &);
 void add_solid(Editor &);
 void add_machine(Editor &);
+void add_workbench(Editor &);
 
 }  // namespace desktop
 }  // namespace kerfkite

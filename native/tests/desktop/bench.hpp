@@ -113,5 +113,6 @@ void test_machining();
 void test_surfaces();
 void test_solid();
 void test_machine();
+void test_workbench();
 
 #endif

@@ -208,6 +208,7 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     add_surfaces(*editor_);
     add_solid(*editor_);
     add_machine(*editor_);
+    add_workbench(*editor_);
 
     connect(canvas_, &Canvas::picked, this, [this](int) { emit editor_->selection_changed(); });
     connect(canvas_, &Canvas::moved, this, [this](double dx, double dy) {

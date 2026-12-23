@@ -13,6 +13,7 @@ const Functions &functions() {
         add_surfaces_functions(made);
         add_solid_functions(made);
         add_machine_functions(made);
+        add_workbench_functions(made);
         return made;
     }();
     return all;

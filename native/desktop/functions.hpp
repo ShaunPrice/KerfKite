@@ -24,6 +24,7 @@ void add_machining_functions(Functions &);
 void add_surfaces_functions(Functions &);
 void add_solid_functions(Functions &);
 void add_machine_functions(Functions &);
+void add_workbench_functions(Functions &);
 
 }  // namespace desktop
 }  // namespace kerfkite
