@@ -854,7 +854,7 @@ int run_assistant(const QString &folder, const QString &templates) {
         add_assistant_tools(server, assistant, design_call);
         server::add_artifact_tools(server, artifacts);
         const QString catalogue = first_there({templates, here + "/builtin_templates.kkart", here + "/studio/builtin_templates.kkart", here + "/../Resources/builtin_templates.kkart",
-                                               here + "/../../studio/builtin_templates.kkart", here + "/../../../studio/builtin_templates.kkart"});
+                                               here + "/../../studio/builtin_templates.kkart"});
         server::add_artwork_tools(server, artifacts, text(catalogue), false);
         std::ios::sync_with_stdio(false);
         std::thread([&server] {

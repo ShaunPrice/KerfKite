@@ -5,7 +5,7 @@ const build=process.env.KERFKITE_BUILD||path.join(__dirname,'..','..','build','n
 const program=['kerfkite-desktop','kerfkite-desktop.exe','kerfkite-desktop.app/Contents/MacOS/kerfkite-desktop'].flatMap(name=>[path.join(build,name),path.join(build,'Release',name)]).find(fs.existsSync);
 
 function start(folder,more=[]){
-  const child=spawn(program,['--assistant',folder,...more],{env:{...process.env,QT_QPA_PLATFORM:'offscreen'},stdio:['pipe','pipe','pipe']});
+  const child=spawn(program,['--assistant',folder,'--templates',path.join(__dirname,'..','..','studio','builtin_templates.kkart'),...more],{env:{...process.env,QT_QPA_PLATFORM:'offscreen'},stdio:['pipe','pipe','pipe']});
   const waiting=new Map();let rest='',next=0,errors='';
   const ended=new Promise(done=>child.on('exit',code=>{for(const {fail} of waiting.values())fail(Error('The program ended: '+errors));done(code);}));
   child.stderr.on('data',data=>{errors+=data;});
