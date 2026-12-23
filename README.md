@@ -38,6 +38,8 @@ The desktop window has system file dialogs, undo and redo, an object list, and n
 
 The Linux native window running on ARM64, with the 18-tooth gear selected.
 
+**KerfKite Desktop** is a second editor, native on Windows, macOS and Linux, with no browser in it. It does what the web editor does and opens the same projects. It is not in a release yet, and its machine control has been tested against simulated controllers only. [What it does](docs/DESKTOP-EDITOR.md) · [beside the web editor](docs/DESKTOP-PARITY.md)
+
 The desktop examples in the following gallery were captured in Studio 0.4.0. The Android examples show Pocket 0.4.1. Open an image for the full-size view.
 
 | Parametric solid CAD | Router stock simulation |
