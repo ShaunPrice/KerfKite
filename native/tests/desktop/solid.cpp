@@ -642,6 +642,8 @@ void surfaces() {
     QWidget *page = b.page("exchange-dialog");
     CHECK(b.shows("exchange-status", "1 faces"));
     b.shot("solid-6-surface", page);
+    auto *seen = b.find<View3D>("exchange-canvas");
+    CHECK(std::fabs(seen->camera().zoom - 1) < 1e-9 && QLineF(seen->to_screen({0, 0, 0}), seen->to_screen({60, 0, 0})).length() > 100);
     b.click("exchange-guide");
     CHECK(b.until([&] { return b.shown("exchange-status").contains("faces"); }));
     b.set("exchange-Z", 12);

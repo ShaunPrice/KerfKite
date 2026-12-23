@@ -41,6 +41,7 @@ public:
     using QWidget::show;
     void clear() { show({}, {}); }
     void highlight(int mesh, int group);  // -1: none
+    void face(View view);                 // keeps how near it is
     void look(View view);                 // and fits
     void turn(double yaw, double pitch);  // degrees
     void zoom(double factor);

@@ -1,7 +1,6 @@
 #include "stage.hpp"
 
 #include <QBoxLayout>
-#include <QKeyEvent>
 
 #include "../../form.hpp"
 
@@ -39,7 +38,6 @@ Stage::Stage(Modeller &modeller) : modeller_(modeller), view_(new View3D) {
 
     view_->setObjectName("solid-canvas");
     view_->setAccessibleName("3D CAD view. Drag or use the arrow keys to turn. Shift-drag, right-drag or Shift and the arrow keys to move. F fits the model.");
-    view_->installEventFilter(this);
     modeller_.view = view_;
     column->addWidget(view_, 1);
     column->addWidget(hint(QString::fromUtf8("Millimetres \xc2\xb7 Drag to turn \xc2\xb7 Shift-drag to move \xc2\xb7 Scroll to zoom")));
@@ -131,27 +129,6 @@ void Stage::show_lesson() {
     lesson_title_->setText(step == 3 ? QString("Plate tutorial complete") : QString::fromUtf8("Plate tutorial \xc2\xb7 %1 of 3").arg(step + 1));
     lesson_text_->setText(words[step]);
     keep_->setVisible(step == 3);
-}
-
-bool Stage::eventFilter(QObject *watched, QEvent *event) {
-    if (watched != view_ || event->type() != QEvent::KeyPress) return QWidget::eventFilter(watched, event);
-    const auto *key = static_cast<QKeyEvent *>(event);
-    if (key->modifiers() & (Qt::AltModifier | Qt::ControlModifier | Qt::MetaModifier)) return false;
-    if (key->modifiers() & Qt::KeypadModifier) {
-        static const std::pair<int, const char *> pad[] = {{Qt::Key_0, "iso"},  {Qt::Key_1, "front"}, {Qt::Key_9, "back"},  {Qt::Key_3, "right"},
-                                                           {Qt::Key_4, "left"}, {Qt::Key_7, "top"},   {Qt::Key_2, "bottom"}};
-        for (const auto &each : pad)
-            if (key->key() == each.first) return camera(modeller_.editor(), each.second), true;
-    }
-    if (key->key() == Qt::Key_F) return view_->fit(), true;
-    if (!(key->modifiers() & Qt::ShiftModifier)) return false;
-    switch (key->key()) {
-        case Qt::Key_Left: return view_->pan(-32, 0), true;
-        case Qt::Key_Right: return view_->pan(32, 0), true;
-        case Qt::Key_Up: return view_->pan(0, -32), true;
-        case Qt::Key_Down: return view_->pan(0, 32), true;
-        default: return false;
-    }
 }
 
 }  // namespace solid

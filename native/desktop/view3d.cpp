@@ -106,11 +106,17 @@ void View3D::highlight(int mesh, int group) {
     update();
 }
 
-void View3D::look(View view) {
-    static const std::map<View, std::pair<double, double>> angles = {{View::Iso, {-45, 35}}, {View::Top, {0, 90}},   {View::Bottom, {0, -90}},
+void View3D::face(View view) {
+    static const std::map<View, std::pair<double, double>> angles = {{View::Iso, {-45, 35.264389682754654}}, {View::Top, {0, 90}},   {View::Bottom, {0, -90}},
                                                                      {View::Front, {0, 0}},  {View::Back, {180, 0}}, {View::Left, {90, 0}},
                                                                      {View::Right, {-90, 0}}};
+    const double zoomed = camera().zoom;
     std::tie(yaw_, pitch_) = angles.at(view);
+    set_camera({yaw_, pitch_, zoomed, shift_});
+}
+
+void View3D::look(View view) {
+    face(view);
     fit();
 }
 
@@ -146,7 +152,8 @@ void View3D::set_caption(const QString &text) {
     update();
 }
 
-View3D::Camera View3D::camera() const { return {yaw_, pitch_, scale_ / fitted_scale(), shift_}; }
+// A view that is fitted stays so, also when nothing was shown in it yet.
+View3D::Camera View3D::camera() const { return {yaw_, pitch_, fitted_ && meshes_.empty() && lines_.empty() ? 1 : scale_ / fitted_scale(), shift_}; }
 
 void View3D::set_camera(const Camera &camera) {
     yaw_ = std::fmod(camera.yaw, 360);
@@ -360,13 +367,13 @@ void View3D::keyPressEvent(QKeyEvent *event) {
     if (with & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) return QWidget::keyPressEvent(event);
     if (with & Qt::KeypadModifier) {
         switch (event->key()) {
-            case Qt::Key_0: return look(View::Iso);
-            case Qt::Key_1: return look(View::Front);
-            case Qt::Key_2: return look(View::Bottom);
-            case Qt::Key_3: return look(View::Right);
-            case Qt::Key_4: return look(View::Left);
-            case Qt::Key_7: return look(View::Top);
-            case Qt::Key_9: return look(View::Back);
+            case Qt::Key_0: return face(View::Iso);
+            case Qt::Key_1: return face(View::Front);
+            case Qt::Key_2: return face(View::Bottom);
+            case Qt::Key_3: return face(View::Right);
+            case Qt::Key_4: return face(View::Left);
+            case Qt::Key_7: return face(View::Top);
+            case Qt::Key_9: return face(View::Back);
             default: break;
         }
     }

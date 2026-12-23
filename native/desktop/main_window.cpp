@@ -809,7 +809,7 @@ void MainWindow::set_colours() {
                      .arg(status, look, look.mid(look.lastIndexOf("color:")));
     // A box to tick has to be seen: the style's own outline is lost on a dark window.
     if (dark)
-        for (const char *kind : {"QCheckBox", "QListView", "QTreeView"})
+        for (const char *kind : {"QCheckBox", "QGroupBox", "QListView", "QTreeView"})
             sheet += QString("%1::indicator{width:14px;height:14px;border:1px solid #9fb1ba;border-radius:3px;background:#161a1d}"
                              "%1::indicator:checked{background:#176a9a;image:url(:/kerfkite/check.png)}%1::indicator:disabled{border-color:#5d6a71}")
                          .arg(kind);
