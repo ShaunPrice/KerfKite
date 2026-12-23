@@ -427,7 +427,7 @@ void fixtures() {
     const Json saved = b.document().extra("fixtureSetup");
     CHECK(saved.at("fixtures").at(0).at("max").at(2).is_null() && saved.at("start") == Json::parse("[0,0,4]") && saved.at("tool").at("holder_length") == Json(15));
     type("clamp0_max_Z", "10");
-    CHECK(previewed(b));
+    CHECK(b.editor().preview_current());  // measuring a clamp changes no job
     b.press("fixtureCheck");
     CHECK(b.until([&] { return shown(b, "fixtureResults").contains("touches Workshop clamp"); }));
     picture(b, "surfaces-fixtures", "fixture_diameter");
@@ -435,8 +435,11 @@ void fixtures() {
     CHECK(b.document().extra("fixtureSetup").at("fixtures").size() == 2 && shown(b, "fixtureResults").isEmpty());
     b.press("clamp0_remove");
     CHECK(b.document().extra("fixtureSetup").at("fixtures").size() == 1 && b.find<QLineEdit>("clamp0_name")->text() == "Clamp 2");
-    b.act("undo");
-    CHECK(b.find<QLineEdit>("clamp0_name")->text() == "Workshop clamp" && b.find<QLineEdit>("clamp0_max_Z")->text() == "10");
+    const QString project = b.folder.filePath("clamps.cncstudio.json");
+    CHECK(b.window.isWindowModified() && b.window.save_to(project));
+    b.act("new");
+    CHECK(b.find<QLineEdit>("fixture_diameter")->text().isEmpty() && !b.window.findChild<QLineEdit *>("clamp0_name")->isVisible());
+    CHECK(b.window.open(project) && b.find<QLineEdit>("fixture_holder_diameter")->text() == "12" && b.document().extra("fixtureSetup").at("fixtures").size() == 1);
 }
 
 void view() {

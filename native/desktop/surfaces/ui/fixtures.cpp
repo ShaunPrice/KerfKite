@@ -118,7 +118,7 @@ private:
     void save(Json next) {
         if (next == editor_.document().extra("fixtureSetup") || (editor_.document().extra("fixtureSetup").is_null() && next == setup() && blank(next))) return;
         stale();
-        editor_.act([&] { editor_.document().set_extra("fixtureSetup", std::move(next)); });
+        editor_.act([&] { editor_.document().keep_extra("fixtureSetup", std::move(next)); });  // no job depends on it
     }
     static bool blank(const Json &setup) {
         for (const Json &value : setup.at("tool"))
