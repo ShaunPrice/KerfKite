@@ -243,9 +243,11 @@ Json map_drawing(const Json &old, const Json &placed, const Json &profiles) {
         const auto along = [&](double q, double qj, double qk) { return q + a * (qj - q) + b * (qk - q); };
         return std::array<double, 2>{along(x_of(to[0]), x_of(to[j]), x_of(to[k])), along(y_of(to[0]), y_of(to[j]), y_of(to[k]))};
     };
+    // This editor keeps moved points to a ten-thousandth of a millimetre, so that they lie off by a little more than
+    // the web editor's 0.00001 mm.
     for (size_t i = 0; i < from.size(); ++i) {
         const auto at = map(x_of(from[i]), y_of(from[i]));
-        if (std::hypot(at[0] - x_of(to[i]), at[1] - y_of(to[i])) > 1e-5) refuse("Individual nodes have changed. Use New to keep the existing artwork.");
+        if (std::hypot(at[0] - x_of(to[i]), at[1] - y_of(to[i])) > 5e-4) refuse("Individual nodes have changed. Use New to keep the existing artwork.");
     }
     Json out = Json::array();
     for (const Json &ring : profiles) {
