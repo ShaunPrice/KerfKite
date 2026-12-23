@@ -388,6 +388,7 @@ void escape() {
             CHECK(!bool_of(b.editor().status(), "active"));
             QKeyEvent key(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
             QApplication::sendEvent(&b.window, &key);
+            CHECK(b.said() == "Stop sent.");
         };
         bool pressed = false;
         QObject::connect(b.window.statusBar(), &QStatusBar::messageChanged, &b.window, [&](const QString &text) {
@@ -397,7 +398,7 @@ void escape() {
         });
         b.press("run");
         if (!gone) press(), pressed = true;
-        CHECK(b.until([&] { return b.said() == "Stop sent."; }) && pressed);
+        CHECK(b.until([&] { return pressed; }));
         CHECK(b.until([&] { return b.state() == "Stopped"; }));
         b.workstation.close();
     }

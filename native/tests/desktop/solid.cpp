@@ -636,7 +636,9 @@ void loft() {
 }
 
 void surfaces() {
+    qputenv("KERFKITE_STEP", "none");  // without the add-on, also where one was built beside this program
     Shop b;
+    qunsetenv("KERFKITE_STEP");
     const auto held = [&] { return b.document().extra("cadExchange"); };
     b.click("cad-exchange-open");
     QWidget *page = b.page("exchange-dialog");
