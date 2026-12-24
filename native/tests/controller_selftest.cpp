@@ -1204,6 +1204,19 @@ void connect_in_a_job() {
     s.studio.device().disconnect();
 }
 
+void marlin_dwell() {
+    // G4 P2000 is two seconds to Marlin, and not the time a dead controller is waited for.
+    emulated::MarlinSetup silent;
+    silent.keepalive = 0;
+    MarlinBench m(silent);
+    CHECK(m.ready());
+    m.machine->start({"G4 P2000", "G1 X10 F600"});
+    m.pass(0.5);
+    m.firmware.killed = true;
+    CHECK(m.finished(400));
+    CHECK_TEXT(text(m.status().at("error")), "timeout");
+}
+
 }  // namespace
 
 int main() {
@@ -1235,6 +1248,7 @@ int main() {
     marlin_homes();
     stop_that_cannot_be_written();
     connect_in_a_job();
+    marlin_dwell();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

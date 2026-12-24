@@ -449,6 +449,17 @@ double dwell_of(const std::string &line) {
     return dwell && std::isfinite(seconds) && seconds > 0 ? seconds : 0;
 }
 
+// The same for Marlin, to which P is milliseconds and S seconds.
+double marlin_dwell_of(const std::string &line) {
+    bool dwell = false;
+    double seconds = 0;
+    for (const auto &word : words_of(upper(line))) {
+        if (word.first == 'G' && word.second == 4) dwell = true;
+        if (word.first == 'P' || word.first == 'S') seconds = word.first == 'P' ? word.second / 1000 : word.second;
+    }
+    return dwell && std::isfinite(seconds) && seconds > 0 ? seconds : 0;
+}
+
 // ---- Grbl ---------------------------------------------------------------------------------------------------
 
 class Grbl : public Machine {
@@ -1900,7 +1911,7 @@ private:
     // with a motion of its own, gets longer: a firmware built without the "busy" messages says nothing meanwhile.
     double patience() const {
         static const std::regex slow(R"((?:G0*28|G0*4|G38\.\d|M0*400|M0*[345])(?:\s.*|$))");
-        return std::regex_match(pending_->line, slow) ? std::max(options_.timeout, 300.0) + dwell_of(pending_->line) : options_.timeout;
+        return std::regex_match(pending_->line, slow) ? std::max(options_.timeout, 300.0) + marlin_dwell_of(pending_->line) : options_.timeout;
     }
 
     void loop() {
