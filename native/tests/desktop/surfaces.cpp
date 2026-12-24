@@ -125,6 +125,11 @@ void joinery() {
     CHECK(b.says("V inlay added") && b.document().objects().size() == 7 && own(b, 6).at("operation") == Json("vcarve") && own(b, 6).contains("v_start_depth"));
     picture(b, "surfaces-joinery", "inlayKind");
 
+    // An outline that cannot be offset has no plug: the stock is not cleared away in its place.
+    draw(b, R"([{"name":"Bow tie","paths":[[[20,20],[60,60],[60,20],[20,60],[20,20]]]}])");
+    b.press("inlayMake");
+    CHECK(b.says("Repair self-crossing") && b.document().objects().size() == 1);
+
     // Two brackets nest into each other when they may be turned.
     draw(b, R"([{"name":"A","paths":[[[100,100],[160,100],[160,120],[120,120],[120,160],[100,160],[100,100]]]},
                 {"name":"B","paths":[[[250,100],[310,100],[310,120],[270,120],[270,160],[250,160],[250,100]]]}])");
