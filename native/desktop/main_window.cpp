@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -83,6 +84,11 @@ static QByteArray fingerprint(const std::string &bytes) {
     return QCryptographicHash::hash(QByteArray::fromRawData(bytes.data(), static_cast<qsizetype>(bytes.size())), QCryptographicHash::Sha256);
 }
 
+// A number tells of itself when the keyboard leaves its field. A shortcut does not take it away, nor does a button on a Mac.
+static void take_typed() {
+    if (auto *field = qobject_cast<QAbstractSpinBox *>(QApplication::focusWidget())) field->interpretText();
+}
+
 // The window as its parts see it.
 class MainWindow::Host : public Editor {
 public:
@@ -144,7 +150,10 @@ public:
         QAction *made = w_.menu(menu)->addAction(label);
         made->setObjectName(name);
         made->setShortcut(keys);
-        connect(made, &QAction::triggered, &w_, [run] { run(); });
+        connect(made, &QAction::triggered, &w_, [run] {
+            take_typed();
+            run();
+        });
         w_.named_[name] = made;
         w_.actions_.push_back(made);
         return made;
@@ -510,6 +519,7 @@ QString MainWindow::suggested_name() const {
 }
 
 bool MainWindow::save_to(const QString &name) {
+    take_typed();
     try {
         const std::string project = document_.save();
         if (project.size() > 4000000) throw ValueError("This project is larger than the 4 MB a project file may hold. Split the artwork into smaller projects.");
@@ -528,6 +538,7 @@ bool MainWindow::save_to(const QString &name) {
 }
 
 bool MainWindow::export_to(const QString &name) {
+    take_typed();
     if (!preview_current() || !runnable_) {
         say("Preview the current drawing first.", true);
         return false;
@@ -751,6 +762,7 @@ bool MainWindow::focusNextPrevChild(bool next) {
 // Heard before whatever has the keyboard: no tool, field, menu or dialog can keep it. In this window the key then goes
 // on, and also ends the tool or the drag it would have ended. A dialog stays as it is until the machine has stopped.
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::MouseButtonPress && watched != buttons_["stop"] && qobject_cast<QAbstractButton *>(watched)) take_typed();
     if (event->type() != QEvent::KeyPress || static_cast<QKeyEvent *>(event)->key() != Qt::Key_Escape) return QMainWindow::eventFilter(watched, event);
     auto *widget = qobject_cast<QWidget *>(watched);
     // Also before the machine has said that it runs: "commanding" stays until the first status after the answer.
@@ -778,6 +790,7 @@ void MainWindow::dropEvent(QDropEvent *event) {
 
 void MainWindow::closeEvent(QCloseEvent *event) {
     if (leaving_) return event->accept();
+    take_typed();
     if (!may_discard()) return event->ignore();
     QStringList drafts;
     for (const auto &unsaved : drafts_)

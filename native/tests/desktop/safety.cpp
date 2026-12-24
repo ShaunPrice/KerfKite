@@ -547,6 +547,38 @@ void numbers_as_typed() {
     QLocale::setDefault(own);
 }
 
+// What stands in a field is what is meant, also while the keyboard is still in it: a shortcut, and a button on a Mac, leave it there.
+void typed_and_not_left() {
+    Bench b(false);
+    b.press("rectangle");
+    auto *depth = b.find<QDoubleSpinBox>("depth");
+    b.editor().show_section("Operation");
+    b.window.activateWindow();
+    const auto type = [&](const QString &text) {
+        depth->setFocus();
+        CHECK(depth->hasFocus());
+        depth->selectAll();
+        for (const QChar c : text) {
+            QKeyEvent key(QEvent::KeyPress, c.unicode(), Qt::NoModifier, c);
+            QApplication::sendEvent(depth, &key);
+        }
+    };
+    type("2");
+    CHECK(b.document().number("depth") == 1);
+    b.act("preview_action");
+    CHECK(b.says("Preview ready") && b.document().number("depth") == 2 && b.editor().previewed_request().at("depth") == Json(2));
+    type("3");
+    CHECK(!b.window.export_to(b.folder.filePath("a.nc")) && b.document().number("depth") == 3);
+    type("4");
+    CHECK(b.window.save_to(b.folder.filePath("a.cncstudio.json")) && b.document().number("depth") == 4 && !b.window.isWindowModified());
+    type("5");
+    auto *jog = b.button("preview");
+    jog->setFocusPolicy(Qt::TabFocus);  // as on a Mac
+    mouse(jog, QEvent::MouseButtonPress);
+    mouse(jog, QEvent::MouseButtonRelease);
+    CHECK(depth->hasFocus() && b.says("Preview ready") && b.editor().previewed_request().at("depth") == Json(5));
+}
+
 // What goes to a file or to a controller is the same in every language.
 struct Written {
     std::string project, program;
@@ -663,6 +695,7 @@ void before_its_settings() {
 void test_safety() {
     before_its_settings();
     numbers_as_typed();
+    typed_and_not_left();
     every_language();
     hold_and_stop_wait_for_nothing();
     nothing_after_a_stop();
