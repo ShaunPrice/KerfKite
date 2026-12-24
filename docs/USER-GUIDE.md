@@ -134,6 +134,13 @@ Laser lead-ins/outs are straight tangent **cutting** moves. Start/end power ramp
 
 In **3D relief**, choose a grayscale image or ASCII/binary STL and set placement, physical dimensions, depth, resolution, tool diameter/shape, stepover and stock allowance. Generate the relief, then review its normal router step-downs and clearance moves.
 
+A relief is worked out for one cutter: the diameter and shape in the panel when it was made. The object remembers them, and the preview warns when the job cuts it with another cutter:
+
+- **A wider cutter, or a flat or V cutter in place of a ball, can cut too deep.** **Run job**, a tile, a rotary job and **Arm phone start** then ask before anything is sent, and the phone shows the warning beside **Start**. An exported program gets the warning in the message, not in the file.
+- **A smaller cutter, or a ball in place of a flat end mill, leaves ridges or stock standing.** This is said and not asked about.
+
+To clear the warning, make the relief again for the cutter you use, or change the cutter back. The warning compares what the job says. It cannot see which cutter is in the spindle, or that a cutter is worn or measured wrongly.
+
 Image heights map white to the stock top and black to the selected depth. STL processing makes a top-access height field; undercuts and inaccessible sides are not represented. Flat/ball cutter-contact preparation is conservative and can leave material on a coarse grid. It does not model the holder, chuck, clamps or material outside the input rectangle.
 
 Reliefs and stock previews are computed in the native core, which shares the relief's contact calculation out over the processor's threads. Image maps can have up to 1024 points a side; STL and artwork maps stay at 128. A path holds at most 100,000 points, so a large map needs a wider stepover. On a computer with a GPU that has double precision, a large job may run on the GPU, or on the GPU and the processor together, with the same result to the last bit. Studio measures both each time it starts, in the background, and shares large jobs between them in proportion to their speeds; on a computer without such a GPU, such as a Raspberry Pi, everything runs on the processor's cores. The UI reports **C++ accelerated relief on the GPU** or **on the GPU and processor together** when the GPU took part, and **C++ accelerated relief** when the threads computed it. Other CAM stages and the stock preview run on the processor, and nothing uses Metal or Hailo. See [threads and the GPU](NATIVE.md#threads-and-a-gpu-for-large-reliefs), [platform notes](PLATFORMS.md) and the installation instructions for the selected host.

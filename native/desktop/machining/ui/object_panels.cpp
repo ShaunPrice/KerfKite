@@ -232,6 +232,8 @@ void ToolChanges::generate() {
                 plan_ = answer;
                 made_at_ = revision;
                 const Json &stages = plan_.at("stages");
+                QString warned;
+                bool deep = false;
                 for (size_t i = 0; i < stages.size(); ++i) {
                     const Json &stage = stages.at(i), &tool = stage.at("tool");
                     const QString number = text(number_text(number_of(stage, "stage")));
@@ -240,7 +242,10 @@ void ToolChanges::generate() {
                     stages_->addWidget(
                         small_print(QString("Stage %1: tool %2 \xc2\xb7 %3 \xc2\xb7 %4 mm %5 \xc2\xb7 operations %6")
                                         .arg(number, text(number_text(number_of(tool, "tool_id"))), text(string_of(tool, "tool_name")),
-                                             text(number_text(number_of(tool, "diameter"))), text(string_of(tool, "shape")), operations.join(", "))));
+                                             text(number_text(number_of(tool, "diameter"))), text(string_of(tool, "shape")), operations.join(", ")) +
+                                    cutter_warning(stage)));
+                    if (const QString said = cutter_warning(stage); !warned.contains(said)) warned += said;
+                    deep = deep || bool_of(stage, "cuts_too_deep");
                     stages_->addWidget(
                         push(("saveStage" + number).toUtf8().constData(), QString("Save stage %1 G-code\xe2\x80\xa6").arg(number), this, [this, i, number] {
                             save_as(editor_, "Save stage " + number, text(string_of(plan_.at("stages").at(i), "filename")), "G-code (*.nc *.gcode)",
@@ -251,7 +256,9 @@ void ToolChanges::generate() {
                 editor_.say(
                     QString("Prepared %1 independent stage files and %2 manual tool changes. Review each stage and re-establish Z after changing tools.")
                         .arg(stages.size())
-                        .arg(text(number_text(number_of(plan_, "tool_changes")))));
+                        .arg(text(number_text(number_of(plan_, "tool_changes")))) +
+                        warned,
+                    deep);
             });
         });
         editor_.say(QString("Preparing the stages\xe2\x80\xa6"));

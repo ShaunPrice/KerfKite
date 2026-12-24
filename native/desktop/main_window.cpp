@@ -50,6 +50,23 @@ namespace desktop {
 QString text(const std::string &value) { return QString::fromStdString(value); }
 std::string text(const QString &value) { return value.toStdString(); }
 
+QString cutter_warning(const Json &job) {
+    QString out;
+    if (const auto list = job.is_object() ? job.find("cutter_warnings") : job.end(); job.is_object() && list != job.end())
+        for (const Json &warning : *list) out += " " + text(warning.get<std::string>());
+    return out;
+}
+
+bool cutter_agreed(Editor &editor, const Json &job, Json &word) {
+    if (!bool_of(job, "cuts_too_deep")) return true;
+    if (!editor.ask_yes(cutter_warning(job).trimmed() + "\n\nCut it with this cutter all the same?")) {
+        editor.say("Nothing was sent." + cutter_warning(job), true);
+        return false;
+    }
+    word = true;
+    return true;
+}
+
 std::string string_of(const Json &object, const char *name, const std::string &fallback) {
     if (!object.is_object()) return fallback;
     const auto found = object.find(name);
@@ -560,7 +577,7 @@ bool MainWindow::export_to(const QString &name) {
         say(e.what(), true);
         return false;
     }
-    say("Exported " + QFileInfo(name).fileName() + ".");
+    say("Exported " + QFileInfo(name).fileName() + "." + cutter_warning(preview_), bool_of(preview_, "cuts_too_deep"));
     return true;
 }
 
@@ -580,7 +597,7 @@ void MainWindow::generate() {
         if (revision != document_.revision()) return say("The drawing changed meanwhile. Preview it again.");
         if (!answer.contains("lines")) return say(text(string_of(answer, "error")), true);
         show_preview(answer, request, true);
-        say("Preview ready.");
+        say("Preview ready." + cutter_warning(answer), bool_of(answer, "cuts_too_deep"));
     });
 }
 
@@ -729,12 +746,14 @@ void MainWindow::use_real_machine() {
 }
 
 void MainWindow::run() {
-    Json data;
+    Json data, word;
+    if (preview_current() && !cutter_agreed(*editor_, preview_, word)) return;
     try {
         data = editor_->run_request();
     } catch (const std::exception &e) {
         return say(e.what(), true);
     }
+    if (!word.is_null()) data["cutter_confirmed"] = word;
     data["confirmed"] = confirmed_->isChecked();
     confirmed_->setChecked(false);  // for this job only
     send("/api/run", std::move(data), [this](const Json &answer) { say("Job sent: " + QString::number(static_cast<long long>(number_of(answer, "lines"))) + " lines."); });

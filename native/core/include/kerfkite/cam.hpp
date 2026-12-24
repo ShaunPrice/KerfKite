@@ -61,6 +61,10 @@ struct Job {
     std::string mode;
     std::array<double, 4> bounds{};
     std::vector<std::string> warnings;
+    // Of these, the ones about a relief that is cut with another cutter than its depths were worked out for, and whether that
+    // cutter would go below the surface. The editors show them by themselves, and ask before such a job is run.
+    std::vector<std::string> cutter_warnings;
+    bool cuts_too_deep = false;
     // What Studio's job carries beside the program, for its editors and stock simulation. A job of one
     // operation has the paths it cut (after offsets, pockets, fills, the drag knife's corners and holding
     // tabs) and their depths, or none; an ordered job has neither, and says how many operations it has.

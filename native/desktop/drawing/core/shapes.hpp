@@ -25,6 +25,9 @@ Json regenerated(const Json &object, const Json &changes, double width, double h
 // Its depths are right only at the size they were worked out for: stretched, a relief is gouged. Lettering has depths too, but
 // the same one everywhere unless it is tilted.
 bool has_depths_for_its_size(const Json &object);
+// The cutter its depths were worked out for, {"diameter", "shape"}: a relief's own surface says it, the roughing ahead of one
+// carries it. Null for any other object.
+Json relief_cutter_of(const Json &object);
 
 Json mirrored(Json object);
 std::vector<Json> array_copies(const Json &object, double columns, double rows, double gap);  // without the one that is there

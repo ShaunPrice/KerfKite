@@ -46,7 +46,7 @@ public:
             std::string program;
             for (const Json &line : plan_.at("tiles").at(tile).at("lines")) program += line.get<std::string>() + "\n";
             write_file(file, program);
-            editor_.say("Exported " + file.section('/', -1) + ".");
+            editor_.say("Exported " + file.section('/', -1) + "." + cutter_warning(plan_), bool_of(plan_, "cuts_too_deep"));
             return true;
         } catch (const std::exception &e) {
             editor_.say(e.what(), true);
@@ -117,8 +117,17 @@ private:
         // The tick beside Run: the operator's word for one job.
         auto *confirmed = editor_.window()->findChild<QCheckBox *>("confirmed");
         if (!confirmed || !confirmed->isChecked()) return editor_.say("Tick the check that work zero, tool, head and clearances are right for this tile", true);
+        Json word;
+        if (!cutter_agreed(editor_, plan_, word)) return;
+        if (!confirmed->isChecked()) return editor_.say("The machine changed while you were asked. Check it and tick the box again.", true);
+        try {
+            fresh();
+        } catch (const std::exception &e) {
+            return editor_.say(e.what(), true);
+        }
         const Json &tile = plan_.at("tiles").at(index);
         Json data = Json::object();
+        if (!word.is_null()) data["cutter_confirmed"] = word;
         data["project"] = project_;
         data["confirmed"] = true;
         data["tile"] = Json{{"width", plan_.at("tile_width")}, {"height", plan_.at("tile_height")}, {"column", tile.at("column")}, {"row", tile.at("row")}};

@@ -164,12 +164,12 @@ test('what was said of the plate and the probe is for this set-up: not after a j
 });
 
 // The phone monitor, over stand-ins. answer(path, token) gives the server's {status, body}, or throws.
-function monitor(hash,answer){
+function monitor(hash,answer,confirm=()=>true){
   const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),read=name=>fs.readFileSync(path.join(__dirname,'../../studio/static',name),'utf8');
   const made=new Map(),listeners={},timers=[],store={},html=read('monitor.html'),location={hash,pathname:'/monitor.html',reload(){location.reloaded=true;}};
   const el=id=>{if(!made.has(id))made.set(id,{hidden:new RegExp(`id="${id}"[^>]*\\shidden`).test(html),textContent:'',dataset:{}});return made.get(id);};
   const buttons=['start','pause','resume','stop'].map(action=>Object.assign(el(action),{dataset:{action}}));
-  const context=vm.createContext({URLSearchParams,AbortController,location,confirm:()=>true,setTimeout(run,ms){timers.push({run,ms});},clearTimeout(){},history:{replaceState(){location.hash='';}},
+  const context=vm.createContext({URLSearchParams,AbortController,location,confirm,setTimeout(run,ms){timers.push({run,ms});},clearTimeout(){},history:{replaceState(){location.hash='';}},
     sessionStorage:{getItem:key=>store[key]??null,setItem(key,value){store[key]=value;},removeItem(key){delete store[key];}},addEventListener(type,run){(listeners[type]??=[]).push(run);},
     document:{getElementById:el,querySelectorAll:()=>buttons},fetch:async(to,{headers,body:sent})=>{const {status=200,body={}}=answer(to,headers.Authorization,sent&&JSON.parse(sent));return {ok:status===200,status,json:async()=>body};}});
   vm.runInContext(read('monitor.js'),context);
@@ -198,4 +198,41 @@ test('Start and Resume on the phone say how old the status they were chosen from
   let out=false;const cut=monitor('#token=new',(to,_,data)=>{if(data)sent.push(data);return out&&!data?{status:503,body:{error:'Busy'}}:{body:data?{ok:true}:{...idle,controls:true,armed:true,control_epoch:'e',as_of:1}};});await cut.settle();
   sent.length=0;out=true;await cut.el('start').onclick();await cut.settle();assert.deepEqual(sent,[]);assert.match(cut.el('actionResult').textContent,/Busy/);
   await cut.el('stop').onclick();assert.deepEqual(sent,[{action:'stop'}]);
+});
+
+// A relief that the job cuts with another cutter than it was worked out for.
+const deep={cutter_warnings:['This relief was worked out for another cutter. That would cut too deep.'],cuts_too_deep:true},shallow={cutter_warnings:['That would leave ridges or stock standing.'],cuts_too_deep:false};
+async function relief(warned){
+  const page=connected(),asked=[];let yes=false;page.context.confirm=text=>{asked.push(text);return yes;};
+  const generated={lines:['G21','M5'],segments:[[0,0,1,1,-1,null,-1]],cut_length:1,cut_minutes:1,warnings:warned.cutter_warnings??[],mode:'router',bounds:[0,0,1,1],...warned};
+  const api=page.get('api');page.context.__api=async(path,body)=>path==='generate'?generated:api(path,body);page.get('api=__api');
+  await page.settle();page.get("add('Relief',[[[10,10],[20,10]]])");await page.$('preview').onclick();
+  return Object.assign(page,{asked,say:answer=>{yes=answer;}});
+}
+test('a relief that its cutter would cut too deep is warned of, and sent only after a yes',async()=>{
+  const page=await relief(deep);
+  assert.match(page.$('message').textContent,/^Preview ready\. .*That would cut too deep\.$/);assert.equal(page.$('message').className,'error');
+  for(const button of ['run','armPhone']){
+    page.$('confirmed').checked=true;await assert.rejects(page.press(button),/^Error: Nothing was sent\. This relief/);
+    assert.equal(page.of('run').length+page.of('arm').length,0);assert.match(page.asked.at(-1),/cut too deep\.\n\nCut it with this cutter all the same\?$/);
+  }
+  assert.equal(page.asked.length,2);page.say(true);
+  page.$('confirmed').checked=true;await page.press('run');
+  assert.equal(page.of('run')[0].cutter_confirmed,true);assert.equal(page.asked.length,3);
+  page.get('download=()=>{}');await assert.rejects(page.press('export'),/^Error: Exported\. This relief/);  // the file is made, and it says so
+});
+test('a relief whose cutter leaves stock is told of and not asked about, and the right cutter is not mentioned',async()=>{
+  for(const [job,said] of [[shallow,/^Preview ready\. .*stock standing\.$/],[{},/^Preview ready\. Confirm setup before running\.$/]]){
+    const page=await relief(job);assert.match(page.$('message').textContent,said);
+    page.$('confirmed').checked=true;await page.press('run');
+    assert.equal(page.asked.length,0);assert.ok(!('cutter_confirmed' in page.of('run')[0]));
+  }
+});
+test('the phone shows what the workstation says of the armed job, and asks with it',async()=>{
+  const asked=[],body={...idle,controls:true,armed:true,control_epoch:'e',as_of:1,caution:deep.cutter_warnings[0]};
+  const page=monitor('#token=new',(to,_,data)=>({body:data?{ok:true}:body}),text=>{asked.push(text);return false;});await page.settle();
+  assert.match(page.el('armed').textContent,/^Preview armed on the workstation\. .*cut too deep/);
+  await page.el('start').onclick();assert.match(asked[0],/^This relief.*cut too deep\.\n\nStart the job armed/);
+  delete body.caution;await page.again();assert.equal(page.el('armed').textContent,'Preview armed on the workstation');
+  await page.el('start').onclick();assert.match(asked[1],/^Start the job armed/);
 });

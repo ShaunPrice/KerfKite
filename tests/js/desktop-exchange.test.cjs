@@ -26,7 +26,7 @@ function project(base){
     if(chance(.15))o.output=chance(.3);
     if(chance(.5))o.operationSettings={...some(cam(mode),.3),...(chance(.4)?{tool_id:whole(1,9),tool_name:'Cutter',tool_shape:pick(['flat','ball','v'])}:{}),...(chance(.3)?{tabs:pick([{width:4,height:1,count:3},{width:3,height:1.5,positions:[.1,.4]},null])}:{}),...(chance(.1)?{mode:pick(['router','laser'])}:{})};
     if(chance(.3))o.powers=paths.map(p=>p.map(()=>places(random(),4)));
-    if(chance(.3)){o.depths=paths.map(p=>p.map(()=>-places(random()*2,3)));if(chance(.5))o.surface={kind:'relief',tool:pick(['ball','flat'])};}
+    if(chance(.3)){o.depths=paths.map(p=>p.map(()=>-places(random()*2,3)));if(chance(.5))o.surface={kind:'relief',tool:pick(['ball','flat'])};if(chance(.4))Object.assign(o.surface??={},{tool_shape:pick(['ball','flat',null]),tool_diameter:pick([3,3.175,6,'3'])});else if(chance(.4))o.reliefCutter=pick([{diameter:6,shape:'flat'},{diameter:3},5,null]);}
     if(chance(.2))o.reliefSource={name:'a.stl',kept:[1,{b:null}]};
     return o;
   });

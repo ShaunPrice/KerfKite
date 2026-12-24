@@ -235,6 +235,15 @@ bool has_depths_for_its_size(const Json &object) {
     return false;
 }
 
+Json relief_cutter_of(const Json &object) {
+    const Json *surface = member(object, "surface"), *rough = member(object, "reliefCutter");
+    const Json *from = surface ? surface : rough;
+    if (!from || !from->is_object()) return Json();
+    const Json *diameter = member(*from, surface ? "tool_diameter" : "diameter"), *shape = member(*from, surface ? "tool_shape" : "shape");
+    if (!diameter || !diameter->is_number() || !shape || !shape->is_string()) return Json();
+    return Json{{"diameter", *diameter}, {"shape", *shape}};
+}
+
 Json regenerated(const Json &o, const Json &changes, double width, double height) {
     const Json d = shape_definition(o);
     if (d.is_null()) throw ValueError("Select a gear or polygon first.");

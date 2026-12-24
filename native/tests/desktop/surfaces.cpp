@@ -55,7 +55,7 @@ void picture(Bench &b, const char *name, const char *widget) {  // with that wid
 }
 bool previewed(Bench &b) {
     b.press("preview");
-    return b.until([&] { return b.said() == "Preview ready." || (!b.said().startsWith("Working") && !b.editor().preview_current()); }, 60000) &&
+    return b.until([&] { return b.said().startsWith("Preview ready.") || (!b.said().startsWith("Working") && !b.editor().preview_current()); }, 60000) &&
            b.editor().preview_current();
 }
 bool has_line(const Json &job, const std::string &part) {
@@ -203,6 +203,65 @@ void relief() {
     set(b, "roughStepover", 2.5);
     b.press("makeRoughing");
     CHECK(b.says("adaptive clearing keeping about 2.5 mm of cut") && name(b, 1) == "Relief roughing (adaptive) · pyramid.stl");
+
+    // Given another cutter, the relief is told of; a wider one is not sent before a yes. So for the roughing's own cutter.
+    {
+        const Json kept = b.document().objects();
+        const auto give = [&](size_t index, double diameter, const char *shape) {
+            b.editor().act([&] {
+                b.document().edit([&](Document::Parts &parts) {
+                    for (size_t i = 0; i < parts.objects.size(); ++i) parts.objects.at(i)["output"] = i == index;
+                    parts.objects.at(index)["operationSettings"]["tool_diameter"] = diameter;
+                    parts.objects.at(index)["operationSettings"]["tool_shape"] = shape;
+                });
+            });
+        };
+        const size_t finishing = b.document().objects().size() - 1;
+        CHECK(b.document().objects().at(0).at("reliefCutter") == Json::parse(R"({"diameter":6.35,"shape":"flat"})"));
+        give(finishing, 3.175, "ball");
+        CHECK(previewed(b) && !b.editor().preview().contains("cutter_warnings") && b.said() == "Preview ready.");
+        give(finishing, 2, "ball");
+        CHECK(previewed(b) && b.said().contains("Preview ready. This relief was worked out for a ball-nose cutter of 3.175 mm") && b.said().contains("stock standing"));
+        give(0, 8, "flat");
+        CHECK(previewed(b) && b.said().contains("flat end mill of 6.35 mm") && b.said().contains("cut too deep"));
+        give(finishing, 3.175, "flat");
+        CHECK(previewed(b) && b.said().contains("flat end mill of 3.175 mm. That would cut too deep"));
+        b.press("connect");
+        CHECK(idle(b));
+        const auto answered = [&](QMessageBox::StandardButton with, const char *button) {
+            const int before = questions;
+            answer = with;
+            b.find<QCheckBox>("confirmed")->setChecked(true);
+            CHECK(b.until([&] { return b.button(button)->isEnabled(); }));
+            b.press(button);
+            answer = QMessageBox::Yes;
+            CHECK(questions == before || (question.contains("cut too deep") && question.contains("with this cutter all the same?")));
+            return questions - before;
+        };
+        const size_t sent = b.editor().status().at("log").size();
+        for (const char *button : {"run", "armPhone"}) {
+            CHECK(answered(QMessageBox::Cancel, button) == 1 && b.said().startsWith("Nothing was sent. This relief"));
+            CHECK(!bool_of(b.editor().status(), "active") && b.editor().status().at("log").size() == sent);
+        }
+        CHECK(answered(QMessageBox::Yes, "run") == 1 && b.says("Job sent"));
+        b.press("stop");
+        CHECK(idle(b));
+        // A tile of it asks as well.
+        b.press("tilePlan");
+        CHECK(b.says("ready"));
+        CHECK(answered(QMessageBox::Cancel, "tile_run_0_0") == 1 && b.said().startsWith("Nothing was sent. This relief"));
+        CHECK(!bool_of(b.editor().status(), "active"));
+        CHECK(answered(QMessageBox::Yes, "tile_run_0_0") == 1 && b.says("submitted"));
+        b.press("stop");
+        CHECK(idle(b));
+        give(finishing, 3.175, "ball");
+        CHECK(previewed(b) && answered(QMessageBox::Yes, "run") == 0 && b.says("Job sent"));
+        b.press("stop");
+        CHECK(idle(b));
+        b.press("connect");
+        CHECK(b.until([&] { return !bool_of(b.editor().status(), "connected"); }));
+        b.editor().act([&] { b.document().edit([&](Document::Parts &parts) { parts.objects = kept; }); });
+    }
 
     // The roughing alone, previewed, and the stock it leaves in 3D.
     b.editor().act([&] { b.document().edit([](Document::Parts &parts) { parts.objects.at(1)["output"] = parts.objects.at(2)["output"] = false; }); });

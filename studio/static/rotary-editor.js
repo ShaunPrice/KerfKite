@@ -176,7 +176,7 @@
     $('rotaryMetrics').textContent=description;$('rotaryCode').textContent=job.lines.slice(0,120).join('\n')+(count>120?'\n…':'');
     $('summary').textContent=description+' · Wrapped program selected.';$('gcode').textContent=job.lines.join('\n');
     $('rotaryResult').hidden=false;$('rotaryProgress').value=100;renderToolpaths();window.render3D?.();drawCylinder();enabled();
-    report((job.warnings||[]).join(' '));
+    report((job.warnings||[]).join(' '),!!job.cuts_too_deep);
   });
   run('rotaryExport',()=>{
     const {job,options:o}=current(machiningProject(),preview);
@@ -187,8 +187,9 @@
     const project=machiningProject(), extra=request(project,preview);
     if(!$('rotaryConfirmed').checked)throw Error('Review the wrapped program and confirm the machine setup.');
     if(latest.state!=='Idle'||latest.active)throw Error('Wait for the connected controller to be idle.');
+    const cutter=agreedCutter(preview);
     busy=true;withdrawConfirmation();enabled();
-    try{await api('run',{project,...extra,confirmed:true});report('Submitted the reviewed rotary program. Monitor the controller status.');}
+    try{await api('run',{project,...extra,...cutter,confirmed:true});report('Submitted the reviewed rotary program. Monitor the controller status.');}
     finally{busy=false;enabled();}
   });
   load();

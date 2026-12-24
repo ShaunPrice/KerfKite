@@ -14,7 +14,7 @@ function setup(){
  const context=vm.createContext({$,objects:[obj],fields:Object.keys(values),selectedObject:()=>obj,
   project:()=>({...Object.fromEntries(Object.keys(values).map(k=>[k,['mode','protocol','operation','dwell_units'].includes(k)?$(k).value:Number($(k).value)])),paths:obj.paths}),
   machiningProject:()=>context.project(),
-  task:fn=>fn,invalidate(){},follow(id,run){run();},draw(){},message(){},download(){},prompt(){return null;},
+  task:fn=>fn,invalidate(){},follow(id,run){run();},draw(){},cutterWarning:()=>'',message(){},download(){},prompt(){return null;},
   window:{studioReady:{then(){}},addEventListener(){}},localStorage:{getItem(){return null;},setItem(){}},
   document:{createElement(){return {innerHTML:'',append(){}};},querySelector(){return {append(){}};}},addEventListener(){},
   Option:function(label,value){this.label=label;this.value=value;},

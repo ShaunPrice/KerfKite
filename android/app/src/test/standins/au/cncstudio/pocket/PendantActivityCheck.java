@@ -147,6 +147,31 @@ public final class PendantActivityCheck {
         }
     }
 
+    /** A relief that the armed job cuts with the wrong cutter is told of beside the job and before it is started. */
+    private static void cautionBeforeStart() throws Exception {
+        try (Receiver receiver = new Receiver()) {
+            Pendant screen = new Pendant();
+            screen.pair(receiver);
+            receiver.caution = "That would cut too deep.";
+            Thread.sleep(1500);
+            Screen.check(!Looper.run(() -> screen.says("cut too deep")), "a caution without an armed job");
+            receiver.caution = null;
+            receiver.armed = true;
+            Screen.until(() -> screen.button("Start").isEnabled(), 5000, "Start of the armed job");
+            screen.tap("Start");
+            Screen.check(Screen.dialog().message.toString().startsWith("Start the preview armed"), "Start asked with something to say of the cutter");
+            Looper.run(() -> Screen.dialog().getButton(-2).tap());
+            receiver.caution = "That would cut too deep.";
+            Screen.until(() -> screen.says("cut too deep") && screen.button("Start").isEnabled(), 5000, "the caution beside the armed job");
+            screen.tap("Start");
+            Screen.check(Screen.dialog().message.toString().startsWith("That would cut too deep.\n\nStart the preview armed"), "Start did not ask with the caution");
+            Screen.check(receiver.actions.isEmpty(), "Start was sent before the answer");
+            Looper.run(() -> Screen.dialog().getButton(-1).tap());
+            Screen.until(() -> receiver.actions.contains("start"), 5000, "the start after a yes");
+            screen.leave();
+        }
+    }
+
     /** After pairing is switched off and on in Studio, the phone says that it needs the new link. */
     private static void anotherCertificate() throws Exception {
         Path store = Files.createTempDirectory("pocket").resolve("receiver.p12");
@@ -173,6 +198,7 @@ public final class PendantActivityCheck {
 
     public static void main(String[] args) throws Exception {
         Screen.run("pendant screen checks", PendantActivityCheck::stopAgainAfterNoAnswer, PendantActivityCheck::stopWhileLeaving,
-                PendantActivityCheck::stopWarningStays, PendantActivityCheck::oldStatusIsNotShown, PendantActivityCheck::anotherCertificate, PendantActivityCheck::actionsSayWhen);
+                PendantActivityCheck::stopWarningStays, PendantActivityCheck::oldStatusIsNotShown, PendantActivityCheck::anotherCertificate, PendantActivityCheck::actionsSayWhen,
+                PendantActivityCheck::cautionBeforeStart);
     }
 }

@@ -7,18 +7,20 @@ function catalog(value){if(value===undefined)return defaults();if(!Array.isArray
 function layerFor(o,rows){return rows.find(r=>r.id===o.designLayerId)||rows.find(r=>r.id==='default');}
 // Lettering that is not tilted has the one depth everywhere: that of its outline cut as a line. A V-carve, a pocket or a profile of it has the depth on the CAM tab.
 function ownDepths(o,operation){const level=o.depths?.[0]?.[0];return !!o.depths&&((operation||'line')==='line'||!o.textOptions||!!o.surface||o.depths.some(path=>path.some(z=>z!==level)));}
+// The cutter an object's depths were worked out for: a relief's own surface says it, the roughing ahead of one carries it. The core warns of another.
+function reliefCutter(o){const s=o.surface,c=s?{diameter:s.tool_diameter,shape:s.tool_shape}:o.reliefCutter;return c&&typeof c==='object'&&typeof c.diameter==='number'&&typeof c.shape==='string'?{diameter:c.diameter,shape:c.shape}:null;}
 function assemble(base,objects,rows){rows=catalog(rows);if(!Array.isArray(objects)||objects.length>1000)throw Error('Too many layer objects.');const p={...base};delete p.operations;delete p.path_depths;delete p.path_powers;delete p.paths;const ops=[];
  for(const row of rows){if(!row.output)continue;for(const o of objects){if(o.output===false||layerFor(o,rows).id!==row.id)continue;
   const own=o.operationSettings||{}; // Retain mismatches for CAM validation; project snapshots must remain editable.
   const settings={...p,...row.settings,...Object.fromEntries(SETTINGS.filter(k=>Object.hasOwn(own,k)).map(k=>[k,own[k]]))};
-  const op={...settings,...Object.fromEntries(GLOBAL.filter(k=>Object.hasOwn(own,k)).map(k=>[k,own[k]])),paths:o.paths};if(op.mode==='router'&&ownDepths(o,op.operation))op.path_depths=o.depths;if(op.mode==='laser'&&o.powers)op.path_powers=o.powers.map(path=>path.map(v=>v*op.power));
+  const op={...settings,...Object.fromEntries(GLOBAL.filter(k=>Object.hasOwn(own,k)).map(k=>[k,own[k]])),paths:o.paths};if(op.mode==='router'&&ownDepths(o,op.operation)){op.path_depths=o.depths;const cutter=reliefCutter(o);if(cutter)op.relief_cutter=cutter;}if(op.mode==='laser'&&o.powers)op.path_powers=o.powers.map(path=>path.map(v=>v*op.power));
   // Keep each object's machining metadata isolated; layer order groups its objects.
   ops.push(op);
  }}
  return {...p,paths:ops.flatMap(o=>o.paths),operations:ops};
 }
 function capture(p){return Object.fromEntries(SETTINGS.filter(k=>Object.hasOwn(p,k)).map(k=>[k,structuredClone(p[k])]));}
-const api={catalog,defaults,layerFor,assemble,capture};root.CNCDesignLayers=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;if(typeof document==='undefined')return;
+const api={reliefCutter,catalog,defaults,layerFor,assemble,capture};root.CNCDesignLayers=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;if(typeof document==='undefined')return;
 root.projectExtras=root.projectExtras||{};
 api.layers=()=>catalog(root.projectExtras.designLayers);
 api.selectedLayerId=()=>layerFor(objects[selected]||{},api.layers()).id;

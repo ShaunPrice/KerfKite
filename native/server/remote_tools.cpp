@@ -953,6 +953,7 @@ Json PendantClient::status() const {
         const Json *value = member(state, key);
         out[key] = value ? *value : Json();
     }
+    if (const Json *caution = member(state, "caution")) out["caution"] = *caution;  // about the armed job
     out["request_id"] = uuid4();
     return out;
 }

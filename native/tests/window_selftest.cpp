@@ -183,7 +183,7 @@ int main(int argc, char **argv) {
     QTimer yes;
     QObject::connect(&yes, &QTimer::timeout, [] {
         if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
-            if (QAbstractButton *button = box->button(QMessageBox::Yes)) ++questions, button->click();
+            if (QAbstractButton *button = box->button(answer)) ++questions, question = box->text(), button->click();
     });
     yes.start(5);
     // With a second argument, only the part of that name.

@@ -455,6 +455,61 @@ void levelling() {
     CHECK(studio.level_surface.is_null());
 }
 
+// A relief that its cutter would cut too deep starts nowhere before the operator has said yes to it.
+void relief_cutter_asked() {
+    Studio studio(options());
+    Client client{studio};
+    client.post("/api/connect", Json::parse(R"({"port": "simulator"})"));
+    Json project = sample();
+    project["paths"] = Json::parse("[[[10, 10], [30, 10]]]");
+    project["path_depths"] = Json::parse("[[-1, -1.5]]");
+    project["relief_cutter"] = Json::parse(R"({"diameter": 3, "shape": "ball"})");
+    project["tool_diameter"] = 6;
+    const Json made = parsed(client.post("/api/generate", project));
+    CHECK(made.at("cuts_too_deep") == Json(true) && made.at("cutter_warnings").size() == 1);
+    Json run = Json::object();
+    run["project"] = project;
+    run["confirmed"] = run["phone_arm_challenge"] = true;
+    const auto lines = [&] { return parsed(client.get("/api/status")).at("log").size(); };
+    const size_t before = lines();
+    Json tile = run;
+    tile["tile"] = Json::parse(R"({"width": 50, "height": 50, "column": 0, "row": 0})");
+    for (const char *word : {"", "false", "1", "\"yes\"", "null"}) {
+        if (*word) run["cutter_confirmed"] = tile["cutter_confirmed"] = Json::parse(word);
+        for (const char *path : {"/api/run", "/api/arm"}) CHECK_TEXT(error_of(client.post(path, run)), "cut too deep");
+        CHECK_TEXT(error_of(client.post("/api/run", tile)), "cut too deep");
+    }
+    CHECK(lines() == before && parsed(client.get("/api/status")).at("active") == Json(false));
+    run["cutter_confirmed"] = tile["cutter_confirmed"] = true;
+    CHECK(client.post("/api/run", run).status == 200 && idle(client));
+    CHECK(client.post("/api/run", tile).status == 200 && idle(client));
+    Json divide = Json::object();
+    divide["project"] = project;
+    divide["tile_width"] = divide["tile_height"] = 50;
+    CHECK(parsed(client.post("/api/tile", divide)).at("cuts_too_deep") == Json(true));
+    // The phone says it beside the armed job, and no longer than that is armed.
+    const std::string bearer = "Bearer " + studio.monitor().enable().at("token").get<std::string>();
+    const auto phone = [&] {
+        http::Request r = request("GET", "/api/status");
+        r.headers.emplace_back("authorization", bearer);
+        return parsed(studio.monitor().handle(r));
+    };
+    CHECK(!phone().contains("caution"));
+    CHECK(client.post("/api/arm", run).status == 200);
+    CHECK(phone().at("caution") == made.at("cutter_warnings").at(0));
+    client.post("/api/command", Json::parse(R"({"action": "reset"})"));
+    CHECK(phone().at("armed") == Json(false) && !phone().contains("caution") && idle(client));
+    // A smaller cutter leaves stock: that is said, and not asked about.
+    run.erase("cutter_confirmed");
+    run["project"]["tool_diameter"] = 2;
+    CHECK(parsed(client.post("/api/generate", run.at("project"))).at("cuts_too_deep") == Json(false));
+    CHECK(client.post("/api/arm", run).status == 200 && phone().at("caution").get<std::string>().find("stock standing") != std::string::npos);
+    CHECK(client.post("/api/run", run).status == 200 && idle(client));
+    // The right one is not mentioned.
+    run["project"]["tool_diameter"] = 3;
+    CHECK(client.post("/api/arm", run).status == 200 && phone().at("armed") == Json(true) && !phone().contains("caution"));
+}
+
 void phone_start() {
     Studio studio(options());
     Client client{studio};
@@ -1776,6 +1831,7 @@ int main(int argc, char **argv) {
     stop_comes_first();
     synthetic_controller();
     levelling();
+    relief_cutter_asked();
     phone_start();
     phone_jobs();
     monitor_app();

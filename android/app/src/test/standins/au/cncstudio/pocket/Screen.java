@@ -62,7 +62,7 @@ class Screen {
     static void run(String what, Check... all) throws Exception {
         boolean passed = true;
         for (Check one : all)
-            try { one.run(); } catch (AssertionError failed) { passed = false; System.out.println("FAILED " + failed.getMessage()); }
+            try { one.run(); } catch (AssertionError | RuntimeException failed) { passed = false; System.out.println("FAILED " + failed); }
         if (passed) System.out.println("PASS " + checks + " " + what);
         System.exit(passed ? 0 : 1);
     }

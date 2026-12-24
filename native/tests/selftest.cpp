@@ -1126,6 +1126,82 @@ static void artwork_reliefs() {
            "the artwork relief adds the route's warning");
 }
 
+// A relief cut with another cutter than its depths were worked out for is told of, and whether that goes below the surface.
+static void relief_cutters() {
+    json project = json::parse(R"({"mode": "router", "operation": "line", "width": 100, "height": 100, "feed": 600, "plunge": 200, "power": 1000,
+        "depth": 3, "step": 3, "safe": 5, "tool_diameter": 3, "paths": [[[10, 10], [30, 10]]], "path_depths": [[-1, -2]]})");
+    const auto cut = [&project](const json &made, double diameter, const char *shape, double angle = 60) {
+        json with = project;
+        if (!made.is_null()) with["relief_cutter"] = made;
+        with["tool_diameter"] = diameter;
+        with["v_angle"] = angle;
+        if (*shape) with["tool_shape"] = shape;
+        return kerfkite::to_json(kerfkite::generate(with));
+    };
+    const auto told = [](const json &job) { return !job.contains("cutter_warnings") ? 0 : job.at("cuts_too_deep") == json(true) ? 2 : 1; };
+    const json ball = json{{"diameter", 6}, {"shape", "ball"}}, flat = json{{"diameter", 6}, {"shape", "flat"}};
+    struct Case {
+        const json &made;
+        double diameter;
+        const char *shape;
+        double angle;
+        int told;  // 0 nothing, 1 leaves stock, 2 too deep
+    };
+    const Case cases[] = {
+        {ball, 6, "", 60, 0},     {ball, 6, "ball", 60, 0}, {ball, 6.005, "ball", 60, 0}, {ball, 6.35, "", 60, 2},   {ball, 6.35, "ball", 60, 2},
+        {ball, 3, "", 60, 1},     {ball, 3, "ball", 60, 1}, {ball, 3, "flat", 60, 2},     {ball, 6, "flat", 60, 2},  {ball, 6, "v", 60, 1},
+        {ball, 6, "v", 120, 2},   {ball, 1, "v", 170, 1},   {ball, 3, "v", 120, 1},       {ball, 3, "v", 160, 2},    {flat, 6, "flat", 60, 0},
+        {flat, 6, "ball", 60, 1}, {flat, 6, "v", 170, 1},   {flat, 3.175, "", 60, 1},     {flat, 8, "ball", 60, 2},
+    };
+    for (const Case &each : cases)
+        expect(told(cut(each.made, each.diameter, each.shape, each.angle)) == each.told,
+               "a relief for " + each.made.dump() + " cut with " + std::to_string(each.diameter) + " " + each.shape + " " + std::to_string(each.angle));
+    // Against the cutters themselves: one goes too deep exactly when it takes away something that the other would leave.
+    const auto edge = [](const std::string &shape, double diameter, double angle, double r) {
+        return shape == "ball" ? diameter / 2 - std::sqrt(std::max(0.0, diameter * diameter / 4 - r * r)) : shape == "v" ? r / std::tan(angle * std::acos(-1.0) / 360) : 0;
+    };
+    for (const json &made : {ball, flat})
+        for (const char *shape : {"ball", "flat", "v"})
+            for (const double diameter : {1.0, 3.0, 6.0, 8.0})
+                for (const double angle : {20.0, 60.0, 90.0, 120.0, 150.0}) {
+                    bool below = diameter > 6;
+                    for (int k = 0; k <= 400; ++k) {
+                        const double r = diameter / 2 * k / 400;
+                        if (r <= 3) below = below || edge(shape, diameter, angle, r) < edge(made.at("shape").get<std::string>(), 6, 0, r) - 0.01;
+                    }
+                    expect((told(cut(made, diameter, shape, angle)) == 2) == below, std::string("the reach of a ") + shape + " " + std::to_string(diameter) + " " + std::to_string(angle));
+                }
+    const json deep = cut(ball, 8, "flat");
+    expect(deep.at("cutter_warnings") == json::array({"This relief was worked out for a ball-nose cutter of 6 mm, and the job cuts it with a flat end mill of 8 mm. That would "
+                                                      "cut too deep: make the relief again for the cutter you use, or change the cutter back."}),
+           "the warning names both cutters");
+    expect(std::find(deep.at("warnings").begin(), deep.at("warnings").end(), deep.at("cutter_warnings").at(0)) != deep.at("warnings").end(), "it is among the job's warnings");
+    expect(cut(ball, 8, "flat").at("lines") == cut(json(), 8, "flat").at("lines"), "the program is the same");
+    expect(told(cut(json(), 8, "flat")) == 0, "nothing is said of depths that name no cutter");
+    for (const char *odd : {"5", "null", "[]", "{}", R"({"diameter": "6", "shape": "ball"})", R"({"diameter": 0, "shape": "ball"})", R"({"diameter": 6, "shape": "v"})"})
+        expect(told(cut(json::parse(odd), 8, "flat")) == 0, std::string("no cutter to compare in ") + odd);
+    json entry = project;
+    entry["relief_cutter"] = ball;
+    entry["tool_diameter"] = 8;
+    json rotary = entry;
+    // An ordered job, its stages and a job wrapped around a cylinder say it as well, once.
+    json ordered = project;
+    for (const char *key : {"paths", "path_depths"}) ordered.erase(key);
+    json first = json{{"paths", project.at("paths")}, {"path_depths", project.at("path_depths")}, {"relief_cutter", ball}, {"tool_diameter", 8}, {"tool_id", 1}};
+    ordered["operations"] = json::array({first, first});
+    const json both = kerfkite::to_json(kerfkite::generate(ordered));
+    expect(told(both) == 2 && both.at("cutter_warnings").size() == 1, "an ordered job says it once");
+    json second = first;
+    second["tool_diameter"] = 6;
+    second["tool_id"] = 2;
+    ordered["operations"] = json::array({first, second});
+    const json stages = kerfkite::plan_tool_changes(ordered).at("stages");
+    expect(told(stages.at(0)) == 2 && told(stages.at(1)) == 0, "each stage says it of its own cutter");
+    rotary["protocol"] = "grblhal";
+    const json wrapped = kerfkite::generate_rotary(rotary, json{{"postprocessor", "grblhal"}, {"diameter", 60}, {"wrap_axis", "Y"}});
+    expect(told(wrapped) == 2, "a rotary job says it");
+}
+
 // The contact shared between the threads and a device gives the threads' bits, whatever the share, and a device
 // that disagrees is caught and turned off. A stand-in takes the GPU's place, so this runs on any computer.
 static void shared_contacts() {
@@ -2012,6 +2088,7 @@ int main() {
     circuit_boards();
     rotary();
     reliefs_and_stock();
+    relief_cutters();
     shared_contacts();
     tool_change_plans();
     fixture_checks();

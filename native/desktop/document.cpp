@@ -358,7 +358,10 @@ Json Document::project() const {
             // or a profile of it has the depth on the CAM tab.
             const Json *kind = member(operation, "operation");
             const bool line = !kind || kind->is_null() || *kind == Json("line") || *kind == Json("");
-            if (depths && *mode == Json("router") && (line || has_depths_for_its_size(object))) operation["path_depths"] = *depths;
+            if (depths && *mode == Json("router") && (line || has_depths_for_its_size(object))) {
+                operation["path_depths"] = *depths;
+                if (const Json cutter = relief_cutter_of(object); !cutter.is_null()) operation["relief_cutter"] = cutter;  // the core warns of another
+            }
             if (powers && *mode == Json("laser")) {
                 const double full = as_number(operation, "power");
                 Json scaled = Json::array();
