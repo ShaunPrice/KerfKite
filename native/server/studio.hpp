@@ -60,8 +60,9 @@ public:
 
     // The answer to one request: the workstation's checks, then the route.
     http::Response handle(const http::Request &request);
-    // The largest body a request may carry.
-    size_t body_limit(const http::Request &request) const;
+    // The largest body a request may carry; one without the session's token, which any web page can have the browser
+    // send, is read without it.
+    http::Allowance body_limit(const http::Request &request) const;
 
     const std::string &token() const { return token_; }
     Device &device() { return device_; }

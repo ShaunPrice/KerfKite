@@ -1372,6 +1372,14 @@ void http_server() {
     std::snprintf(size, sizeof size, "%zx", project.size() - project.size() / 2);
     chunked += std::string(size) + "\r\n" + project.substr(project.size() / 2) + "\r\n0\r\n\r\n";
     CHECK_TEXT(round_trip(port, chunked), "\"lines\":[\"G21\"");
+    // A body is kept only with the session's token: any web page can have the browser send one without it.
+    http::Request posted;
+    posted.method = "POST";
+    posted.path = "/api/simulate";
+    CHECK(!studio.body_limit(posted).keep);
+    posted.headers.emplace_back("x-studio-token", studio.token());
+    CHECK(studio.body_limit(posted).keep && studio.body_limit(posted).bytes == 36 * 1024 * 1024);
+    CHECK_TEXT(round_trip(port, "POST /api/generate HTTP/1.1\r\n" + host + "Content-Type: text/plain\r\nContent-Length: 100000\r\n\r\n" + std::string(100000, 'x')), "Reload this page");
     // The same request a byte a chunk: any division of the body is the same body.
     std::string bytewise = chunked.substr(0, chunked.find("\r\n\r\n") + 4);
     for (const char c : project) bytewise += std::string("1;note\r\n") + c + "\r\n";

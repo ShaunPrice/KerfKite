@@ -172,9 +172,11 @@ void Studio::forget_level() {
     level_surface = json();
 }
 
-size_t Studio::body_limit(const http::Request &request) const {
-    if (request.path == "/api/simulate") return request.media_type() == kStockMedia ? kStockBinary : kStockJson;
-    return kMaxContent;
+http::Allowance Studio::body_limit(const http::Request &request) const {
+    const std::string *given = request.header("x-studio-token");
+    const bool ours = given && same_secret(*given, token_);
+    if (request.path == "/api/simulate") return {request.media_type() == kStockMedia ? kStockBinary : kStockJson, ours};
+    return {kMaxContent, ours};
 }
 
 // With KERFKITE_PARITY set in its environment, the server names in a header the core's own rules it answered a
