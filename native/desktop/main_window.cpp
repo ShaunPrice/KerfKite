@@ -249,7 +249,10 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     qApp->installEventFilter(this);
 }
 
-MainWindow::~MainWindow() { qApp->removeEventFilter(this); }
+MainWindow::~MainWindow() {
+    qApp->removeEventFilter(this);
+    hide();  // while everything that hears of it is still there
+}
 
 Editor &MainWindow::editor() { return *editor_; }
 
