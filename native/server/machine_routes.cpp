@@ -152,8 +152,8 @@ json validate_machine(Studio &studio, const json &project, const Prepared &job) 
     const bool rotary = truthy(&job.rotary);
     if (rotary) validate_rotary_machine(job.rotary, status);
     if (flag(status, "position_lost"))
-        throw ValueError("The controller does not know its work zero: it has restarted, was stopped while moving, or had an axis's steps or direction "
-                         "changed. Set work zero again before running. Homing does instead on a machine that keeps its zero, but not after a changed setting");
+        throw ValueError("The controller does not know its work zero: it has restarted, was stopped while moving, or had a setting "
+                         "changed that moves it: an axis's steps, direction or homing. Set work zero again before running. Homing does instead on a machine that keeps its zero, but not after a changed setting");
     const json *settings_field = member(status, "settings");
     const json settings = settings_field && settings_field->is_object() ? *settings_field : json::object();
     const std::string mode = text_of(member(project, "mode"), "");
@@ -599,7 +599,7 @@ void add_machine_routes(Studio &studio) {
             throw ValueError("Unsupported command field: " + list);
         }
         const std::string name = action->get<std::string>();
-        if (name != "reset") still_wanted(*s, stops_before(*s, request));
+        if (name != "reset" && name != "hold") still_wanted(*s, stops_before(*s, request));  // a hold is never too late
         if (name == "reset") s->jobs().invalidate_controls();
         else if (name != "hold" && name != "resume") s->jobs().disarm();
         if (name == "reset" || name == "home" || name == "unlock" || name == "zero") s->forget_level();  // work zero may have moved

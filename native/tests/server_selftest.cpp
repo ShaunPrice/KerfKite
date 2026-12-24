@@ -352,6 +352,14 @@ void stop_comes_first() {
     CHECK_TEXT(error_of(late("/api/arm", run, before)), "stopped first");
     CHECK(lines() == log);
     CHECK(late("/api/command", Json::parse(R"({"action": "reset"})"), before).status == 200);  // a stop always is
+    CHECK(error_of(late("/api/command", Json::parse(R"({"action": "hold"})"), before)).find("stopped first") == std::string::npos);  // and so is a hold
+    // The web editor sends the count it has from the status: the one of now is taken, and it counts every stop.
+    const auto told = [&] { return parsed(client.get("/api/status")).at("stops").get<long long>(); };
+    const long long count = told();
+    CHECK(client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200 && idle(client));
+    CHECK(told() == count + 1);
+    CHECK_TEXT(error_of(late("/api/command", jog, std::to_string(count))), "stopped first");
+    CHECK(late("/api/command", jog, std::to_string(told())).status == 200 && idle(client));
 }
 
 void synthetic_controller() {

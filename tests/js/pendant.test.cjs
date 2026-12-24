@@ -17,3 +17,9 @@ test('Reset asks nothing while the machine moves: the question would shut STOP o
     assert.deepEqual([asked,sent.length],[questions,stops],status.state);
   }
 });
+test('a jog carries the stops counted when the key was pressed, not when the controller had answered',async()=>{
+  const sent=[],source={stops:3};
+  const q=createJogger({status:async()=>{source.stops=4;return {connected:true,state:'Idle',active:false};},enabled:()=>true,send:async(payload,stops)=>sent.push(stops)});
+  assert.equal(await q.jog(command(['X',1],1,300),undefined,source.stops),true);assert.deepEqual(sent,[3]);
+  assert.match(require('fs').readFileSync(require('path').join(__dirname,'..','..','studio','static','pendant.js'),'utf8'),/guard\(\),api\.stops\)/);
+});

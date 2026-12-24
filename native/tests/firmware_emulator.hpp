@@ -213,6 +213,8 @@ struct GrblSetup {
     double write_seconds = 0.02;  // to write its EEPROM, deaf to the serial port
     bool options = true;          // answers $I with [OPT:...]
     double max_speed = 5000 / 60.0;
+    bool restarts = true;         // resets itself after restoring its settings, as Grbl does
+    bool rotary = false;          // a fourth axis, A, in its reports and settings
     std::vector<std::string> banner = {"", "Grbl 1.1h ['$' for help]"};
 };
 
@@ -240,6 +242,7 @@ public:
     }
     bool spindle = false;
     double offset[3] = {0, 0, 0};  // G54
+    double angle = 0, seam = 0;    // the fourth axis, and its G54
     int unheard = 0;               // resets that arrived while it was deaf
 
 private:
@@ -290,8 +293,8 @@ private:
         std::string name = state_;
         if (state_ == "Hold") name = stopping_ ? "Hold:1" : "Hold:0";
         if (state_ == "Door") name = stopping_ ? "Door:2" : door_ ? "Door:1" : "Door:0";
-        char text[160];
-        std::snprintf(text, sizeof text, "<%s|MPos:%.3f,%.3f,%.3f|Bf:%zu,%zu|FS:0,0%s>", name.c_str(), at[0], at[1], at[2], blocks_ - plan_.size(),
+        char text[200];
+        std::snprintf(text, sizeof text, "<%s|MPos:%.3f,%.3f,%.3f%s|Bf:%zu,%zu|FS:0,0%s>", name.c_str(), at[0], at[1], at[2], fourth(angle).c_str(), blocks_ - plan_.size(),
                       setup_.rx - rx_.size(),
                       wco_-- == 0 ? wco_text().c_str() : "");
         if (wco_ < 0) wco_ = 10;
@@ -300,8 +303,15 @@ private:
     std::string wco_text() const {
         char text[80];
         std::snprintf(text, sizeof text, "|WCO:%.3f,%.3f,%.3f", offset[0], offset[1], offset[2]);
+        return text + fourth(seam);
+    }
+    std::string fourth(double value) const {
+        if (!setup_.rotary) return std::string();
+        char text[40];
+        std::snprintf(text, sizeof text, ",%.3f", value);
         return text;
     }
+    double setting(int number, double otherwise) const { return written.count(number) ? written.at(number) : otherwise; }
 
     void step(double now) override {
         if (!booted_) {
@@ -361,7 +371,11 @@ private:
         if (wait_ == Wait::Home) {
             if (setup_.reports_homing && asked_) asked_ = false, status();
             if (now < until_) return;
-            for (int k = 0; k < 3; ++k) at[k] = k == 2 ? setup_.travel[2] : 0;
+            // At a switch it counts from the pull-off, and from the far end of its travel when that is where the switch is.
+            for (int k = 0; k < 3; ++k) {
+                at[k] = (k == 2 ? setup_.travel[2] : 0) - (setting(27, 1) - 1);
+                if (static_cast<int>(setting(23, 0)) >> k & 1) at[k] -= setting(130 + k, setup_.travel[k]) - setup_.travel[k];
+            }
             state_ = "Idle";
             wait_ = Wait::None;
             executed.push_back(current_);
@@ -514,6 +528,7 @@ private:
             if (code == 10) {
                 for (int k = 0; k < 3; ++k)
                     if (w.count("XYZ"[k])) offset[k] = at[k] - w.at("XYZ"[k]);
+                if (w.count('A')) seam = angle - w.at('A');
                 writing_until_ = until_ = time_ + setup_.write_seconds;  // the coordinate system goes to the EEPROM
                 wait_ = Wait::Dwell;
                 return;
@@ -553,6 +568,8 @@ private:
                 {30, 1000.0}, {32, laser}, {100, 80.0}, {101, 80.0}, {102, 400.0}, {110, 5000.0}, {111, 5000.0}, {112, 800.0},
                 {130, setup_.travel[0]}, {131, setup_.travel[1]}, {132, setup_.travel[2]}};
             std::map<int, double> all(rows.begin(), rows.end());
+            all[3] = 0, all[23] = 0, all[27] = 1;
+            if (setup_.rotary) all[103] = 100;
             for (const auto &row : written) all[row.first] = row.second;
             for (const auto &row : all) {
                 char text[60];
@@ -607,15 +624,31 @@ private:
                 return;
             }
             done();
+        } else if (line == "$RST=$") {
+            if (state_ != "Idle" && state_ != "Alarm") {
+                refuse(8);
+                return;
+            }
+            for (int k = 0; k < 3; ++k) at[k] *= setting(100 + k, k == 2 ? 400 : 80) / (k == 2 ? 400 : 80);
+            written.clear();
+            executed.push_back(line);
+            reply("[MSG:Restoring defaults]");
+            reply("ok");
+            if (setup_.restarts) boot();
         } else if (line.find('=') != std::string::npos) {
             if (state_ != "Idle" && state_ != "Alarm") {
                 refuse(8);
+                return;
+            }
+            if (named && std::atoi(line.c_str() + 1) == 0) {
+                done();
                 return;
             }
             const int number = std::atoi(line.c_str() + 1);
             const double value = std::atof(line.c_str() + line.find('=') + 1);
             // The position is kept in steps: with another size of step it reads otherwise, though nothing has moved.
             if (number >= 100 && number <= 102) at[number - 100] *= (written.count(number) ? written.at(number) : number == 102 ? 400 : 80) / value;
+            if (number == 103) angle *= setting(103, 100) / value;
             if (number == 32) laser = value;
             else written[number] = value;
             writing_until_ = until_ = time_ + setup_.write_seconds;
@@ -655,6 +688,7 @@ private:
 public:
     std::optional<double> surface;  // machine Z at which a probe touches
     double laser = 0;               // $32
+    bool named = false;             // takes settings by a name, as FluidNC and Grbl_ESP32 do
     std::map<int, double> written;  // the other settings written to it
 
 private:
@@ -678,6 +712,7 @@ class Marlin : public Firmware {
 public:
     Marlin(Clock &clock, MarlinSetup setup) : Firmware(clock, setup.latency, setup.blocks), setup_(setup) {}
     bool killed = false;
+    std::map<char, double> steps = {{'X', 80}, {'Y', 80}, {'Z', 400}, {'A', 100}, {'E', 93}};  // M92
 
 private:
     void step(double now) override {
@@ -728,6 +763,19 @@ private:
         current_ = line;
         next_busy_ = now + setup_.keepalive;
         const std::map<char, double> w = words(line);
+        if (line.compare(0, 4, "M502") == 0) steps = Marlin(clock_, setup_).steps;
+        if (line.compare(0, 3, "M92") == 0)
+            for (auto &axis : steps)
+                if (w.count(axis.first)) axis.second = w.at(axis.first);
+        if (line == "M503") {
+            std::string row = "echo:  M92";
+            for (const char axis : std::string("XYZAE")) {
+                char text[40];
+                std::snprintf(text, sizeof text, " %c%.2f", axis, steps.at(axis));
+                row += text;
+            }
+            reply(row);
+        }
         if (line.compare(0, 3, "G28") == 0) {
             busy_ = 3;
             until_ = now + setup_.homing_seconds;

@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {position,notice,allowed,withdrawn}=require('../../studio/static/machine-status.js');
+const {position,notice,allowed,withdrawn,zeroQuestion}=require('../../studio/static/machine-status.js');
 const idle={connected:true,state:'Idle',active:false,error:null,recoverable:true,position_lost:false,protocol:'grbl'};
 
 test('the position is shown in work coordinates when the controller has said enough',()=>{
@@ -31,6 +31,13 @@ test('a job waits for a work zero, and jogging and zeroing do not',()=>{
   assert.ok(!allowed(status).run&&allowed(status).jog&&allowed(status).zero&&allowed(status).home);
   assert.equal(notice({...status,active:true,state:'Run'}).text,'');
   assert.ok(allowed(idle).run&&!allowed(idle).hold);assert.equal(notice(idle).text,'');
+});
+test('a rotary axis whose zero has moved is set with the others, and named',()=>{
+  assert.equal(zeroQuestion(idle),'Set work zero to where the tool is now, on X, Y and Z?');assert.equal(zeroQuestion({}),zeroQuestion({...idle,zero_axes:'XYZ'}));
+  const lost={...idle,position_lost:true};
+  assert.doesNotMatch(notice({...lost,zero_axes:'XYZ'}).text,/rotary/);
+  assert.equal(zeroQuestion({...lost,zero_axes:'XYZA'}),'Set work zero to where the tool is now, on X, Y, Z and A? The rotary axis has to be at its start angle.');
+  assert.match(notice({...lost,zero_axes:'XYZAB'}).text,/Turn the rotary axis to its start angle first: work zero is set on X, Y, Z, A and B together\.$/);
 });
 test('a running or held job',()=>{
   const run={...idle,state:'Run',active:true,recoverable:false},held={...run,state:'Hold'},door={...run,state:'Door open'};

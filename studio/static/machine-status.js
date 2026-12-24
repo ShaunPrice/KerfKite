@@ -16,6 +16,10 @@
  }
  // Connected, but not yet told what the controller is set to: until then the driver refuses everything but a stop.
  const asking=status=>!!status?.connected&&!status.active&&!status.error&&status.state==='Idle'&&status.ready===false;
+ // The axes "Set work zero" is for, as the server names them: a rotary axis is among them when its zero has moved.
+ const zeroLetters=status=>[...(status?.zero_axes?.length>=3?status.zero_axes:'XYZ')];
+ const zeroAxes=status=>zeroLetters(status).join(', ').replace(/, (.)$/,' and $1');
+ const zeroQuestion=status=>`Set work zero to where the tool is now, on ${zeroAxes(status)}?${zeroLetters(status).length>3?' The rotary axis has to be at its start angle.':''}`;
  /* {text, level}: what the operator has to see for as long as it holds; empty when nothing stands in the way. */
  function notice(status){
    if(!status?.connected)return {text:status?.error||'',level:status?.error?'error':''};
@@ -27,7 +31,7 @@
    if(asking(status))return {text:"Reading the controller's settings. If this stays, disconnect and connect again.",level:'warning'};
    if(status.state==='Alarm')return {text:'The controller is locked, as many are after they start. Use Home. If the machine has no homing switches, check that it is safe, use Unlock and set work zero.',level:'warning'};
    if(status.state==='Door open')return {text:'The safety door is open and the job is held. Close it, then use Resume.',level:'warning'};
-   if(status.position_lost&&!status.active)return {text:"Work zero is not set: the controller has restarted, was stopped while moving, or had an axis's steps or direction changed. Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting.",level:'warning'};
+   if(status.position_lost&&!status.active)return {text:"Work zero is not set: the controller has restarted, was stopped while moving, or had a setting changed that moves it (an axis's steps, direction or homing). Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting."+(zeroLetters(status).length>3?` Turn the rotary axis to its start angle first: work zero is set on ${zeroAxes(status)} together.`:''),level:'warning'};
    return {text:'',level:''};
  }
  /* The operator's word for a job is for the machine as it was: not for one connected since, or that lost its work zero. */
@@ -47,7 +51,7 @@
      reset:connected,
    };
  }
- const api={position,notice,allowed,withdrawn};
+ const api={position,notice,allowed,withdrawn,zeroQuestion};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  else root.KerfKiteMachineStatus=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -20,7 +20,10 @@ None of this has been run on a physical machine. The machine driver was checked 
 - A job is refused when the controller has lost its work zero: after it restarts, or is stopped while moving. Set work zero or home first.
 - After connecting, the buttons wait until the controller has told its settings. Before, they were offered up to two seconds too soon and then refused.
 - A stop also ends what was asked for before it and not yet done: a job that is still being calculated is not sent after it. Hold no longer waits behind a calculation.
-- After a change of an axis's steps or direction (`$3`, `$100` to `$102`, `M92`) a new work zero is asked for, and homing alone does not do.
+- After a change of an axis's steps or direction (`$3`, `$100` and up, `M92`) a new work zero is asked for, and homing alone does not do. It makes no difference how they were changed: in KerfKite, by restoring the controller's settings (`$RST=`, `M502`, `M501`), by FluidNC's or Grbl_ESP32's names for them, or by another program, which is seen when the settings are next read.
+- A new work zero is also asked for after a GRBL-family machine has homed with another switch side, pull-off or travel (`$22`, `$23`, `$27`, `$130` and up), because it then counts from another place.
+- A rotary axis counts too. When its steps or direction have changed, **Set work zero** sets it with X, Y and Z, and says so first; otherwise the rotary axis is left as it is.
+- **Stop** in the web editor also refuses what was sent before it and reaches the server after it, as in the native window. Feed hold is never refused for that reason.
 - The confirmation before a run is taken back when the job, the connection or the work zero changes.
 - The pendant's reset asks nothing while the machine moves.
 - A serial port that one KerfKite uses is refused to another. A job that the computer slept through ends as lost and is not carried on.

@@ -288,7 +288,7 @@ void the_word_is_for_this_job() {
     CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
     CHECK(asked(b, "POST", "/api/setup/setting", Json{{"confirmed", true}, {"key", "100"}, {"value", 90}}).contains("ok"));
     CHECK(b.until([&] { return !confirmed(b)->isChecked(); }) && !b.button("run")->isEnabled());
-    CHECK(b.until([&] { return b.find<QLabel>("notice")->text().contains("steps or direction"); }));
+    CHECK(b.until([&] { return b.find<QLabel>("notice")->text().contains("steps, direction or homing"); }));
     b.workstation.close();
 }
 
@@ -599,6 +599,14 @@ void before_its_settings() {
     CHECK(notice_of(status).text.find("Reading the controller's settings") == 0);
     status["ready"] = true;
     CHECK(allowed(status).run && allowed(status).zero && notice_of(status).text.empty());
+    // What "Set work zero" is for is named: a rotary axis whose zero has moved is set with the others.
+    CHECK(kerfkite::desktop::zero_question(status) == "Set work zero to where the tool is now, on X, Y and Z?");
+    status["position_lost"] = true;
+    status["zero_axes"] = "XYZ";
+    CHECK(notice_of(status).text.find("rotary") == std::string::npos);
+    status["zero_axes"] = "XYZA";
+    CHECK(kerfkite::desktop::zero_question(status) == "Set work zero to where the tool is now, on X, Y, Z and A? The rotary axis has to be at its start angle.");
+    CHECK(notice_of(status).text.find("Turn the rotary axis to its start angle first: work zero is set on X, Y, Z and A together.") != std::string::npos);
 }
 
 }  // namespace
