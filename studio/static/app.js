@@ -4,6 +4,8 @@ const offline=location.protocol==='file:';
 let webMode=false;
 let objects=[], selected=-1, preview=null, previewProject=null, token='', latest={};
 let previewEpoch=0;
+let projectsOpened=0;  // what the server works out for one project is not added to the next
+window.addEventListener('cnc-project-loaded',()=>{projectsOpened++;});
 const fields=['stock_thickness','operation','tool_diameter','stepover','kerf','interval','hatch_angle','crosshatch','v_angle','v_resolution','knife_offset','knife_lead','dwell_units','protocol','width','height','mode','feed','power','depth','step','safe','plunge','passes','lead_in','lead_out','start_power','end_power','ramp_in','ramp_out','lead_shape','laser_pattern','laser_dash','laser_gap','laser_bridge_count','drill_peck','drill_point_angle','router_entry','entry_angle','entry_radius','pen_lift','pen_dwell','pen_up_power','pen_nib','pen_nib_angle','pen_tip'];
 function message(text,error=false){$('message').textContent=text;$('message').className=error?'error':'';}
 /* api.stops: how many stops the server had counted when it last answered. Whatever is sent carries it, so that the server can refuse

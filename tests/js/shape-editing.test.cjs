@@ -91,3 +91,16 @@ test('the stock of a job that has changed is not shown as that of the new one',a
  shown=page.press('simulateStock');await page.settle();page.get("add('C',[[[1,1],[5,5]]]);preview=structuredClone(__made)");answered();
  await assert.rejects(shown,/changed/);assert.equal(page.json('window.stockPreview'),null);
 });
+test('what the server works out for one project is not added to the one opened meanwhile',async()=>{
+ const relief={paths:[[[20,20],[50,20]]],path_depths:[[-1,-2]],surface:{x:20,y:20,width:30,height:30},warnings:[],levels:1,step:1,lowest:-1,wall_extra:0};
+ let answer;const page=await editor([],path=>['geometry','relief','relief-roughing'].includes(path)?new Promise(done=>{answer=()=>done(path==='geometry'?{paths:[square(20)]}:relief);}):undefined);
+ page.context.CNCSolidLinks={reliefStage(){},stlContent:async()=>'',reliefLink:async()=>null};page.context.prompt=()=>'1';
+ page.load('transfer.js');page.load('projects.js');page.load('relief-roughing.js');page.load('joinery.js');await page.settle();
+ page.set({reliefResolution:32,roughTool:6,roughStepover:2,roughAllowance:.5,roughStep:2,inlayKind:'straight',inlayTool:3,inlayClearance:.1});page.$('reliefFile').files=[new File(['solid'],'a.stl')];
+ for(const button of ['offsetObject','makeRelief','makeRoughing','inlayMake']){
+  page.context.__leaf={name:'Leaf',paths:[square(20)]};page.get('objects=[__leaf];selected=0;invalidate()');
+  answer=null;const made=page.press(button);made.catch(()=>{});await page.settle();assert.ok(answer,button);
+  page.get('CNCProjects.newProject()');for(let i=0;i<4&&answer;i++){const now=answer;answer=null;now();await page.settle();}
+  await assert.rejects(made,/meanwhile/,button);assert.deepEqual(page.names(),[],button);
+ }
+});

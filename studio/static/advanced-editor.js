@@ -50,7 +50,7 @@ async function booleanGeometry(action,items){const epoch=previewEpoch,result=awa
  const rows=window.CNCDesignLayers.layers(),layers=new Set(items.map(o=>window.CNCDesignLayers.layerFor(o,rows).id));
  objects=[{name:action+' result',designLayerId:layers.size===1?[...layers][0]:'default',paths:result.paths}];selected=0;invalidate();draw();}
 $('unionObjects').onclick=task(()=>booleanGeometry('union',objects));$('subtractObjects').onclick=task(()=>booleanGeometry('difference',objects));
-$('offsetObject').onclick=task(async()=>{const o=selectedObject(),d=askNumber('Offset in mm (negative = inset)',1,-100,100);if(d===null)return;const result=await api('geometry',{action:'offset',objects:[o],distance:d});addGenerated('Offset '+o.name,result.paths);});
+$('offsetObject').onclick=task(async()=>{const o=selectedObject(),d=askNumber('Offset in mm (negative = inset)',1,-100,100);if(d===null)return;const epoch=previewEpoch,result=await api('geometry',{action:'offset',objects:[o],distance:d});if(epoch!==previewEpoch)throw Error('The drawing changed meanwhile. Try again.');addGenerated('Offset '+o.name,result.paths);});
 $('bezierObject').onclick=task(()=>{const[x,y,w,h]=shape();addGenerated('Bézier curve',[CNCOrnaments.bezier?CNCOrnaments.bezier([x,y],[x,y+h],[x+w,y+h],[x+w,y]):Array.from({length:81},(_,i)=>{const t=i/80,u=1-t;return[x+w*(3*u*t*t+t*t*t),y+3*h*t*u];})]);});
 let nodeMode=false,nodeDrag=null;
 $('editNodes').onclick=task(()=>{const o=selectedObject();if(o.gear)throw Error('Regenerate gears using their parameters');if(o.paths.flat().length>500)throw Error('This object exceeds 500 editable vertices');nodeMode=!nodeMode;draw();});
@@ -98,10 +98,11 @@ async function reliefRequest(){
 }
 window.CNCReliefRequest=reliefRequest;
 $('makeRelief').onclick=task(async()=>{
-  const {file,data}=await reliefRequest();
+  const project=projectsOpened,{file,data}=await reliefRequest();
   message('Calculating cutter contact…');
   const result=await api('relief',data);
   const link=await CNCSolidLinks.reliefLink(file,data,result);
+  if(project!==projectsOpened) throw Error('Another project was opened meanwhile. Generate the relief there if it is wanted.');
   if($('reliefFile').files[0]!==file) throw Error('The relief source changed. Generate the new selection.');
   const [bx,by,mx,my]=bounds(result.paths);
   if(bx<0||by<0||mx>Number($('width').value)||my>Number($('height').value)) throw Error('Relief exceeds the work area.');

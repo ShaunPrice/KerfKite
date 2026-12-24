@@ -15,14 +15,15 @@ box.innerHTML=`<h3>Roughing first</h3>
 make.closest('details').append(box);
 $('roughStrategy').onchange=()=>{$('roughStepoverLabel').textContent=$('roughStrategy').value==='adaptive'?'Width of cut to keep · mm':'Stepover · mm';};
 $('makeRoughing').onclick=task(async()=>{
- const {file,data}=await window.CNCReliefRequest();
- const adaptive=$('roughStrategy').value==='adaptive';
+ const project=projectsOpened,{file,data}=await window.CNCReliefRequest();
+ requireEntered(['roughAllowance']);const adaptive=$('roughStrategy').value==='adaptive';
  const tool=Number($('roughTool').value),stepover=Number($('roughStepover').value),allowance=Number($('roughAllowance').value),step=Number($('roughStep').value);
  if(!(tool>=.1&&tool<=50))throw Error('Roughing cutter diameter must be between 0.1 and 50 mm');
  if(!(stepover>0&&stepover<=tool))throw Error('The roughing stepover must be more than 0 and no more than the cutter diameter');
  if(adaptive&&stepover<.08*tool)throw Error('For adaptive clearing the width of cut must be at least 8% of the cutter diameter');
  message('Calculating roughing passes…');
  const result=await api('relief-roughing',{...data,tool_shape:'flat',tool_diameter:tool,stepover,allowance,rough_step:step,...(adaptive?{rough_strategy:'adaptive'}:{})});
+ if(project!==projectsOpened)throw Error('Another project was opened meanwhile. Add the roughing passes there if they are wanted.');
  if($('reliefFile').files[0]!==file)throw Error('The relief source changed. Add the roughing passes again.');
  const [bx,by,mx,my]=bounds(result.paths);
  if(bx<0||by<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('The roughing passes exceed the work area.');
