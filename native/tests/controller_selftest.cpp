@@ -1821,6 +1821,26 @@ void told_to_end() {
     CHECK(::waitpid(child, &status, WNOHANG) == 0);
     ::kill(child, SIGTERM);
     CHECK(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    // Started by the launcher, it ends when that is gone, killed perhaps: its input closes.
+    int input[2];
+    CHECK(::pipe(input) == 0);
+    const pid_t started = ::fork();
+    if (started == 0) {
+        ::dup2(input[0], STDIN_FILENO);
+        ::close(input[0]);
+        ::close(input[1]);
+        {
+            Studio studio(Server::physical(), MachineOptions());
+            kerfkite::http::Server server("127.0.0.1", 0);
+            serve_until_told(studio, server, true);
+        }
+        std::_Exit(0);
+    }
+    ::close(input[0]);
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    CHECK(::waitpid(started, &status, WNOHANG) == 0);
+    ::close(input[1]);
+    CHECK(::waitpid(started, &status, 0) == started && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 #endif
 

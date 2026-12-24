@@ -141,6 +141,20 @@ func runStudio(ctx context.Context, s *state, payload, data string, output *os.F
 	return serve(s, serverCommand(exec.CommandContext(ctx, server, nativeArguments(payload, choice.hardware)...)), choice, preference, payload, data, output)
 }
 
+// serverCommand is the workstation server, which is told to end when the launcher does: killed, it could not stop the
+// machine first. Its input ends with the launcher, however that ends, and the server with its input.
+func serverCommand(cmd *exec.Cmd) *exec.Cmd {
+	input, err := cmd.StdinPipe()
+	cmd.Cancel = func() error {
+		if err == nil {
+			input.Close()
+		}
+		return tellToEnd(cmd)
+	}
+	cmd.WaitDelay = 5 * time.Second
+	return cmd
+}
+
 // serve runs the workstation server until it stops: the workshop is ready when it prints KERFKITE_READY.
 func serve(s *state, cmd *exec.Cmd, choice options, preference, payload, data string, output *os.File) error {
 	s.Lock()

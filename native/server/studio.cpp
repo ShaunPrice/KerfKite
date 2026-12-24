@@ -260,10 +260,13 @@ http::Response Studio::dispatch(const http::Request &request) {
 
 namespace {
 
+std::mutex telling;  // held while the two are used: they are gone once the server has ended
 Studio *told_studio = nullptr;
 http::Server *told_server = nullptr;
 
 void end_now() {
+    std::lock_guard<std::mutex> hold(telling);
+    if (!told_server) return;
     try {
         told_studio->device().disconnect();
     } catch (...) {
@@ -296,11 +299,29 @@ void tell(int number) {
 }
 #endif
 
+// Whoever started the server holds the other end of its input, which closes with that program, however it ends. Read
+// without the C library, whose streams a thread that waits in them would keep locked when the program goes.
+void until_input_ends() {
+    char byte[64];
+#ifdef _WIN32
+    DWORD got = 0;
+    while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), byte, sizeof byte, &got, nullptr) && got > 0) {
+    }
+#else
+    for (ssize_t got = 1; got > 0 || (got < 0 && errno == EINTR);) got = ::read(STDIN_FILENO, byte, sizeof byte);
+#endif
+    end_now();
+}
+
 }  // namespace
 
-void serve_until_told(Studio &studio, http::Server &server) {
-    told_studio = &studio;
-    told_server = &server;
+void serve_until_told(Studio &studio, http::Server &server, bool with_input) {
+    {
+        std::lock_guard<std::mutex> hold(telling);
+        told_studio = &studio;
+        told_server = &server;
+    }
+    if (with_input) std::thread(until_input_ends).detach();
 #ifdef _WIN32
     SetConsoleCtrlHandler(told, TRUE);
 #else
@@ -329,6 +350,9 @@ void serve_until_told(Studio &studio, http::Server &server) {
     ::close(told[0]);
     ::close(told[1]);
 #endif
+    std::lock_guard<std::mutex> hold(telling);
+    told_studio = nullptr;
+    told_server = nullptr;
 }
 
 }  // namespace server

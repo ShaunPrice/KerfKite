@@ -56,7 +56,7 @@ func TestNativeServerNeedsTheServerAndTheEditor(t *testing.T) {
 
 func TestNativeArguments(t *testing.T) {
 	payload := filepath.Join("pkg", "Resources")
-	if got, want := nativeArguments(payload, false), []string{"--port", "18765", "--static", filepath.Join(payload, "static")}; !reflect.DeepEqual(got, want) {
+	if got, want := nativeArguments(payload, false), []string{"--port", "18765", "--static", filepath.Join(payload, "static"), "--end-with-input"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("simulation %v, want %v", got, want)
 	}
 	if got := nativeArguments(payload, true); got[len(got)-1] != "--enable-hardware" {

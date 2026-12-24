@@ -95,7 +95,8 @@ private:
 
 // Serves the workstation until the program is told to end (Ctrl+C, a log-out, a service being stopped). The machine is
 // stopped then, before anything else: a controller left to itself would finish what it holds, spindle or beam on.
-void serve_until_told(Studio &studio, http::Server &server);
+// With with_input, also when the program's input ends, as it does when the launcher that holds its other end is gone.
+void serve_until_told(Studio &studio, http::Server &server, bool with_input = false);
 
 // ---- helpers shared by the routes -----------------------------------------------------------------------
 

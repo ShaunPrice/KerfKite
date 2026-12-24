@@ -7,5 +7,5 @@ import (
 
 func configure(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
 
-// serverCommand is the workstation server. Windows has no way to ask a program without a window to end.
-func serverCommand(cmd *exec.Cmd) *exec.Cmd { return cmd }
+// tellToEnd has no signal to send on Windows: the server ends with its input.
+func tellToEnd(cmd *exec.Cmd) error { return nil }
