@@ -121,3 +121,9 @@ test('an emptied field of another mode has its first value',async()=>{
   page.set({mode:'laser'});assert.equal(page.json('machiningProject().safe'),5);  // 0 was refused, by a name that is nowhere to be seen
   page.$('safe').closest=()=>null;assert.throws(()=>page.get('machiningProject()'),/Enter a number/);
 });
+test('a macro or a tool that the browser could not keep is not called saved',async()=>{
+  const page=new (require('./web-page.cjs').Page)({files:['setup-tools.js'],server(){}});await page.settle();
+  page.context.localStorage.setItem=()=>{throw Error('QuotaExceededError');};
+  page.set({setupMacroName:'Park',setupMacroText:'G0 X0 Y0',toolLibraryName:'6 mm flat',toolLibraryShape:'flat',toolLibraryDiameter:6,toolLibraryFlutes:2});
+  for(const id of ['setupMacroSave','toolLibrarySave'])await assert.rejects(page.press(id),/could not be saved in this browser/,id);
+});

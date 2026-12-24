@@ -149,7 +149,7 @@ if(!panel.isConnected)return;
 let key='kerfkite-tool-library',data=starter();
 const fail=e=>root.message?.(e.message,true);
 const guard=fn=>(...a)=>{try{return fn(...a);}catch(e){fail(e);}};
-function store(){try{localStorage.setItem(key,JSON.stringify(data));}catch{root.message?.('The tool library could not be saved in this browser; export it to keep it.',true);}}
+function store(said){try{localStorage.setItem(key,JSON.stringify(data));if(said)root.message?.(said);}catch{root.message?.('The tool library could not be saved in this browser; export it to keep it.',true);}}
 function load(){try{const text=localStorage.getItem(key);if(text)data=library(JSON.parse(text));}catch{data=starter();}}
 function current(){return data.tools[$('toolLibraryTool').selectedIndex]||data.tools[0];}
 function readMachine(){return machine({rigidity:$('toolLibraryRigidity').value,minRpm:$('toolLibraryMinRpm').value,maxRpm:$('toolLibraryMaxRpm').value,maxFeed:$('toolLibraryMaxFeed').value});}
@@ -191,7 +191,7 @@ $('toolLibrarySave').onclick=guard(()=>{
  const at=data.tools.findIndex(x=>x.name.toLowerCase()===t.name.toLowerCase());
  if(at<0&&data.tools.length>=200)throw Error('A tool library holds at most 200 tools');
  if(at<0)data.tools.push(t);else data.tools[at]=t;
- store();showTools(t.name);root.message?.(`${t.name} saved in the tool library`);
+ showTools(t.name);store(`${t.name} saved in the tool library`);
 });
 $('toolLibraryDelete').onclick=guard(()=>{
  if(data.tools.length<2)throw Error('Keep at least one tool in the library');
@@ -202,7 +202,7 @@ $('toolLibraryExport').onclick=guard(()=>root.download?.('kerfkite-tools.json',J
 $('toolLibraryImport').onclick=()=>$('toolLibraryFile').click();
 $('toolLibraryFile').onchange=async()=>{
  const file=$('toolLibraryFile').files[0];$('toolLibraryFile').value='';if(!file)return;
- try{if(file.size>200000)throw Error('The tool library file is too large');data=library(JSON.parse(await file.text()));store();showMachine();showTools();root.message?.(`${data.tools.length} tools imported`);}catch(e){fail(e);}
+ try{if(file.size>200000)throw Error('The tool library file is too large');data=library(JSON.parse(await file.text()));showMachine();showTools();store(`${data.tools.length} tools imported`);}catch(e){fail(e);}
 };
 const begin=session=>{if(session?.username)key+=':'+session.username;load();showMachine();showTools();};
 if(root.studioReady?.then)root.studioReady.then(begin,()=>begin());else begin();

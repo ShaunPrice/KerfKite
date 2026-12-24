@@ -227,7 +227,7 @@ $('setupSurfaceAdd').onclick=task(()=>{
 
 // ---- macros ----
 let key='kerfkite-sender-macros',library=starterMacros();
-const store=()=>{try{localStorage.setItem(key,JSON.stringify(library));}catch{message('The macros could not be saved in this browser; export them to keep them.',true);}};
+const store=said=>{try{localStorage.setItem(key,JSON.stringify(library));if(said)message(said);}catch{message('The macros could not be saved in this browser; export them to keep them.',true);}};
 function showMacros(name){
  const list=$('setupMacroList');list.replaceChildren(...library.macros.map(m=>new Option(m.name,m.name)));
  if(name)list.value=name;
@@ -239,7 +239,7 @@ $('setupMacroSave').onclick=task(()=>{
  const made=macro({name:$('setupMacroName').value,text:$('setupMacroText').value}),at=library.macros.findIndex(m=>m.name.toLowerCase()===made.name.toLowerCase());
  if(at<0&&library.macros.length>=100)throw Error('A macro library holds at most 100 macros');
  if(at<0)library.macros.push(made);else library.macros[at]=made;
- store();showMacros(made.name);message(`Macro ${made.name} saved`);
+ showMacros(made.name);store(`Macro ${made.name} saved`);
 });
 $('setupMacroDelete').onclick=task(()=>{
  const current=library.macros[$('setupMacroList').selectedIndex];
@@ -259,7 +259,7 @@ $('setupMacroImport').onclick=()=>$('setupMacroFile').click();
 $('setupMacroFile').onchange=task(async()=>{
  const file=$('setupMacroFile').files[0];$('setupMacroFile').value='';if(!file)return;
  if(file.size>500000)throw Error('The macro file is too large');
- library=macroLibrary(JSON.parse(await file.text()));store();showMacros();message(`${library.macros.length} macros imported`);
+ library=macroLibrary(JSON.parse(await file.text()));showMacros();store(`${library.macros.length} macros imported`);
 });
 
 async function features(){try{const f=await api('setup');setup=f;box.hidden=false;$('setupProbe').hidden=!f.touch_plate;$('setupSettings').hidden=$('setupCalibrate').hidden=!f.settings;}catch{}}
