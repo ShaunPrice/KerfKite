@@ -128,7 +128,10 @@ void hatch(const PolygonSet &g, double spacing, double angle, std::vector<Path> 
         measure(part.shell);
         for (const polygon::Ring &hole : part.holes) measure(hole);
     }
-    const double rows = std::ceil((y1 - y0) / spacing);
+    // A height that is a whole number of rows can divide to a hair more than that number, and the last row would then be
+    // drawn twice, on the far edge.
+    const double rows = std::ceil((y1 - y0) / spacing - 1e-9);
+    if (rows != std::ceil((y1 - y0) / spacing)) own_rule("a hatch whose height is a whole number of rows but for rounding");
     if (!(rows <= 20000)) throw ValueError("Too many hatch rows; increase interval");
     const polygon::LineClipper clipper(g);
     const auto back = [&](double x, double y) { return polygon::to_grid(polygon::PointMm{c * x - s * y, s * x + c * y}); };  // turned by +angle

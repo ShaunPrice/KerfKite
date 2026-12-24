@@ -268,6 +268,27 @@ static void depth_passes() {
     }
 }
 
+// A hatch draws each of its rows once: a height that is a whole number of rows does not repeat the last.
+static void hatch_rows() {
+    for (const auto &given : std::vector<std::array<double, 3>>{{31.9, 9.3, 0}, {49.1, 11.1, 0}, {10, 10, 0}, {31.2, 9.3, 90}}) {
+        json project = json::parse(R"({"mode":"laser","operation":"fill","width":100,"height":100,"feed":1000,"power":500,"interval":0.1})");
+        const double low = given[0], high = given[0] + given[1];
+        project["hatch_angle"] = given[2];
+        project["paths"] = given[2] == 0 ? json::array({json::array({json::array({10, low}), json::array({20, low}), json::array({20, high}), json::array({10, high}), json::array({10, low})})})
+                                         : json::array({json::array({json::array({low, 10}), json::array({high, 10}), json::array({high, 20}), json::array({low, 20}), json::array({low, 10})})});
+        const Job job = generate(project);
+        const std::size_t along = given[2] == 0 ? 1 : 0;
+        std::vector<double> rows;
+        for (const auto &path : job.prepared_paths) rows.push_back(path[0][along]);
+        std::sort(rows.begin(), rows.end());
+        bool apart = true;
+        for (std::size_t i = 1; i < rows.size(); ++i) apart = apart && std::fabs(rows[i] - rows[i - 1] - 0.1) < 1e-5;
+        expect(rows.size() == static_cast<std::size_t>(std::lround(given[1] / 0.1)) + 1 && apart && std::fabs(rows.front() - low) < 1e-5 && std::fabs(rows.back() - high) < 1e-5,
+               "the rows of a hatch " + text::repr(given[1]) + " mm high");
+        take_own_rules();
+    }
+}
+
 // Whether a point is in the pocket: inside an odd number of its contours.
 static bool in_pocket(const json &contours, double px, double py) {
     bool inside = false;
@@ -1881,6 +1902,7 @@ int main() {
 
     self_crossing();
     depth_passes();
+    hatch_rows();
     helical_entries();
     v_carving();
     circuit_boards();
