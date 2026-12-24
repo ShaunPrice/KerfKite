@@ -97,3 +97,10 @@ test('an emptied plate wall, clearance or gap is asked for, not taken as 0',asyn
   for(const id of ['setupProbeRun','inlayMake','nestApply'])await assert.rejects(page.press(id),/Enter a number for/,id);
   assert.deepEqual(asked,[]);assert.equal(page.json('objects.length'),1);
 });
+test('the plate is probed once for one tick, however often the button is pressed',async()=>{
+  const sent=[],answers=[];
+  const page=new (require('./web-page.cjs').Page)({files:['setup-tools.js'],server:path=>{if(path!=='setup/probe')return;sent.push(path);return new Promise(done=>answers.push(done));}});await page.settle();
+  page.$('setupProbeConfirmed').checked=true;page.$('setupProbeRun').onclick();
+  await assert.rejects(page.press('setupProbeRun'),/Confirm the plate setup first/);await page.settle();
+  assert.deepEqual(sent,['setup/probe']);
+});

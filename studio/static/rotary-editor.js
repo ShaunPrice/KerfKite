@@ -187,7 +187,7 @@
     const project=machiningProject(), extra=request(project,preview);
     if(!$('rotaryConfirmed').checked)throw Error('Review the wrapped program and confirm the machine setup.');
     if(latest.state!=='Idle'||latest.active)throw Error('Wait for the connected controller to be idle.');
-    busy=true;$('rotaryConfirmed').checked=false;enabled();
+    busy=true;withdrawConfirmation();enabled();
     try{await api('run',{project,...extra,confirmed:true});report('Submitted the reviewed rotary program. Monitor the controller status.');}
     finally{busy=false;enabled();}
   });

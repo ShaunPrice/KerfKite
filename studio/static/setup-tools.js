@@ -124,14 +124,15 @@ const settle=async()=>{for(;;){await new Promise(r=>setTimeout(r,300));const sta
 // ---- touch plate ----
 const syncTool=()=>{$('setupProbeTool').value=Number($('tool_diameter')?.value)||3.175;};
 follow('tool_diameter',syncTool);
-$('setupProbeAxes').onchange=()=>{$('setupProbeCorner').hidden=$('setupProbeAxes').value!=='xyz';};
+$('setupProbeAxes').onchange=()=>{$('setupProbeCorner').hidden=$('setupProbeAxes').value!=='xyz';$('setupProbeConfirmed').checked=false;};  // the cutter has to stand elsewhere on the plate
 $('setupProbeRun').onclick=task(async()=>{
  if(!$('setupProbeConfirmed').checked)throw Error('Confirm the plate setup first');
  const axes=$('setupProbeAxes').value,request={confirmed:true,axes,thickness:Number($('setupProbeThickness').value),feed:Number($('setupProbeFeed').value)};
  if(axes==='xyz')requireEntered(['setupProbeWall']);  // 0 is a plate without a wall, and moves X and Y zero
  if(axes==='xyz')Object.assign(request,{wall:Number($('setupProbeWall').value),tool_diameter:Number($('setupProbeTool').value),inset:Number($('setupProbeInset').value)});
+ $('setupProbeConfirmed').checked=false;  // with the press, as for a job: a second press sends nothing
  await api('setup/probe',request);
- $('setupProbeConfirmed').checked=false;$('setupProbeState').textContent='Probing; keep clear of the machine';
+ $('setupProbeState').textContent='Probing; keep clear of the machine';
  const status=await settle();
  if(status.error){$('setupProbeState').textContent=`Probing stopped: ${status.error}. Work zero was not set completely; check the plate and probe again.`;throw Error($('setupProbeState').textContent);}
  $('setupProbeState').textContent=axes==='xyz'?'Work zero is the front-left corner of the stock, at its surface. Remove the plate and clip before cutting.':'Work Z zero is the stock surface under the plate. Remove the plate and clip before cutting.';
@@ -173,7 +174,7 @@ async function writeSetting(key,value){
  const [code,axis]=key.split(' '),line=marlin()?`${code} ${axis}${next}`:`$${key}=${next}`;
  if(!confirm(`Write ${line} to the controller? Its present value is ${present(key)}.`))return false;
  await api('setup/setting',marlin()?{confirmed:true,code,axis,value:next}:{confirmed:true,key,value:next});
- const status=await settle();latest=status;
+ const status=await settle();heard(status);
  if(status.error)throw Error(`The controller refused the setting: ${status.error}`);
  await features();showSettings(key);syncCalibration();
  message(marlin()?`${code} ${axis} is now ${present(key)}. It lasts until the controller is switched off unless you store the settings.`:`$${key} is now ${present(key)}`);

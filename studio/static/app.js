@@ -111,12 +111,14 @@ async function generateDesignPreview(){invalidate();const epoch=previewEpoch,p=m
 $('preview').onclick=task(generateDesignPreview);
 $('export').onclick=task(()=>{if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');download('engraving.nc',preview.lines.join('\n')+'\n');});
 function scrub(){if(!preview)return;const n=Math.max(1,Math.ceil(preview.segments.length*Number($('scrub').value)/100));const s=preview.segments[n-1],circle=document.createElementNS(NS,'circle');circle.setAttribute('cx',s[2]);circle.setAttribute('cy',Number($('height').value)-s[3]);circle.setAttribute('r','1.7');circle.setAttribute('fill','#c77829');$('playhead').replaceChildren(circle);}$('scrub').oninput=scrub;
-// Both ticks are the operator's word for the machine as it was: the rotary panel's names its work zero as well.
-function withdrawConfirmation(){$('confirmed').checked=false;window.KerfKiteRotary?.withdraw();}
+// All of these ticks are the operator's word for the machine as it stands: another controller, a lost position or a job makes it
+// untrue. The rotary panel's names its work zero as well.
+function withdrawConfirmation(){for(const id of ['confirmed','setupProbeConfirmed','levelConfirmed'])if($(id))$(id).checked=false;window.KerfKiteRotary?.withdraw();}
+function heard(status){const before=latest;latest=status;if(KerfKiteMachineStatus.withdrawn(before,latest))withdrawConfirmation();}
 $('connect').onclick=task(async()=>{withdrawConfirmation();await api('connect',{port:$('port').value,protocol:$('protocol').value});message('Connection requested');});$('disconnect').onclick=task(()=>{withdrawConfirmation();return api('disconnect',{});});
 // The tick is the operator's word for one job: it is taken with the press, whatever comes of it, so that a second press sends nothing.
 let runInFlight=false;
-$('run').onclick=task(async()=>{if(runInFlight)throw Error('The job is already being submitted.');if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');if(!$('confirmed').checked)throw Error('Confirm machine setup first');const p=machiningProject(),request={project:p,...reviewedRunOptions(p),...(window.KerfKiteLeveling?.runOptions()||{}),confirmed:true};$('confirmed').checked=false;runInFlight=true;try{await api('run',request);}finally{runInFlight=false;}message('Job submitted; monitor the controller status');});
+$('run').onclick=task(async()=>{if(runInFlight)throw Error('The job is already being submitted.');if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');if(!$('confirmed').checked)throw Error('Confirm machine setup first');const p=machiningProject(),request={project:p,...reviewedRunOptions(p),...(window.KerfKiteLeveling?.runOptions()||{}),confirmed:true};withdrawConfirmation();runInFlight=true;try{await api('run',request);}finally{runInFlight=false;}message('Job submitted; monitor the controller status');});
 for(const b of document.querySelectorAll('[data-command]'))b.onclick=task(async()=>{const action=b.dataset.command;const question={home:'Home the machine? The axes will move to their switches.',zero:KerfKiteMachineStatus.zeroQuestion(latest),unlock:'Unlock the controller? Check first that the machine is clear and safe to move. Its position may have been lost: set work zero again, or home it.'}[action];if(question&&!confirm(question))return;await api('command',{action});});
 for(const b of document.querySelectorAll('[data-jog]'))b.onclick=task(()=>{const[axis,sign]=b.dataset.jog.split(','),distance=Number($('jogDistance').value);if(!(distance>0))throw Error('Enter a jog distance above 0 mm. The button gives the direction.');return api('command',{action:'jog',axis,distance:Number(sign)*distance,feed:Number($('jogFeed').value)});});
 $('demo').onclick=()=>{objects=[{name:'Workshop badge',paths:[[[30,30],[130,30],[130,90],[30,90],[30,30]],[[40,40],[120,40],[120,80],[40,80],[40,40]]]},{name:'Diamond',paths:[[[80,48],[105,60],[80,72],[55,60],[80,48]]]}];selected=0;invalidate();draw();};
@@ -141,8 +143,7 @@ function showMachineControls(){
 }
 async function poll(){
   try {
-    const before=latest;latest=await api('status');
-    if(KerfKiteMachineStatus.withdrawn(before,latest))withdrawConfirmation();
+    heard(await api('status'));
     $('state').textContent=(latest.simulated?'SIMULATOR · ':'')+(latest.state||'Disconnected')+' · '+(latest.protocol||'grbl');
     $('progress').value=latest.progress||0;
     $('log').textContent=(latest.log||[]).join('\n');
@@ -335,7 +336,7 @@ $('armPhone').onclick=task(async()=>{
       cancelPhoneArm();
       throw Error('Design changed. Generate and arm a fresh preview.');
     }
-    $('confirmed').checked=false;
+    withdrawConfirmation();
     setArmNotice('Preview armed. Keep this workstation tab open and connected for phone Start.');
     message(armNotice.textContent);
   } finally {armInFlight=false;}
