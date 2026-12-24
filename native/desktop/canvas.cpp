@@ -95,6 +95,7 @@ void Canvas::select(int index) {
 }
 
 void Canvas::select(std::vector<size_t> indexes) {
+    cancel_drag();  // what was dragged is not what is chosen now
     selection_ = std::move(indexes);
     selection_changed();
 }
