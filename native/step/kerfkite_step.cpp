@@ -43,6 +43,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -496,10 +497,11 @@ std::string write_step(const TopoDS_Shape &shape) {
     };
     const std::pair<double, double> wanted = measures(shape);
     const auto near = [](double a, double b) { return std::fabs(a - b) <= 1e-3 * std::max(std::fabs(b), 1e-3); };
-    for (int attempt = 0; attempt < 3; ++attempt) {
+    for (int attempt = 0; attempt < 4; ++attempt) {
         TopoDS_Shape given = shape;
-        if (attempt == 2) {  // the faces that close on themselves in two parts
-            ShapeUpgrade_ShapeDivideClosed divide(shape);
+        if (attempt >= 2) {  // the faces that close on themselves in two parts, and then as splines, which have no poles
+            if (attempt == 3) given = BRepBuilderAPI_NurbsConvert(shape, Standard_True).Shape();
+            ShapeUpgrade_ShapeDivideClosed divide(given);
             divide.Perform();
             given = divide.Result();
         }

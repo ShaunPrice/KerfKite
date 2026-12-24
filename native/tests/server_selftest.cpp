@@ -1578,7 +1578,10 @@ void step_with_open_cascade() {
         {R"([{"id": "a", "kind": "sphere", "radius": 8}, {"id": "b", "kind": "sphere", "op": "cut", "radius": 8, "origin": [6, 0, 0]}])", 1149.8},
         {R"([{"id": "a", "kind": "sphere", "radius": 8}, {"id": "b", "kind": "cylinder", "op": "cut", "radius": 3, "height": 30, "origin": [3, 1, -10]}])", 1749.0},
         {R"([{"id": "a", "kind": "cylinder", "radius": 5.51, "height": 19.77, "rotation": [90, 0, 90], "origin": [0.93, -4.83, -1.93]},
-             {"id": "b", "kind": "sphere", "radius": 6.18, "rotation": [90, 51.04, 0], "origin": [-0.73, 2.78, 0.71]}])", 2832.5}};
+             {"id": "b", "kind": "sphere", "radius": 6.18, "rotation": [90, 51.04, 0], "origin": [-0.73, 2.78, 0.71]}])", 2832.5},
+        // One that comes back whole only as splines, and was refused.
+        {R"([{"id": "a", "kind": "cylinder", "radius": 3, "height": 18, "rotation": [202, 0, 0], "origin": [-1, 0, 0]},
+             {"id": "b", "kind": "sphere", "radius": 8, "rotation": [0, 0, 45], "origin": [-5, -5, -3]}])", 2551.5}};
     for (const auto &each : cut) {
         Json ball = Json::parse(R"({"version": 1})");
         ball["features"] = Json::parse(each.first);
