@@ -23,6 +23,8 @@ final class Receiver implements AutoCloseable {
     volatile String state = "Idle";
     volatile boolean active;
     volatile int statuses;
+    /** The last action that arrived, whole. */
+    volatile JSONObject last;
 
     Receiver() throws IOException { this(ServerSocketFactory.getDefault()); }
     Receiver(ServerSocketFactory sockets) throws IOException {
@@ -54,11 +56,14 @@ final class Receiver implements AutoCloseable {
             byte[] body = new byte[length];
             for (int got = 0; got < length; ) { int n = in.read(body, got, length - got); if (n < 0) return; got += n; }
             boolean status = head.toString().startsWith("GET");
-            if (!status) actions.add(new JSONObject(new String(body, StandardCharsets.UTF_8)).getString("action"));
+            if (!status) {
+                last = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                actions.add(last.getString("action"));
+            }
             if (silent) { while (in.read() >= 0) { } return; }
             String text = refusal != 0 ? "{\"error\":\"refused\"}" : !status ? "{\"ok\":true}" : new JSONObject().put("connected", true).put("simulated", false)
                     .put("state", state).put("active", active).put("armed", false).put("pendant", true).put("controls", true).put("recoverable", true)
-                    .put("control_epoch", "epoch").put("protocol", "grbl").toString();
+                    .put("control_epoch", "epoch").put("as_of", 1000.25 + statuses).put("protocol", "grbl").toString();
             open.getOutputStream().write(("HTTP/1.1 " + (refusal != 0 ? refusal + " No" : "200 OK") + "\r\nContent-Type: application/json\r\nContent-Length: "
                     + text.length() + "\r\nConnection: close\r\n\r\n" + text).getBytes(StandardCharsets.UTF_8));
             if (status) statuses++;

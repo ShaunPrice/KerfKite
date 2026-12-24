@@ -339,6 +339,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
             const json state = device_.status();
             json phone = jobs_.status();
             phone["control_epoch"] = jobs_.control_epoch();
+            phone["as_of"] = jobs_.now();
             // Explicit allowlist: no saved machine configuration or serial-port inventory.
             json result = json::object();
             for (const char *key : {"connected", "simulated", "state", "active", "progress", "position", "work_position", "position_lost", "error", "recoverable",
@@ -365,6 +366,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
                 const json *action = field(data, "action");
                 const std::string name = action && action->is_string() ? action->get<std::string>() : std::string();
                 if (name != "stop") jobs_.require_current_controls(field(data, "control_epoch"));
+                if (name == "start" || name == "resume") jobs_.require_recent(field(data, "as_of"));
                 if (name == "start") {
                     jobs_.start();
                 } else if (name == "pause" || name == "resume" || name == "stop") {
@@ -377,6 +379,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
             } else {
                 begin_action(data, true);
                 jobs_.require_current_controls(field(data, "control_epoch"));
+                jobs_.require_recent(field(data, "as_of"));
                 const json state = device_.status();
                 const json *error = field(state, "error");
                 const bool faulted = error && !error->is_null() && !(error->is_string() && error->get<std::string>().empty());
@@ -407,6 +410,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
                 }
                 std::set<std::string> given;
                 for (const auto &item : data.items()) given.insert(std::string(item.key()));
+                given.erase("as_of");
                 if (given != allowed) throw ValueError("Unexpected pendant action fields.");
                 jobs_.disarm();
                 if (name != "jog" && zero_may_move) zero_may_move();

@@ -92,8 +92,11 @@ for(const button of document.querySelectorAll('[data-action]'))button.onclick=as
   el('actionResult').textContent=action==='start'?'Waiting for the workstation to confirm the current preview…':'Sending '+action+'…';
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),5000);
   try{
+    const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
     const payload=action==='stop'?{action}:{action,control_epoch:epoch};
-    const r=await fetch('/api/action',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:abort.signal});
+    // The server refuses to start or resume for a request that a bad link held up: the time is read after the question.
+    if(action==='start'||action==='resume')payload.as_of=(await(await fetch('/api/status',{headers,cache:'no-store',signal:abort.signal})).json()).as_of;
+    const r=await fetch('/api/action',{method:'POST',headers,body:JSON.stringify(payload),signal:abort.signal});
     const result=await r.json();
     if(ticket!==submission)return;
     if(!r.ok)throw Error(result.error||'Action rejected');

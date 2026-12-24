@@ -153,7 +153,7 @@ function monitor(hash,answer){
   const buttons=['start','pause','resume','stop'].map(action=>Object.assign(el(action),{dataset:{action}}));
   const context=vm.createContext({URLSearchParams,AbortController,location,confirm:()=>true,setTimeout(run,ms){timers.push({run,ms});},clearTimeout(){},history:{replaceState(){location.hash='';}},
     sessionStorage:{getItem:key=>store[key]??null,setItem(key,value){store[key]=value;},removeItem(key){delete store[key];}},addEventListener(type,run){(listeners[type]??=[]).push(run);},
-    document:{getElementById:el,querySelectorAll:()=>buttons},fetch:async(to,{headers})=>{const {status=200,body={}}=answer(to,headers.Authorization);return {ok:status===200,status,json:async()=>body};}});
+    document:{getElementById:el,querySelectorAll:()=>buttons},fetch:async(to,{headers,body:sent})=>{const {status=200,body={}}=answer(to,headers.Authorization,sent&&JSON.parse(sent));return {ok:status===200,status,json:async()=>body};}});
   vm.runInContext(read('monitor.js'),context);
   const settle=async()=>{for(let i=0;i<20;i++)await new Promise(setImmediate);};
   return {el,location,settle,again:async()=>{timers.findLast(timer=>timer.ms===1000).run();await settle();},open:to=>{location.hash=to;for(const run of listeners.hashchange??[])run({});}};
@@ -170,4 +170,10 @@ test('the phone offers Stop although its first look at the machine fails',async(
 test('a new pairing link opened over an expired monitor is taken',async()=>{
   const page=monitor('#token=old',()=>({status:401}));await page.settle();assert.match(page.el('fresh').textContent,/Pairing expired/);
   page.open('#elsewhere');assert.ok(!page.location.reloaded);page.open('#token=new');assert.ok(page.location.reloaded);
+});
+test('Start and Resume on the phone say how old the status they were chosen from is',async()=>{
+  const sent=[];let clock=50;
+  const page=monitor('#token=new',(to,_,data)=>{if(data)sent.push(data);return {body:data?{ok:true}:{...idle,controls:true,armed:true,control_epoch:'e',as_of:clock++}};});await page.settle();
+  clock=90;await page.el('start').onclick();await page.settle();await page.el('stop').onclick();
+  assert.deepEqual(sent,[{action:'start',control_epoch:'e',as_of:90},{action:'stop'}]);
 });

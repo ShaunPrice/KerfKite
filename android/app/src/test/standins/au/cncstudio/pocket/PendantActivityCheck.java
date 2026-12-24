@@ -130,6 +130,23 @@ public final class PendantActivityCheck {
         }
     }
 
+    /** What may move the machine says which status it was chosen from, so that the receiver refuses it when it comes late. */
+    private static void actionsSayWhen() throws Exception {
+        try (Receiver receiver = new Receiver()) {
+            Pendant screen = new Pendant();
+            screen.pair(receiver);
+            double before = 1000.25 + receiver.statuses - 1;
+            screen.tap("X +");
+            Screen.until(() -> receiver.actions.size() == 1, 5000, "the jog");
+            Screen.check(receiver.last.optDouble("as_of") >= before, "a jog did not say which status it was chosen from");
+            Screen.until(() -> screen.button("Stop").isEnabled() && screen.says("acknowledged jog"), 5000, "the answer to the jog");
+            screen.tap("Stop");
+            Screen.until(() -> receiver.actions.size() == 2, 5000, "the Stop");
+            Screen.check(!receiver.last.has("as_of") && !receiver.last.has("control_epoch"), "a Stop is not bound to a status");
+            screen.leave();
+        }
+    }
+
     /** After pairing is switched off and on in Studio, the phone says that it needs the new link. */
     private static void anotherCertificate() throws Exception {
         Path store = Files.createTempDirectory("pocket").resolve("receiver.p12");
@@ -156,6 +173,6 @@ public final class PendantActivityCheck {
 
     public static void main(String[] args) throws Exception {
         Screen.run("pendant screen checks", PendantActivityCheck::stopAgainAfterNoAnswer, PendantActivityCheck::stopWhileLeaving,
-                PendantActivityCheck::stopWarningStays, PendantActivityCheck::oldStatusIsNotShown, PendantActivityCheck::anotherCertificate);
+                PendantActivityCheck::stopWarningStays, PendantActivityCheck::oldStatusIsNotShown, PendantActivityCheck::anotherCertificate, PendantActivityCheck::actionsSayWhen);
     }
 }

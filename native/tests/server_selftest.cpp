@@ -882,6 +882,39 @@ void pendant_actions() {
     CHECK(pendant(Json::parse(R"({"action": "zero"})"), "1d6b7c1e-0f3a-4c5b-8d2e-7a9b0c1d2e35").status == 400);
 }
 
+// The network delivers what a phone sent before its link was lost when the link comes back, long after the phone has
+// said that it failed. A Stop is always done; what may move the machine only for a status of the last seconds.
+void late_from_the_phone() {
+    std::atomic<double> now{100};
+    Options o = options();
+    o.clock = [&now] { return now.load(); };
+    Studio studio(o);
+    Phone phone(studio);
+    int sent = 0;
+    const auto at_age = [&](const char *path, Json body, double age) {
+        const Json seen = parsed(phone.get("/api/status"));
+        body["request_id"] = "0b8f6a3e-8f5d-4a59-9a39-6b1f0a2d7d" + std::to_string(10 + sent++);
+        body["control_epoch"] = seen.at("control_epoch");
+        body["as_of"] = seen.contains("as_of") ? seen.at("as_of") : Json(now.load());
+        now = now + age;
+        return phone.post(path, body);
+    };
+    const Json jog = Json::parse(R"({"action": "jog", "axis": "X", "distance": 1, "feed": 1000})");
+    CHECK(at_age("/api/pendant", jog, 5).status == 200);
+    CHECK(idle(phone.client));
+    const auto lines = [&] { return parsed(phone.client.get("/api/status")).at("log").size(); };
+    const size_t before = lines();
+    CHECK_TEXT(error_of(at_age("/api/pendant", jog, 7)), "too late");
+    CHECK_TEXT(error_of(at_age("/api/pendant", Json::parse(R"({"action": "home"})"), 60)), "too late");
+    CHECK_TEXT(error_of(at_age("/api/pendant", Json::parse(R"({"action": "zero"})"), -7)), "too late");
+    CHECK(lines() == before);
+    studio.jobs().arm(std::vector<std::string>(60, "M5"), nullptr, false);
+    CHECK_TEXT(error_of(at_age("/api/action", Json::parse(R"({"action": "start"})"), 7)), "too late");
+    CHECK(phone.armed());
+    CHECK_TEXT(error_of(at_age("/api/action", Json::parse(R"({"action": "resume"})"), 7)), "too late");
+    CHECK(at_age("/api/action", Json::parse(R"({"action": "stop"})"), 600).status == 200);
+}
+
 void pairing_routes() {
     Studio studio(options());
     Client{studio}.post("/api/connect", Json::parse(R"({"port": "simulator"})"));
@@ -1644,6 +1677,7 @@ int main(int argc, char **argv) {
     phone_jobs();
     monitor_app();
     pendant_actions();
+    late_from_the_phone();
     pairing_routes();
     design_routes();
     key_order_reading();

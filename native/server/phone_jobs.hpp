@@ -24,6 +24,11 @@ public:
     void invalidate_controls();
     void require_current_controls(const Json *epoch);
     std::string control_epoch();
+    // The seconds of this server's clock, which a status carries and an action gives back; require_recent refuses one
+    // chosen from a status of more than kRecent seconds ago. The network keeps what a phone has sent and delivers it
+    // when a lost link comes back, long after the phone has said that it failed: nothing may move then.
+    double now() const { return clock_(); }
+    void require_recent(const Json *as_of) const;
     Json status();
     Json check_preview(const std::string &arm_id);
     void confirm_preview(const std::string &arm_id, const Json *challenge);
@@ -34,6 +39,7 @@ public:
     bool allow_physical() const { return allow_physical_; }
 
 private:
+    static constexpr double kRecent = 6;  // the phone offers an action for 3.5 s after a status; the rest is for a slow link
     void expire_absent_editor();
     Device &device_;
     bool allow_physical_;
