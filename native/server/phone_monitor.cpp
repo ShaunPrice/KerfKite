@@ -265,7 +265,8 @@ Json PhoneMonitor::enable() {
             listener_->stop();
             listener_.reset();
             token_.clear();
-            throw ValueError(certificate_.empty() ? "The phone listener could not create its certificate."
+            throw ValueError(certificate_.empty() ? "The phone listener could not start. Port " + std::to_string(port_) + " may be in use: close the other "
+                                                    "program, another KerfKite perhaps, and try again."
                                                   : "Phone listener could not start. Check the monitor port and TLS certificate.");
         }
         fingerprint_ = certificate_.empty() ? fingerprint : std::string();
