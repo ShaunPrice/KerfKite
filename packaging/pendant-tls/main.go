@@ -51,7 +51,7 @@ import (
 
 const (
 	handshakeTime = 10 * time.Second // as the Python listener's socket timeout
-	leaveTime     = 2 * time.Second  // for a client to close after its answer
+	leaveTime     = 5 * time.Second  // for a client to close its side once it has the whole answer
 )
 
 // selfSigned makes a certificate signed by its own key (ECDSA P-256) for the hosts, valid from five minutes
@@ -103,7 +103,14 @@ func selfSigned(name string, hosts []string, days int, now time.Time) (tls.Certi
 
 // pairing makes the certificate for one pairing: its DER bytes and private key.
 func pairing(hosts []string, days int, now time.Time) (tls.Certificate, []byte, error) {
-	return selfSigned("KerfKite Studio phone pendant", append(append([]string{}, hosts...), "localhost", "127.0.0.1"), days, now)
+	names := []string{}
+	for _, host := range hosts {
+		// A certificate holds ASCII names only, and a computer may be called BÜRO-PC. The phone goes by the fingerprint.
+		if !strings.ContainsFunc(host, func(r rune) bool { return r > 126 }) {
+			names = append(names, host)
+		}
+	}
+	return selfSigned("KerfKite Studio phone pendant", append(names, "localhost", "127.0.0.1"), days, now)
 }
 
 // makeCertificate writes a certificate for the hosts (the first is its common name) and its PKCS #8 key as PEM
@@ -224,7 +231,8 @@ func relay(phone net.Conn, upstream string, limit limits, began func()) {
 		if conn, ok := phone.(*tls.Conn); ok {
 			conn.CloseWrite()
 		}
-		phone.SetReadDeadline(time.Now().Add(leaveTime)) // the server has finished: the client may not stay
+		// The server has finished. A client whose link has died never closes: it does not keep its place.
+		phone.SetReadDeadline(time.Now().Add(leaveTime))
 		done <- struct{}{}
 	}()
 	<-done

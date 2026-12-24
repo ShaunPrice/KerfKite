@@ -1055,6 +1055,17 @@ void pendant_tls() {
     studio.monitor().set_plaintext(Json(true));
     CHECK(studio.monitor().enable().at("encryption") == Json("none"));
     studio.monitor().disable();
+    // A port that another program holds is named: the certificate has nothing to do with it.
+    http::Server taken("127.0.0.1", 0);
+    o.monitor_host = "127.0.0.1";
+    o.monitor_port = taken.port();
+    Studio second(o);
+    try {
+        second.monitor().enable();
+        CHECK(false);
+    } catch (const kerfkite::ValueError &e) {
+        CHECK_TEXT(std::string(e.what()), "Port " + std::to_string(taken.port()) + " may be in use");
+    }
 }
 
 // ---- the HTTP server on the loopback interface -------------------------------------------------------------

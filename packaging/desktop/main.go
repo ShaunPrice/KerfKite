@@ -199,6 +199,26 @@ func disconnected() bool {
 	return resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&info) == nil && info.Connected != nil && !*info.Connected
 }
 
+// endWithSession stops the server when the session or the system ends the launcher. Left behind it would hold its port,
+// and nothing on the screen could quit it. Only one that is connected to a controller stays: a job it is sending is
+// not cut off halfway, and its page at studioURL still controls the machine.
+func endWithSession(s *state, cancel func(), output *os.File) {
+	ended := make(chan os.Signal, 1)
+	signal.Notify(ended, syscall.SIGTERM)
+	if !signal.Ignored(syscall.SIGHUP) { // as nohup starts it
+		signal.Notify(ended, syscall.SIGHUP)
+	}
+	<-ended
+	s.Lock()
+	physical := s.physical
+	s.Unlock()
+	if physical && !disconnected() {
+		fmt.Fprintln(output, "The launcher was ended while a controller is connected. Studio goes on at "+studioURL)
+		os.Exit(1)
+	}
+	cancel()
+}
+
 func main() {
 	if stop, code := windowsStartup(os.Args[1:], runtime.GOOS == "windows", approvedWindowsClient, showWindowsRequirement); stop {
 		os.Exit(code)
@@ -273,6 +293,7 @@ func main() {
 	}
 	token := fmt.Sprintf("%x", secret[:])
 	st := &state{choices: make(chan options, 1), phase: "Starting KerfKite"}
+	go endWithSession(st, cancel, output)
 	var worker sync.WaitGroup
 	start := func() {
 		st.Lock()

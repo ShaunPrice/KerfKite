@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -60,6 +61,15 @@ class WindowsInstallerTests(unittest.TestCase):
         ):
             self.assertIn(what, gone)
         self.assertIn("!insertmacro ForgetEditor", self.script.split('Section "Uninstall"', 1)[1])
+
+    def test_setup_waits_for_every_program_that_may_be_running(self):
+        # Windows does not replace the file of a running program: Setup would stop with half of it changed.
+        check = self.script.split("Function ${un}StopWhileRunning", 1)[1].split("FunctionEnd", 1)[0]
+        pushed = re.findall(r'Push "(.+?)"', check)
+        programs = {name + ".exe" for name in packaging_script().NATIVE_PROGRAMS}
+        programs |= {"KerfKite.exe", "KerfKiteNative.exe", "kerfkite-desktop.exe", "kerfkite-step.exe"}
+        self.assertEqual(sorted(pushed), sorted(programs))
+        self.assertIn(f"StrCpy $1 {len(pushed)}\n", check)
 
     def test_only_a_setup_for_the_checks_leaves_out_the_edition_of_windows(self):
         self.assertIn("!ifndef FOR_CHECKS\n  ClearErrors\n  InitPluginsDir", self.script)

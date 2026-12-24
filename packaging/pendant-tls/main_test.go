@@ -75,6 +75,14 @@ func TestPairingCertificate(t *testing.T) {
 	if fingerprint(other) == fingerprint(der) {
 		t.Fatal("each pairing must have its own certificate")
 	}
+	// The phone goes by the fingerprint. A computer's name that a certificate cannot carry is left out of it.
+	certificate, _, err = pairing([]string{"BÜRO-PC", "B\xdcRO-PC", "192.0.2.20"}, 30, now)
+	if err != nil {
+		t.Fatalf("no pairing on a computer whose name is not ASCII: %v", err)
+	}
+	if strings.Join(certificate.Leaf.DNSNames, ",") != "localhost" || len(certificate.Leaf.IPAddresses) != 2 {
+		t.Fatalf("names %v addresses %v", certificate.Leaf.DNSNames, certificate.Leaf.IPAddresses)
+	}
 }
 
 // pinned dials as Pocket does: no certificate authority, only the certificate with the fingerprint.
@@ -244,6 +252,35 @@ func TestStalledConnectionDoesNotBlockOthers(t *testing.T) {
 	}
 	if reply := get(t, conn); !strings.HasSuffix(reply, "ok") {
 		t.Fatalf("reply %q", reply)
+	}
+}
+
+// A phone whose link dies after its request never closes the connection. Each of its next requests, a Stop
+// among them, is a new one, and must not be refused because the old ones are still counted.
+func TestAnsweredConnectionsMakeRoom(t *testing.T) {
+	address, pin, stop := startRelay(t, "-hosts", "kerfkite-pi", "-max-connections", "2")
+	defer stop()
+	for i := 0; i < 2; i++ {
+		conn, err := pinned(address, pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		io.WriteString(conn, "GET /api/status HTTP/1.1\r\nHost: x\r\n\r\n")
+		if reply, _ := io.ReadAll(conn); !strings.HasSuffix(string(reply), "ok") {
+			t.Fatalf("reply %q", reply)
+		}
+	}
+	for until := time.Now().Add(leaveTime + 5*time.Second); ; time.Sleep(100 * time.Millisecond) {
+		conn, err := pinned(address, pin)
+		if err == nil {
+			if reply := get(t, conn); strings.HasSuffix(reply, "ok") {
+				return
+			}
+		}
+		if time.Now().After(until) {
+			t.Fatal("a request was refused because of connections that had been answered")
+		}
 	}
 }
 
