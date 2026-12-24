@@ -40,6 +40,10 @@ struct LoginResult {
     WebSession session;
 };
 
+// A file of the operator's, readable by them alone, written beside path, flushed to the disk and renamed over it: a
+// reader, a full disk or a power cut finds the old bytes or the new. Throws std::runtime_error when it cannot be.
+void write_file(const std::string &path, const std::string &bytes);
+
 // web_store.username: 1 to 64 letters, digits or _.@-, in lower case; throws ValueError otherwise.
 std::string web_username(const std::string &value);
 

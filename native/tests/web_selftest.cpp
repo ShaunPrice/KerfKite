@@ -34,8 +34,12 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+#include <csignal>
 #endif
 
 using kerfkite::Json;
@@ -329,6 +333,30 @@ void accounts() {
     const std::string large(16 * 1024 * 1024, 'x');
     for (int i = 0; i < 3; ++i) store.put_file("dave", "big.nc", large, "web");
     CHECK(refusal([&] { store.put_file("dave", "big.nc", large + "x", "web"); }) == "Account file quota reached; download and delete unused files");
+}
+
+// A write that fails leaves the file as it was: a full disk costs no accounts and no receivers.
+void whole_files() {
+    Folder folder;
+    const std::string path = (folder.path / "destinations.json").u8string();
+    write_file(path, "{\"shop\": 1}");
+    write_file(path, "{\"shop\": 2}");
+    CHECK(read_file(fs::u8path(path)) == "{\"shop\": 2}");
+#ifndef _WIN32
+    struct stat info {};
+    CHECK(::stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600);
+    rlimit usual{}, none{};
+    ::getrlimit(RLIMIT_FSIZE, &usual);
+    none.rlim_max = usual.rlim_max;
+    const auto signal = std::signal(SIGXFSZ, SIG_IGN);
+    ::setrlimit(RLIMIT_FSIZE, &none);
+    const std::string refused = refusal([&] { write_file(path, "{\"shop\": 3}"); });
+    ::setrlimit(RLIMIT_FSIZE, &usual);
+    std::signal(SIGXFSZ, signal);
+    CHECK_TEXT(refused, "Cannot write ");
+    CHECK(read_file(fs::u8path(path)) == "{\"shop\": 2}");
+    CHECK(std::distance(fs::directory_iterator(folder.path), fs::directory_iterator()) == 1);  // nothing left beside it
+#endif
 }
 
 void uploads_and_receivers() {
@@ -739,6 +767,7 @@ int main(int argc, char **argv) {
     sqlite_reading();
     moved_store();
     accounts();
+    whole_files();
     uploads_and_receivers();
     app_routes();
     proxy_protocol();

@@ -90,7 +90,54 @@ std::string read_file(const std::string &path) {
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-// Written beside path, flushed to the disk, then renamed over it: a reader sees the old bytes or the new.
+// The lock other kerfkite-web processes take too, held while it lives.
+class FileLock {
+public:
+    explicit FileLock(const std::string &path) {
+#ifdef _WIN32
+        handle_ = CreateFileW(fs::u8path(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+        OVERLAPPED whole{};
+        if (handle_ == INVALID_HANDLE_VALUE || !LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &whole))
+            throw std::runtime_error("Cannot lock the web store");
+#else
+        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (fd_ < 0 || ::flock(fd_, LOCK_EX) != 0) throw std::runtime_error("Cannot lock the web store");
+#endif
+    }
+    ~FileLock() {
+#ifdef _WIN32
+        if (handle_ != INVALID_HANDLE_VALUE) {
+            OVERLAPPED whole{};
+            UnlockFileEx(handle_, 0, 1, 0, &whole);
+            CloseHandle(handle_);
+        }
+#else
+        if (fd_ >= 0) ::close(fd_);  // which releases the lock
+#endif
+    }
+    FileLock(const FileLock &) = delete;
+    FileLock &operator=(const FileLock &) = delete;
+
+private:
+#ifdef _WIN32
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
+    int fd_ = -1;
+#endif
+};
+
+void private_folder(const std::string &path) {
+    std::error_code error;
+    fs::create_directories(fs::u8path(path), error);
+    if (!fs::is_directory(fs::u8path(path))) throw std::runtime_error("Cannot create " + path);
+#ifndef _WIN32
+    ::chmod(path.c_str(), 0700);
+#endif
+}
+
+}  // namespace
+
 void write_file(const std::string &path, const std::string &bytes) {
     const std::string temporary = path + ".tmp-" + token_hex(6);
 #ifdef _WIN32
@@ -143,54 +190,6 @@ void write_file(const std::string &path, const std::string &bytes) {
     }
 #endif
 }
-
-// The lock other kerfkite-web processes take too, held while it lives.
-class FileLock {
-public:
-    explicit FileLock(const std::string &path) {
-#ifdef _WIN32
-        handle_ = CreateFileW(fs::u8path(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
-        OVERLAPPED whole{};
-        if (handle_ == INVALID_HANDLE_VALUE || !LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &whole))
-            throw std::runtime_error("Cannot lock the web store");
-#else
-        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-        if (fd_ < 0 || ::flock(fd_, LOCK_EX) != 0) throw std::runtime_error("Cannot lock the web store");
-#endif
-    }
-    ~FileLock() {
-#ifdef _WIN32
-        if (handle_ != INVALID_HANDLE_VALUE) {
-            OVERLAPPED whole{};
-            UnlockFileEx(handle_, 0, 1, 0, &whole);
-            CloseHandle(handle_);
-        }
-#else
-        if (fd_ >= 0) ::close(fd_);  // which releases the lock
-#endif
-    }
-    FileLock(const FileLock &) = delete;
-    FileLock &operator=(const FileLock &) = delete;
-
-private:
-#ifdef _WIN32
-    HANDLE handle_ = INVALID_HANDLE_VALUE;
-#else
-    int fd_ = -1;
-#endif
-};
-
-void private_folder(const std::string &path) {
-    std::error_code error;
-    fs::create_directories(fs::u8path(path), error);
-    if (!fs::is_directory(fs::u8path(path))) throw std::runtime_error("Cannot create " + path);
-#ifndef _WIN32
-    ::chmod(path.c_str(), 0700);
-#endif
-}
-
-}  // namespace
 
 std::string web_username(const std::string &value) {
     const bool ok = !value.empty() && value.size() <= 64 && std::all_of(value.begin(), value.end(), [](char c) {

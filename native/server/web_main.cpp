@@ -30,7 +30,6 @@
 #include <windows.h>
 #else
 #include <csignal>
-#include <fcntl.h>
 #include <termios.h>
 #include <unistd.h>
 #endif
@@ -122,25 +121,6 @@ Json destinations(const std::string &root, std::vector<std::string> &names) {
     if (!entries.is_object()) throw kerfkite::ValueError("destinations.json must hold an object of receivers");
     names = key_order(text).keys;
     return entries;
-}
-
-void write_private(const fs::path &path, const std::string &text) {
-#ifdef _WIN32
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << text;
-    if (!out) throw std::runtime_error("Cannot write " + path.u8string());
-#else
-    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (fd < 0) throw std::runtime_error("Cannot write " + path.u8string());
-    size_t at = 0;
-    while (at < text.size()) {
-        const ssize_t wrote = ::write(fd, text.data() + at, text.size() - at);
-        if (wrote <= 0) break;
-        at += static_cast<size_t>(wrote);
-    }
-    ::close(fd);
-    if (at != text.size()) throw std::runtime_error("Cannot write " + path.u8string());
-#endif
 }
 
 std::string beside(const char *argv0, const char *name) {
@@ -263,7 +243,7 @@ int main(int argc, char **argv) {
             std::string text = "{";
             for (size_t i = 0; i < names.size(); ++i) text += (i ? ", " : "") + Json(names[i]).dump() + ": " + entries.at(names[i]).dump();
             text += "}";
-            write_private(fs::u8path(store.root()) / "destinations.json", text);
+            write_file((fs::u8path(store.root()) / "destinations.json").u8string(), text);
         } else {  // serve
             WebOptions options;
             options.public_url = need("--public-url");
