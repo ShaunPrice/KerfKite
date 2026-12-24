@@ -199,6 +199,21 @@ func disconnected() bool {
 	return resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&info) == nil && info.Connected != nil && !*info.Connected
 }
 
+// explain shows for a minute, in the browser, why KerfKite cannot start: there is no window and no log to say it.
+func explain(message string) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return
+	}
+	go browser("http://" + ln.Addr().String())
+	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, message)
+	})}
+	time.AfterFunc(time.Minute, func() { srv.Close() })
+	srv.Serve(ln)
+}
+
 // endings are the signals that end the launcher, and the workstation server with it: left behind, the server would hold
 // its port and nothing on the screen could quit it. Told to end, it stops a machine that is connected first.
 func endings() []os.Signal {
@@ -227,18 +242,23 @@ func main() {
 	if runtime.GOOS == "darwin" {
 		payload = filepath.Join(payload, "..", "Resources")
 	}
-	home, err := os.UserConfigDir()
-	if err != nil {
-		return
-	}
+	home, noHome := os.UserConfigDir()
 	data := filepath.Join(home, "KerfKite Studio")
 	if runtime.GOOS == "windows" && os.Getenv("LOCALAPPDATA") != "" {
 		data = filepath.Join(os.Getenv("LOCALAPPDATA"), "KerfKite Studio", "Data")
 	}
 	if custom := os.Getenv("KERFKITE_DATA_DIR"); custom != "" && filepath.IsAbs(custom) {
-		data = custom
+		data, noHome = custom, nil
+	}
+	if noHome != nil {
+		explain("KerfKite cannot start because this computer does not say where your settings are kept: " + noHome.Error())
+		return
+	}
+	unwritable := func(err error) {
+		explain("KerfKite cannot start because it cannot write to its folder " + data + " (" + err.Error() + "). Check the folder's permissions and the free space on its disk, then open KerfKite again.")
 	}
 	if err = os.MkdirAll(data, 0700); err != nil {
+		unwritable(err)
 		return
 	}
 	ln, err := net.Listen("tcp4", address)
@@ -253,17 +273,7 @@ func main() {
 			}
 		}
 		// Report a launcher port conflict in the browser without starting another installer.
-		ln, e = net.Listen("tcp4", "127.0.0.1:0")
-		if e != nil {
-			return
-		}
-		url := "http://" + ln.Addr().String()
-		go browser(url)
-		srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprint(w, "KerfKite cannot start because port 18764 is in use. Close the other application and open KerfKite again.")
-		})}
-		time.AfterFunc(time.Minute, func() { srv.Close() })
-		srv.Serve(ln)
+		explain("KerfKite cannot start because port 18764 is in use. Close the other application and open KerfKite again.")
 		return
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), endings()...)
@@ -271,6 +281,8 @@ func main() {
 	logfile := filepath.Join(data, "setup.log")
 	output, err := os.OpenFile(logfile, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
 	if err != nil {
+		ln.Close()
+		unwritable(err)
 		return
 	}
 	defer output.Close()

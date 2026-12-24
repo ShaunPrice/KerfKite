@@ -124,3 +124,51 @@ func TestEndedLauncherLeavesNoServer(t *testing.T) {
 		}
 	}
 }
+
+// A launcher that cannot use its folder says so: ended without a word, it would look as if nothing had been opened.
+func TestFolderThatCannotBeUsedIsExplained(t *testing.T) {
+	dir := t.TempDir()
+	page, program := filepath.Join(dir, "page"), filepath.Join(dir, "KerfKite")
+	for name, text := range map[string]string{"open": "#!/bin/sh\necho \"$1\" > \"" + page + "\"\n", "file": "", "folder/setup.log/x": ""} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("open", filepath.Join(dir, "xdg-open")); err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command("go", "build", "-o", program, ".")
+	build.Env = append(os.Environ(), "GO111MODULE=off", "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, data := range []string{filepath.Join(dir, "file", "data"), filepath.Join(dir, "folder")} {
+		os.Remove(page)
+		launcher := exec.Command(program)
+		launcher.Env = append(os.Environ(), "HOME="+dir, "KERFKITE_DATA_DIR="+data, "PATH="+dir+":"+os.Getenv("PATH"))
+		if err := launcher.Start(); err != nil {
+			t.Fatal(err)
+		}
+		text := ""
+		until(t, "nothing was said about "+data, func() bool {
+			address, _ := os.ReadFile(page)
+			answer, err := http.Get(strings.TrimSpace(string(address)))
+			if err != nil {
+				return false
+			}
+			defer answer.Body.Close()
+			body, _ := io.ReadAll(answer.Body)
+			text = string(body)
+			return true
+		})
+		launcher.Process.Kill()
+		launcher.Wait()
+		if !strings.Contains(text, "cannot write to its folder "+data) {
+			t.Errorf("%s", text)
+		}
+	}
+}
