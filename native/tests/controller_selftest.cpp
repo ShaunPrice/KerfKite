@@ -1555,13 +1555,15 @@ template <typename Firmware> struct Unplugged {
 
 void cable_pulled() {
     std::vector<std::string> lines = {"G90", "M3 S1000", "G1 F600"};
-    for (int i = 0; i < 40; ++i) lines.push_back(i % 2 ? "G1 X0" : "G1 X20");
+    for (int i = 0; i < 4000; ++i) lines.push_back(i % 2 ? "G1 X0" : "G1 X20");
     lines.push_back("M5");  // more than it holds
     Unplugged<emulated::Grbl> b{emulated::GrblSetup()};
     b.pull(lines);
     CHECK(b.ready() && b.until([](const Json &state) { return state.at("state") == Json("Idle"); }));
     CHECK(b.firmware.resets == 0 && b.machine->status().at("error").is_null() && b.firmware.spindle);
     b.machine->disconnect();
+    b.firmware.pause(1);
+    CHECK(!b.firmware.spindle);
 }
 
 #ifndef _WIN32

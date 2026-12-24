@@ -563,7 +563,7 @@ public:
         reset_at_.reset();
         partial_.clear();
         inches_ = false;
-        restarted_ = turning_ = relative_ = elsewhere_ = false;
+        restarted_ = relative_ = elsewhere_ = false;
         unit_ = 1;
         window_ = kWindow;
         simulated_ = port == "simulator";
@@ -601,6 +601,7 @@ public:
                         // Left on by a macro: without a connection nobody could turn it off. One that holds reads no line.
                         link_->write(reported_ == "Idle" ? "M5\n" : "\x18");
                     }
+                    turning_ = false;
                     link_->close();
                 } catch (...) {
                 }
@@ -1466,7 +1467,7 @@ private:
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;
     bool inches_ = false;  // $13=1
-    bool turning_ = false;  // the spindle or laser may be on
+    bool turning_ = false;  // the spindle or laser may be on, since a connection that broke off too
     bool elsewhere_ = false;  // a macro left it in the coordinates of G55 to G59
     std::unique_ptr<Link> link_;
     std::thread thread_;
@@ -1555,7 +1556,6 @@ public:
         Turn hold(m_, waiting_);
         simulated_ = port == "simulator";
         error_.reset();
-        turning_ = false;
         stops_left_ = 0;
         number_ = 0;
         progress_ = 0;
@@ -1601,6 +1601,7 @@ public:
                 try {
                     if (active_) write("\n"), write("M112\n");
                     else if (turning_ && !error_) write("M5\n");  // left on by a macro
+                    turning_ = false;
                     link_->close();
                 } catch (...) {
                 }
@@ -1962,6 +1963,7 @@ private:
         }
         if (low == "start") {
             stops_left_ = 0;
+            turning_ = false;
             if (!ready_ && !error_ && (!pending_ || pending_->kind == "init" || pending_->kind == "query")) {
                 // It has only now left its bootloader, and has not heard what was sent to it: nothing but questions.
                 pending_.reset();
