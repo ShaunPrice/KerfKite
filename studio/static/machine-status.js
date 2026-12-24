@@ -37,7 +37,7 @@
  }
  /* The operator's word for a job is for the machine as it was: not for one connected since, or that lost its work zero. */
  function withdrawn(before,now){
-   return !!before?.connected&&!now?.connected||!!now?.position_lost&&!before?.position_lost;
+   return !!before?.connected&&(!now?.connected||now.connections!==before.connections)||!!now?.position_lost&&!before?.position_lost;
  }
  function allowed(status){
    const connected=!!status?.connected,active=!!status?.active,idle=connected&&!active&&status.state==='Idle'&&!status.error&&!asking(status);

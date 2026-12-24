@@ -353,6 +353,15 @@ void rotary() {
     CHECK(b.until([&] { return shown(b, "rotaryStatus").contains("Submitted"); }) && idle(b));
     CHECK(b.until([&] { return number_of(b.editor().status(), "progress") == 100; }, 60000) && !b.find<QCheckBox>("rotaryConfirmed")->isChecked());
     CHECK(b.until([&] { return b.find<QCheckBox>("rotaryConfirmed")->isEnabled(); }));
+    // What was said of the machine is not for the one connected since, however short the time between them was.
+    b.find<QCheckBox>("rotaryConfirmed")->setChecked(true);
+    b.find<QCheckBox>("confirmed")->setChecked(true);
+    const double before = number_of(b.editor().status(), "connections");
+    b.workstation.command("/api/disconnect", Json::object(), nullptr);
+    b.workstation.command("/api/connect", Json{{"port", "simulator"}, {"protocol", string_of(b.document().settings(), "protocol")}}, nullptr);
+    CHECK(b.until([&] { return number_of(b.editor().status(), "connections") == before + 1; }));
+    CHECK(!b.find<QCheckBox>("rotaryConfirmed")->isChecked() && !b.find<QCheckBox>("confirmed")->isChecked());
+    CHECK(b.until([&] { return b.find<QCheckBox>("rotaryConfirmed")->isEnabled(); }));
     b.find<QCheckBox>("rotaryConfirmed")->setChecked(true);
     b.find<QCheckBox>("confirmed")->setChecked(true);
     b.press("run");

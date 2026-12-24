@@ -597,7 +597,7 @@ void MainWindow::poll() {
 void MainWindow::show_status(const Json &status) {
     // The operator's word is for the machine as it was: not for one that was connected since, or lost its work zero.
     const auto gone = [](const Json &now, const Json &before) {
-        return (bool_of(before, "connected") && !bool_of(now, "connected")) || (bool_of(now, "position_lost") && !bool_of(before, "position_lost"));
+        return (bool_of(before, "connected") && (!bool_of(now, "connected") || number_of(now, "connections") != number_of(before, "connections"))) || (bool_of(now, "position_lost") && !bool_of(before, "position_lost"));
     };
     if (gone(status, status_)) withdraw();
     status_ = status;
@@ -661,7 +661,7 @@ void MainWindow::send(const char *path, Json data, const std::function<void(cons
 
 // What the operator has said of the machine as it stands: another controller, a lost position or a job makes it untrue.
 void MainWindow::withdraw() {
-    for (const char *name : {"confirmed", "setupProbeConfirmed", "levelConfirmed"})
+    for (const char *name : {"confirmed", "setupProbeConfirmed", "levelConfirmed", "rotaryConfirmed"})
         if (auto *said = findChild<QCheckBox *>(name)) said->setChecked(false);
 }
 
