@@ -1576,6 +1576,8 @@ public:
         }
         queries_.clear();
         if (!simulated_) queries_ = {"M115", "M211", "M503"};
+        // A connection that broke off in a job: the firmware may still carry out the moves it held. M400 ends with them.
+        if (!simulated_ && broken_off_) queries_.push_front("M400");
         ready_ = simulated_;
         state_ = simulated_ ? "Idle" : "Connecting";
         if (!simulated_) {
@@ -1600,8 +1602,7 @@ public:
             if (link_) {
                 try {
                     if (active_) write("\n"), write("M112\n");
-                    else if (turning_ && !error_) write("M5\n");  // left on by a macro
-                    turning_ = false;
+                    else if (turning_ && !error_) write("M5\n"), turning_ = false;  // left on by a macro
                     link_->close();
                 } catch (...) {
                 }
@@ -1963,7 +1964,7 @@ private:
         }
         if (low == "start") {
             stops_left_ = 0;
-            turning_ = false;
+            turning_ = broken_off_ = false;
             if (!ready_ && !error_ && (!pending_ || pending_->kind == "init" || pending_->kind == "query")) {
                 // It has only now left its bootloader, and has not heard what was sent to it: nothing but questions.
                 pending_.reset();
@@ -2001,8 +2002,9 @@ private:
             if (!queries_.empty()) {
                 const std::string next = queries_.front();
                 queries_.pop_front();
-                send(next, "query");
+                send(next, next == "M400" ? "init" : "query");
             } else {
+                broken_off_ = false;
                 queries_done();
             }
         } else if (kind == "finish") {
@@ -2085,6 +2087,7 @@ private:
         } catch (const std::exception &e) {
             std::lock_guard<std::recursive_mutex> hold(m_);
             error_.reset();
+            broken_off_ = broken_off_ || active_;
             fault(std::string("Serial connection failed: ") + e.what());
             connected_ = false;
         }
@@ -2111,6 +2114,7 @@ private:
     double progress_ = 0, sent_at_ = 0;
     int resends_ = 0, stops_left_ = 0;
     bool turning_ = false;  // the spindle or laser may be on
+    bool broken_off_ = false;  // a job was running when the link was lost
     bool initialized_ = false;  // the line numbers were begun, boot_delay_ after since_: the connection, or its "start"
     double since_ = 0;
     double stopped_at_ = 0;  // when M112 was last sent

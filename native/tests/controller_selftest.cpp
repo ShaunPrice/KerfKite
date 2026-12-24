@@ -1564,6 +1564,17 @@ void cable_pulled() {
     b.machine->disconnect();
     b.firmware.pause(1);
     CHECK(!b.firmware.spindle);
+
+    // Marlin says nothing of its moves: it is ready when they are over, and not before.
+    Unplugged<emulated::Marlin> m{emulated::MarlinSetup()};
+    m.pull(lines);
+    CHECK(m.ready() && m.machine->status().at("error").is_null());
+    const double stood = m.firmware.moved;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK(m.firmware.moved == stood && m.firmware.executed.size() < 200 && m.firmware.spindle);
+    m.machine->disconnect();
+    m.firmware.pause(1);
+    CHECK(!m.firmware.spindle);
 }
 
 #ifndef _WIN32
