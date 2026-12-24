@@ -188,7 +188,7 @@ check(
     'V-carve paths, depths and program',
     (len(paths), sum(map(len, paths)), len(carve_job['lines']),
      digest(repr((paths, depths)) + '\n'.join(carve_job['lines']))),
-    (732, 13320, 31042, '43cdd9d78de5d07d'),
+    (755, 13695, 31930, '2b5ab38e063d6d3b'),
 )  # fmt: skip
 
 
