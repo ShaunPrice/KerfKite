@@ -1229,6 +1229,50 @@ void first_reason() {
     CHECK(m.firmware.resets == 1);
 }
 
+void back_from_a_stop() {
+    const auto returns = [](GrblBench &b) {
+        CHECK(b.until([&] { return b.status().at("recoverable") == Json(true); }, 5));
+        CHECK(refusal([&] { b.command("unlock"); }).empty());
+        CHECK(b.finished(5) && b.state("Idle", 2) && b.status().at("error").is_null());
+        b.machine->start({"G90", "G1 X10 F600", "M5"});
+        CHECK(b.finished(10) && b.status().at("error").is_null());
+    };
+    {
+        // Stopped, the door opened to look at the work, and closed.
+        GrblBench b;
+        CHECK(b.ready());
+        b.command("reset");
+        b.pass(3);
+        b.firmware.open_door(true);
+        b.pass(3);
+        CHECK(b.status().at("recoverable") == Json(false));
+        b.firmware.open_door(false);
+        returns(b);
+        CHECK(b.firmware.resets == 1);
+    }
+    {
+        // Stopped, and the machine's own hold button pressed.
+        GrblBench b;
+        CHECK(b.ready());
+        b.command("reset");
+        b.pass(3);
+        b.firmware.press('!');
+        b.pass(1);
+        returns(b);
+    }
+    {
+        // Stopped, and a limit switch touched: Grbl answers nothing until it is reset again.
+        GrblBench b;
+        CHECK(b.ready());
+        b.command("reset");
+        b.pass(3);
+        b.firmware.hit_limit_switch();
+        b.pass(1);
+        returns(b);
+        CHECK(b.firmware.resets == 2);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1262,6 +1306,7 @@ int main() {
     connect_in_a_job();
     marlin_dwell();
     first_reason();
+    back_from_a_stop();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

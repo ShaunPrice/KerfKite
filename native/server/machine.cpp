@@ -746,6 +746,8 @@ private:
 
     // $H or $X on its own, from a locked or stopped controller.
     void launch(const std::string &line) {
+        // One that holds reads no line. After its reset there is nothing it could go on with.
+        if (reported_ == "Hold" || reported_ == "Door:0") write("~");
         queue_.assign(1, line);
         probes_.clear();
         total_ = 1;
@@ -763,7 +765,8 @@ private:
     bool homing() const { return active_ && !sent_.empty() && sent_.front() == "$H"; }
     bool readback() const { return !reset_at_ && settings_.contains("30") && settings_.contains("32") && sent_.empty() && init_remaining_.empty() && !ask_at_; }
     bool recoverable() const {
-        return connected_ && link_ && !active_ && readback() && options_.clock() - last_status_ <= 2 && (reported_ == "Alarm" || reported_ == "Idle");
+        return connected_ && link_ && !active_ && readback() && options_.clock() - last_status_ <= 2 &&
+               (reported_ == "Alarm" || reported_ == "Idle" || (error_ && (reported_ == "Hold" || reported_ == "Door:0")));
     }
 
     // The controller has restarted, or is about to: what it said about itself is asked for again.
@@ -1182,7 +1185,7 @@ private:
                     }
                 }
             }
-            reported_ = reported;
+            reported_ = reported == "Door" ? parts[0] : reported;
             if (reported == "Run" || reported == "Jog" || reported == "Home" || reported == "Check") moving_at_ = now;
             if (reported == "Alarm" && active_ && !recovering()) {
                 fault("The controller went into alarm; job aborted");
@@ -1259,7 +1262,13 @@ private:
             // motion, and a homing cycle that failed.
             const long number = std::strtol(line.c_str() + 6, nullptr, 10);
             if (number == 1 || number == 3 || number >= 6) zero_.lose();
+            const bool stopped = error_.has_value() && !reset_at_;
             fault(explained(line));
+            if (stopped && (number == 1 || number == 2)) {
+                // A limit after the stop: the controller answers nothing until it is reset once more.
+                forget_readback();
+                soft_reset();
+            }
         } else if (starts(line, "[VER:") || starts(line, "[OPT:") || starts(line, "[FIRMWARE:") || starts(line, "[AXS:") ||
                    starts(line, "[MSG:Using machine:")) {
             identification_.push_back(line);

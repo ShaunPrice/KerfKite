@@ -264,7 +264,7 @@ private:
         system_ = 0;
         for (double &axis : shift) axis = 0;
         spindle = false;
-        holding_ = stopping_ = cancel_ = false;
+        held_ = stopping_ = cancel_ = false;
         door_opened_ = false;
         for (const std::string &row : setup_.banner) reply(row);
         if (state_ != "Alarm") state_ = "Idle";
@@ -339,6 +339,7 @@ private:
             if (state_ == "Run") state_ = "Hold", stopping_ = true, stopped_at_ = now + 0.1;
             else if (state_ == "Jog") cancel_ = true;
             else if (state_ == "Idle") state_ = "Hold", stopping_ = false;
+            else if (state_ == "Home") held_ = true;  // Grbl looks at it when it has finished
         } else if (c == '~') {
             if (state_ == "Hold" && !stopping_) state_ = plan_.empty() ? "Idle" : "Run";
             else if (state_ == "Door" && !stopping_ && !door_) door_opened_ = false, state_ = plan_.empty() ? "Idle" : "Run";
@@ -359,7 +360,7 @@ private:
             if (now < writing_until_) {
                 // Interrupts are off while the EEPROM is written: not even a reset is heard.
                 if (c == '\x18') ++unheard;
-                else if (c != '?') ++lost;
+                else if (c != '?' && c != '!' && c != '~') ++lost;
                 continue;
             }
             if (realtime(c, now)) continue;
@@ -370,10 +371,7 @@ private:
             rx_ += c;
             fullest = std::max(fullest, rx_.size());
         }
-        if (limit_ && (state_ == "Run" || state_ == "Jog" || state_ == "Idle")) {
-            limit_ = false;
-            alarm(1);
-        }
+        if (std::exchange(limit_, false) && state_ != "Alarm" && state_ != "Home") alarm(1);
         if (door_opened_ && door_ && state_ != "Door" && state_ != "Alarm") {
             stopping_ = state_ == "Run";
             stopped_at_ = now + 0.1;
@@ -394,7 +392,7 @@ private:
                 at[k] = (k == 2 ? setup_.travel[2] : 0) - (setting(27, 1) - 1);
                 if (static_cast<int>(setting(23, 0)) >> k & 1) at[k] -= setting(130 + k, setup_.travel[k]) - setup_.travel[k];
             }
-            state_ = "Idle";
+            state_ = std::exchange(held_, false) ? "Hold" : "Idle";
             wait_ = Wait::None;
             executed.push_back(current_);
             reply("ok");
@@ -736,7 +734,7 @@ private:
     int system_ = 0;                // G54 to G59
     double others_[5][3] = {};      // G55 to G59
     bool inches_ = false, inverse_ = false;
-    bool booted_ = false, asked_ = false, relative_ = false, holding_ = false, stopping_ = false, cancel_ = false, limit_ = false;
+    bool booted_ = false, asked_ = false, relative_ = false, held_ = false, stopping_ = false, cancel_ = false, limit_ = false;
     bool door_ = false, door_opened_ = false, touches_ = false;
     int motion_ = 0, wco_ = 0;
     double feed_ = 0, until_ = 0, free_at_ = 0, stopped_at_ = 0, writing_until_ = 0, target_[3] = {0, 0, 0};
