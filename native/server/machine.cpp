@@ -1950,7 +1950,7 @@ private:
             fault(line);
             return;
         }
-        if (strict_ && low.find("unknown command") != std::string::npos) {
+        if (strict_ && low.find("unknown command") != std::string::npos && !(pending_ && pending_->line == "M5")) {
             fault("The firmware does not know a command this program depends on (" + line.substr(0, 60) + ")");
             return;
         }

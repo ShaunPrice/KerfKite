@@ -768,6 +768,7 @@ struct MarlinSetup {
     double homing_seconds = 40, latency = 0.001, keepalive = 2, line_seconds = 0.0005;
     size_t blocks = 16;
     double boot_seconds = 0;  // its bootloader, before it says "start"; what is sent to it until then is lost
+    bool has_spindle = true;  // built with M3 to M5
     int noise = 0;  // of so many characters sent to it, one arrives wrong or not at all
 };
 
@@ -866,7 +867,8 @@ private:
             }
             reply(row);
         }
-        if (line.compare(0, 2, "M3") == 0 || line == "M5") spindle = line != "M5";
+        if (!setup_.has_spindle && (line.compare(0, 2, "M3") == 0 || line == "M5")) reply("echo:Unknown command: \"" + line + "\"");
+        else if (line.compare(0, 2, "M3") == 0 || line == "M5") spindle = line != "M5";
         if (line == "G90" || line == "G91") relative_ = line == "G91";
         if (line.compare(0, 3, "G92") == 0)
             for (int k = 0; k < 3; ++k)

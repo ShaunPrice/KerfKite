@@ -1136,6 +1136,33 @@ void temporary_zero() {
     CHECK(b.finished(5) && b.status().at("position_lost") == Json(true));
 }
 
+void marlin_touch_plate() {
+    // The spindle that a macro left on is stopped before the cutter goes down onto the plate, by a Marlin that has one.
+    for (const bool has_spindle : {true, false}) {
+        emulated::Clock clock;
+        emulated::MarlinSetup setup;
+        setup.has_spindle = has_spindle;
+        emulated::Marlin firmware(clock, setup);
+        Gate gate(firmware, clock);
+        Server s(gate);
+        s.token = text(s.call("GET", "/api/session").at("token"));
+        CHECK(s.call("POST", "/api/connect", Json::parse(R"({"port": "FAKE", "protocol": "marlin"})")).contains("ok"));
+        const auto idle = [&] {
+            return gate.until([&] {
+                const Json state = s.call("GET", "/api/status");
+                return state.at("ready") == Json(true) && state.at("active") == Json(false);
+            }, 60);
+        };
+        CHECK(idle());
+        if (has_spindle) CHECK(s.call("POST", "/api/setup/macro", Json::parse(R"({"confirmed": true, "lines": ["M3 S1000"]})")).contains("ok") && idle() && firmware.spindle);
+        CHECK(s.call("POST", "/api/setup/probe", Json::parse(R"({"confirmed": true, "thickness": 10})")).contains("ok"));
+        CHECK(gate.until([&] { return !firmware.executed.empty() && firmware.executed.back().compare(0, 3, "G38") == 0; }, 20) && !firmware.spindle);
+        CHECK(idle() && s.call("GET", "/api/status").at("error").is_null());
+        gate.open();
+        s.studio.device().disconnect();
+    }
+}
+
 void switched_off() {
     // A controller with a USB port of its own, switched off and on between two connections: nobody hears its banner, and
     // it counts from where it stands. One that kept its power still knows where it is.
@@ -1875,6 +1902,7 @@ int main(int argc, char **argv) {
     held_at_the_machine();
     inches();
     temporary_zero();
+    marlin_touch_plate();
     switched_off();
     tool_length();
     marlin_homes();
