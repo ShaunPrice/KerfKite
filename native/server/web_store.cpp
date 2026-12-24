@@ -428,6 +428,7 @@ void WebStore::add_user(const std::string &given, const std::string &password, b
             r.users[name] = hashed;
             r.sessions.erase(std::remove_if(r.sessions.begin(), r.sessions.end(), [&](const WebSession &s) { return s.user == name; }), r.sessions.end());
             r.tokens.erase(std::remove_if(r.tokens.begin(), r.tokens.end(), [&](const Token &t) { return t.user == name; }), r.tokens.end());
+            r.attempts.erase("user:" + name);  // the failures were at the password before
         } else {
             if (r.users.count(name)) throw ValueError("User already exists; use reset-password");
             r.users[name] = hashed;

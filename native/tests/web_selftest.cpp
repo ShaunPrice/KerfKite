@@ -299,6 +299,8 @@ void accounts() {
     CHECK(!limited.ok && limited.limited);
     const LoginResult address = store.check_login("dave", "\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4", "203.0.113.60");
     CHECK(!address.ok && address.limited);  // the address has had ten
+    store.add_user("carol.w@example", "a password of sixteen", true);
+    CHECK(store.check_login("carol.w@example", "a password of sixteen", "203.0.113.61").ok);  // a new password starts afresh
     CHECK(store.check_login("nobody", "x", "::ffff:203.0.113.60").limited);  // the same client over IPv6
     // An IPv6 client has a network of addresses, which count as one.
     for (int i = 0; i < 10; ++i) CHECK(!store.check_login("name" + std::to_string(i), "x", "2001:db8:1:2::" + std::to_string(i)).limited);
