@@ -43,3 +43,10 @@ test('welded contours stay on the layer they share',async()=>{
  await page.press('subtractObjects');assert.equal(page.json('objects[0].designLayerId'),'default');
  const pending=page.press('unionObjects');page.get("add('C',[[[1,1],[5,5]]])");await assert.rejects(pending,/changed meanwhile/);assert.deepEqual(page.names(),['difference result','C']);
 });
+test('undo gives a gear or a polygon back with its parameters',async()=>{
+ const page=await editor([]);page.load('shapes.js');page.set({gearModule:2,gearTeeth:20,gearPressure:20,gearBacklash:0,gearBore:8,polygonSides:5,polygonBore:0,shapeRotation:0,shapeX:20,shapeY:20,shapeW:40,shapeH:40});
+ for(const kind of ['gear','polygon']){
+  await page.press(kind);page.set({shapeX:60});await page.press('move');page.$('undo').onclick();
+  assert.ok(page.json(`objects.at(-1).${kind}`),kind);page.set({shapeX:20});  // without them a gear could be stretched out of shape
+ }
+});

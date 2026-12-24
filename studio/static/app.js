@@ -333,8 +333,8 @@ $('armPhone').onclick=task(async()=>{
 
 function checkInBed(paths){const[x,y,mx,my]=bounds(paths);if(x<0||y<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('Shape exceeds the work area; reduce its size or change X/Y');}
 function addGenerated(name,paths,properties){checkInBed(paths);add(name,paths,properties);}
-$('polygon').onclick=task(()=>{const[x,y,width,height]=shape(),sides=Number($('polygonSides').value),options={x,y,width,height,sides,bore:Number($('polygonBore').value),rotation:Number($('shapeRotation').value)};addGenerated(`${sides}-sided polygon`,CNCShapes.polygon(options));objects[selected].polygon=options;draw();});
+$('polygon').onclick=task(()=>{const[x,y,width,height]=shape(),sides=Number($('polygonSides').value),options={x,y,width,height,sides,bore:Number($('polygonBore').value),rotation:Number($('shapeRotation').value)};addGenerated(`${sides}-sided polygon`,CNCShapes.polygon(options),{polygon:options});});
 function gearOptions(){return {x:$('shapeX').value,y:$('shapeY').value,teeth:$('gearTeeth').value,module:$('gearModule').value,pressureAngle:$('gearPressure').value,backlash:$('gearBacklash').value,bore:$('gearBore').value,rotation:$('shapeRotation').value};}
 function gearSize(){const m=Number($('gearModule').value),z=Number($('gearTeeth').value);$('gearDiameter').value=(m*(z+2)).toFixed(3);}
 for(const id of ['gearTeeth','gearModule'])$(id).addEventListener('input',gearSize);gearSize();
-$('gear').onclick=task(()=>{const options=gearOptions();addGenerated(`Involute gear · ${options.teeth} teeth`,CNCShapes.gear(options));objects[selected].gear=options;draw();message('Involute gear added. Use matching module and pressure angle for the mating gear. Cutting requires cutter/kerf compensation in CAM.');});
+$('gear').onclick=task(()=>{const options=gearOptions();addGenerated(`Involute gear · ${options.teeth} teeth`,CNCShapes.gear(options),{gear:options});message('Involute gear added. Use matching module and pressure angle for the mating gear. Cutting requires cutter/kerf compensation in CAM.');});
