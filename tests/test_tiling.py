@@ -192,6 +192,19 @@ class TilingTests(unittest.TestCase):
         answer = call('tile', {'lines': out['lines'], 'tile_width': 200, 'tile_height': 150})
         self.assertEqual([(t['column'], t['holes']) for t in answer['tiles']], [(1, 0)])
 
+    def test_the_far_edge_of_a_job_a_whole_number_of_tiles_wide_is_cut(self):
+        # Three tiles of 8 inches are 609.6 mm, but 2 * 203.2 + 203.2 is a hair less: the job's last edge was in no tile.
+        # So it is with 3 * 33.3 each way, and for a laser.
+        frame = lambda x, y: [[[10, 10], [x, 10], [x, y], [10, y], [10, 10]]]
+        job = self.job(width=700, paths=frame(609.6, 90), path_depths=None)
+        answer = self.check(job, 203.2, 100)
+        self.assertEqual((answer['columns'], answer['rows']), (3, 1))
+        job = self.job(paths=frame(99.9, 99.9), path_depths=None)
+        self.assertEqual(self.check(job, 33.3, 33.3)['columns'], 3)
+        burnt = generate(dict(mode='laser', width=700, height=300, feed=900, power=600, paths=frame(609.6, 99.9)))
+        answer = call('tile', {'lines': burnt['lines'], 'tile_width': 203.2, 'tile_height': 33.3})
+        self.assertAlmostEqual(sum(tile['cut_length'] for tile in answer['tiles']), burnt['cut_length'], delta=0.05)
+
     def test_what_cannot_be_tiled_is_refused_with_its_line(self):
         lines = self.job()['lines']
         bad = lambda extra, **more: call(

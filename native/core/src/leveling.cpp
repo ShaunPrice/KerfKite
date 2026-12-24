@@ -702,7 +702,10 @@ json tile_request(const json &request) {
             tile.column = column;
             tile.row = row;
             const double x0 = width * static_cast<double>(column), y0 = height * static_cast<double>(row);
-            const double box[4] = {x0, y0, x0 + width, y0 + height};
+            // The last column and row reach the job's far edge, which the sums can fall a hair short of: 2 * 203.2 + 203.2
+            // is less than 609.6, and a cut along that edge would be in no tile.
+            const double box[4] = {x0, y0, column + 1 == columns ? std::max(x0 + width, bounds[2]) : x0 + width,
+                                   row + 1 == rows ? std::max(y0 + height, bounds[3]) : y0 + height};
             if (laser) tile_laser_program(program, box, tile);
             else tile_program(program, box, plunge, tile);
             if (tile.cut <= EDGE && !tile.holes) continue;
