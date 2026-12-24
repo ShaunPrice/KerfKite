@@ -190,7 +190,9 @@ json probe_plan(const json &request) {
     grid.dx = w / static_cast<double>(grid.columns - 1);
     grid.dy = h / static_cast<double>(grid.rows - 1);
 
-    std::vector<std::string> lines = {"G21", "G90", "M5"};  // the spindle stays off while probing
+    // As every job starts, so that the probing moves in the work offset the job is cut in, which is also the one the
+    // first contact sets; the spindle stays off.
+    std::vector<std::string> lines = {"G21", "G90", "G17", "G94", "G54", "M5"};
     const std::string lift = "G0 Z" + fixed3(clearance);
     std::string probe = "G38.2 Z" + fixed3(-depth) + " F";
     text::fixed(probe, feed, 1);

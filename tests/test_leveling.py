@@ -53,11 +53,12 @@ class ProbePlanTests(unittest.TestCase):
     def test_program_probes_each_point_once_back_and_forth(self):
         plan = leveling.probe_plan({**REQUEST, 'clearance': 3, 'depth': 0.5, 'feed': 40})
         grid, lines = plan['grid'], plan['lines']
-        self.assertEqual(lines[:4], ['G21', 'G90', 'M5', 'G0 Z3.000'])  # the spindle is off before any move
-        self.assertEqual(len(lines), 4 + 3 * len(plan['points']))
+        # In the work offset the job is cut in, and the spindle is off before any move.
+        self.assertEqual(lines[:7], ['G21', 'G90', 'G17', 'G94', 'G54', 'M5', 'G0 Z3.000'])
+        self.assertEqual(len(lines), 7 + 3 * len(plan['points']))
         for index, (x, y) in enumerate(plan['points']):
             self.assertEqual(
-                lines[4 + 3 * index : 7 + 3 * index], [f'G0 X{x:.3f} Y{y:.3f}', 'G38.2 Z-0.500 F40.0', 'G0 Z3.000']
+                lines[7 + 3 * index : 10 + 3 * index], [f'G0 X{x:.3f} Y{y:.3f}', 'G38.2 Z-0.500 F40.0', 'G0 Z3.000']
             )
         self.assertEqual(
             sorted(map(tuple, plan['order'])),
@@ -73,9 +74,9 @@ class ProbePlanTests(unittest.TestCase):
         zeroed = leveling.probe_plan({**REQUEST, 'zero': True})
         plate = leveling.probe_plan({**REQUEST, 'zero': True, 'plate': 1.5})
         self.assertNotIn('G10', ' '.join(plain['lines']))
-        self.assertEqual(zeroed['lines'][:8], plain['lines'][:6] + ['G10 L20 P1 Z0.000', 'G0 Z2.000'])
-        self.assertEqual(zeroed['lines'][8:], plain['lines'][7:])  # only the first point sets zero
-        self.assertEqual(plate['lines'][6], 'G10 L20 P1 Z1.500')
+        self.assertEqual(zeroed['lines'][:11], plain['lines'][:9] + ['G10 L20 P1 Z0.000', 'G0 Z2.000'])
+        self.assertEqual(zeroed['lines'][11:], plain['lines'][10:])  # only the first point sets zero
+        self.assertEqual(plate['lines'][9], 'G10 L20 P1 Z1.500')
         for key in ('points', 'order', 'grid'):
             self.assertEqual(zeroed[key], plain[key])
 

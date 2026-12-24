@@ -1851,9 +1851,9 @@ int main() {
     // Probe levelling: a plan over the job, a tilted plane as the probed surface, and the job following it.
     const json plan = probe_plan(json{{"bounds", job.bounds}, {"width", 100}, {"height", 50}, {"zero", true}});
     expect(plan["grid"] == json::parse(R"({"x0":8.0,"y0":8.0,"dx":7.25,"dy":8.0,"columns":3,"rows":4})"), "the probe grid");
-    expect(plan["lines"].size() == 4 + 3 * 12 + 1 && plan["lines"][2] == "M5" && plan["lines"][4] == "G0 X8.000 Y8.000" &&
-               plan["lines"][5] == "G38.2 Z-1.000 F25.0" && plan["lines"][6] == "G10 L20 P1 Z0.000" &&
-               plan["lines"][8] == "G0 X15.250 Y8.000" && plan["order"][3] == json::parse("[2,1]"),
+    expect(plan["lines"].size() == 7 + 3 * 12 + 1 && plan["lines"][4] == "G54" && plan["lines"][5] == "M5" && plan["lines"][7] == "G0 X8.000 Y8.000" &&
+               plan["lines"][8] == "G38.2 Z-1.000 F25.0" && plan["lines"][9] == "G10 L20 P1 Z0.000" &&
+               plan["lines"][11] == "G0 X15.250 Y8.000" && plan["order"][3] == json::parse("[2,1]"),
            "the probing program");
     json reports = json::array();
     for (const json &point : plan["points"]) {
