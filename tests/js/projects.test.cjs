@@ -24,7 +24,7 @@ function harness(){
    setImmediate(()=>{const complete=()=>tx.oncomplete?.();if(gate.paused)gate.pending.push(complete);else complete();});
    return tx;
  }};
- const context={$,console,File,TextEncoder,crypto:require('node:crypto').webcrypto,Option:function(text,value){return {text,value};},CustomEvent:function(type,o){return {type,detail:o.detail};},document:{createElement:element,querySelector:element,addEventListener(){}},setTimeout:()=>1,clearTimeout(){},indexedDB:{open(){const req={result:database};setImmediate(()=>req.onsuccess());return req;}},objects:[{name:'Shape',paths:[[[0,0],[10,0],[10,10],[0,0]]]}],selected:0,project:()=>({mode:'router',depth:1}),emptiedSettings:()=>({}),invalidate(){},draw(){},message(){},download(...args){context.downloaded=args;},artifact:kind=>({name:kind,content:'old'}),task:fn=>fn,confirm:()=>true,studioReady:Promise.resolve({web_mode:true,username:'alice'}),addEventListener:(name,fn)=>listeners.set(name,fn),dispatchEvent:e=>events.push(e),loadFile:async function(file){const d=JSON.parse(await file.text());if(d.invalid)throw Error('Invalid project geometry');context.objects=d.objects;}};
+ const context={$,console,File,TextEncoder,crypto:require('node:crypto').webcrypto,Option:function(text,value){return {text,value};},CustomEvent:function(type,o){return {type,detail:o.detail};},document:{createElement:element,querySelector:element,addEventListener:(type,run)=>listeners.set('document '+type,run)},setTimeout:()=>1,clearTimeout(){},indexedDB:{open(){const req={result:database};setImmediate(()=>req.onsuccess());return req;}},objects:[{name:'Shape',paths:[[[0,0],[10,0],[10,10],[0,0]]]}],selected:0,project:()=>({mode:'router',depth:1}),emptiedSettings:()=>({}),invalidate(){},draw(){},message(){},download(...args){context.downloaded=args;},artifact:kind=>({name:kind,content:'old'}),task:fn=>fn,confirm:()=>true,studioReady:Promise.resolve({web_mode:true,username:'alice'}),addEventListener:(name,fn)=>listeners.set(name,fn),dispatchEvent:e=>events.push(e),loadFile:async function(file){const d=JSON.parse(await file.text());if(d.invalid)throw Error('Invalid project geometry');context.objects=d.objects;}};
  context.window=context;vm.createContext(context);vm.runInContext(fs.readFileSync('studio/static/projects.js','utf8'),context);return {context,records,events,$,listeners,gate};
 }
 const settle=async()=>{for(let i=0;i<50;i++)await new Promise(setImmediate);};  // turns of the loop, not time: a loaded machine takes longer
@@ -39,6 +39,13 @@ test('IndexedDB saves are account scoped and revisions are bounded; duplicate cr
  for(let i=0;i<8;i++){c.objects[0].name='Revision '+i;await c.CNCProjects.save();}
  let rows=[...records.values()];assert.equal(rows.length,1);assert.equal(rows[0].namespace,'account:alice');assert.equal(rows[0].revisions.length,5);assert.equal(rows[0].document.objects[0].name,'Revision 7');
  await c.CNCProjects.save(true);rows=[...records.values()];assert.equal(rows.length,2);assert.equal(c.projectMetadata.name,'Part copy');
+});
+test('a project saved again as it was keeps its earlier saves',async()=>{
+ const {context:c,records}=harness();await settle();
+ for(const name of ['First','Second']){c.objects[0].name=name;await c.CNCProjects.save();}
+ for(let i=0;i<8;i++)await c.CNCProjects.save();
+ let [row]=records.values();assert.deepEqual(row.revisions.map(r=>r.document.objects[0].name),['First']);
+ c.objects[0].name='Third';await c.CNCProjects.save();[row]=records.values();assert.deepEqual(row.revisions.map(r=>r.document.objects[0].name),['Second','First']);
 });
 test('declining replacement preserves unsaved design and imports still enforce size limit',async()=>{
  const {context:c,$}=harness();await settle();$('projectName').value='Unsaved';c.confirm=()=>false;

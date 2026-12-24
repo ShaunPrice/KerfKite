@@ -149,7 +149,9 @@
      const existing=docs.get(key(projectId));
      existing.onsuccess=()=>{
        const old=existing.result;
-       const prior=old?[{saved:old.saved,document:old.document},...revisions(old)].slice(0,REVISIONS):[];
+       // Saved again as it was, by a key held down perhaps: that is no earlier save, and would push out a real one.
+       const same=old?.document?.metadata&&fingerprint(old.document)===fingerprint(d);
+       const prior=same?revisions(old):old?[{saved:old.saved,document:old.document},...revisions(old)].slice(0,REVISIONS):[];
        const row={key:key(projectId),namespace,document:d,saved:now,revisions:prior};
        docs.put(row);summaries.put(summary(row));
      };
