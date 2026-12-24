@@ -542,7 +542,8 @@ public:
         reset_at_.reset();
         partial_.clear();
         inches_ = false;
-        restarted_ = turning_ = false;
+        restarted_ = turning_ = relative_ = false;
+        unit_ = 1;
         window_ = kWindow;
         simulated_ = port == "simulator";
         ready_ = simulated_;
@@ -603,7 +604,6 @@ public:
                 throw ValueError("Invalid G-code line");
         queue_.assign(lines.begin(), lines.end());
         probes_.clear();
-        relative_ = false;
         total_ = static_cast<long>(lines.size());
         acked_ = 0;
         progress_ = 0;
@@ -657,6 +657,8 @@ public:
             state_ = simulated_ ? "Idle" : "Stopped";
             if (simulated_) {
                 error_.reset();
+                relative_ = false;
+                unit_ = 1;
                 return;
             }
             error_ = "Stopped. Check the machine, then use Unlock or Home before going on.";
@@ -974,11 +976,6 @@ private:
         if (!simulated_ && options_.clock() - last_status_ > 2) throw RuntimeError("Controller status is stale");
     }
 
-    static bool simulation_word(const std::string &word) {
-        static const std::regex pattern(R"([XYZABCFLP][+-]?(?:\d+(?:\.\d*)?|\.\d+))");
-        return std::regex_match(word, pattern);
-    }
-
     double surface(double x, double y) const {
         if (options_.surface) return options_.surface(x, y);
         return 0.0015 * x - 0.001 * y + 0.00001 * std::pow(x - 40, 2);
@@ -986,10 +983,6 @@ private:
 
     // _simulate: the simulated position through one line; false when a probe finds no surface.
     bool simulate(const std::string &line) {
-        if (line == "G91" || line == "G90") {
-            relative_ = line == "G91";
-            return true;
-        }
         if (!line.empty() && line[0] == '$' && line.find('=') != std::string::npos) {
             // A setting written: the simulator keeps it, as a controller would report it back.
             const size_t equals = line.find('=');
@@ -997,20 +990,19 @@ private:
             if (python_float(line.substr(equals + 1), parsed) && std::isfinite(parsed)) settings_[line.substr(1, equals - 1)] = parsed;
             return true;
         }
+        // The words as a controller reads them, in any order and spacing, with the modes the lines before have left.
         std::vector<std::pair<char, double>> words;
-        const std::vector<std::string> parts = split_space(line);
-        for (size_t i = 1; i < parts.size(); ++i)
-            if (simulation_word(parts[i])) {
-                const char letter = parts[i][0];
-                const double value = std::strtod(parts[i].c_str() + 1, nullptr);
-                bool replaced = false;
-                for (auto &w : words)
-                    if (w.first == letter) {
-                        w.second = value;
-                        replaced = true;
-                    }
-                if (!replaced) words.emplace_back(letter, value);
-            }
+        double does = -1;  // G4, G10, G38.2 and the like, which take the line's axes for themselves
+        for (const auto &word : words_of(upper(line))) {
+            const double g = word.first == 'G' ? word.second : -1;
+            if (g == 90 || g == 91) relative_ = g == 91;
+            else if (g == 20 || g == 21) unit_ = g == 20 ? 25.4 : 1;
+            else if (g == 4 || g == 10 || g == 28 || g == 30 || g == 38.2 || g == 53 || g == 92) does = g;
+            else if (word.first != 'G') words.push_back(word);
+        }
+        for (auto &w : words)
+            if (std::strchr("XYZ", w.first)) w.second *= unit_;
+        if (does == 4 || does == 28 || does == 30) return true;
         std::vector<std::pair<std::string, double>> axes;
         for (const auto &w : words)
             if (std::strchr("XYZABC", w.first)) axes.emplace_back(std::string(1, static_cast<char>(std::tolower(w.first))), w.second);
@@ -1032,11 +1024,16 @@ private:
             return false;
         };
         const auto axis_index = [](const std::string &axis) { return axis == "x" ? 0 : axis == "y" ? 1 : axis == "z" ? 2 : -1; };
-        const bool moves = starts(line, "G0 ") || starts(line, "G1 ") || starts(line, "G38.2 ");
-        if (relative_ && moves)
+        const bool probes = does == 38.2, moves = does < 0 || does == 53;
+        if (does == 53)
+            for (auto &a : axes) {
+                const int k = axis_index(a.first);
+                if (k >= 0) a.second -= offset_[k];
+            }
+        else if (relative_ && (moves || probes))
             for (auto &a : axes)
                 if (position.contains(a.first)) a.second += position[a.first].get<double>();
-        const int probed = starts(line, "G38.2 ") && axes.size() == 1 ? axis_index(axes[0].first) : -1;
+        const int probed = probes && axes.size() == 1 ? axis_index(axes[0].first) : -1;
         if (probed >= 0 && plate_.on) {
             // Machine coordinates of the cutter's tip, and of where the probing move would end.
             const double m[3] = {position["x"].get<double>() + offset_[0], position["y"].get<double>() + offset_[1],
@@ -1072,11 +1069,11 @@ private:
             position_ = position;
             return true;
         }
-        if (starts(line, "G0 ") || starts(line, "G1 ")) {
+        if (moves) {
             for (const auto &a : axes) position[a.first] = a.second;
-        } else if (starts(line, "G10 ")) {
+        } else if (does == 10 || does == 92) {
             double l = 0, p = 0;
-            if (word('L', l) && l == 20 && word('P', p) && p == 1)
+            if (does == 92 || (word('L', l) && l == 20 && word('P', p) && p == 1))
                 for (const auto &a : axes) {
                     const int k = axis_index(a.first);
                     if (k >= 0) {
@@ -1084,7 +1081,7 @@ private:
                         position[a.first] = a.second;
                     }
                 }
-        } else if (starts(line, "G38.2 ") && axes.size() == 1 && axes[0].first == "z") {
+        } else if (probes && axes.size() == 1 && axes[0].first == "z") {
             const double mx = position["x"].get<double>() + offset_[0], my = position["y"].get<double>() + offset_[1];
             const double height = surface(mx, my);
             if (axes[0].second + offset_[2] > height) {  // the move ends above the stock: no contact
@@ -1445,6 +1442,7 @@ private:
     std::vector<std::string> probes_;
     double offset_[3] = {0, 0, 0};
     bool relative_ = false;  // the simulator's distance mode (G91)
+    double unit_ = 1;        // the millimetres of its unit: 25.4 after G20
     struct {
         bool on = false;
         double x = 0, y = 0, top = 0, thickness = 0, wall = 0, radius = 0;
