@@ -753,6 +753,7 @@ class Marlin : public Firmware {
 public:
     Marlin(Clock &clock, MarlinSetup setup) : Firmware(clock, setup.latency, setup.blocks), setup_(setup) {}
     bool killed = false;
+    Seen<bool> spindle = false;
     double origin[3] = {0, 0, 0};  // what G92 has set, until it homes
     std::map<char, double> steps = {{'X', 80}, {'Y', 80}, {'Z', 400}, {'A', 100}, {'E', 93}};  // M92
 
@@ -833,6 +834,7 @@ private:
             }
             reply(row);
         }
+        if (line.compare(0, 2, "M3") == 0 || line == "M5") spindle = line != "M5";
         if (line == "G90" || line == "G91") relative_ = line == "G91";
         if (line.compare(0, 3, "G92") == 0)
             for (int k = 0; k < 3; ++k)

@@ -1034,7 +1034,7 @@ void left_behind() {
     CHECK(idle(30));
     // The zero is at 30, 20, 20; the stock's surface 0.2 mm below it.
     firmware.surface = 19.8;
-    const Json macro = Json::parse(R"({"confirmed": true, "lines": ["G55 G20 G91 G93"]})");
+    const Json macro = Json::parse(R"({"confirmed": true, "lines": ["G55 G20 G91 G93", "M3 S500"]})");
     CHECK(s.call("POST", "/api/setup/macro", macro).contains("ok"));
     CHECK(idle(10));
     const Json project = Json::parse(R"({"mode": "router", "operation": "line", "paths": [[[10, 10], [30, 10]]],
@@ -1058,6 +1058,8 @@ void left_behind() {
     CHECK(idle(10));
     CHECK(s.call("POST", "/api/setup/probe", Json::parse(R"({"confirmed": true, "thickness": 10, "feed": 150, "slow_feed": 40})")).contains("ok"));
     const double from = clock.now;
+    gate.until([] { return false; }, 0.5);
+    CHECK(!firmware.spindle);
     CHECK(idle(60));
     CHECK(s.call("GET", "/api/status").at("error").is_null());
     CHECK(clock.now - from > 2.3);  // 2.2 mm at 150 mm/min and 1 mm at 40
@@ -1334,6 +1336,28 @@ void unheard_hold() {
 }
 
 
+void left_turning() {
+    // A macro that started the spindle, or lit a laser, and then the connection given up: nobody could turn it off.
+    for (const char *line : {"M3 S1000", "M4 S200", "G1 X1 F600 M3 S500"}) {
+        GrblBench b;
+        CHECK(b.ready());
+        b.machine->start({line});
+        CHECK(b.finished(5) && b.firmware.spindle);
+        b.gate.open();
+        b.machine->disconnect();
+        b.firmware.pause(1);
+        CHECK(!b.firmware.spindle && b.firmware.resets == 0);
+    }
+    MarlinBench m;
+    CHECK(m.ready());
+    m.machine->start({"M3 S1000"});
+    CHECK(m.finished(5) && m.firmware.spindle);
+    m.gate.open();
+    m.machine->disconnect();
+    m.firmware.pause(1);
+    CHECK(!m.firmware.spindle && !m.firmware.killed);
+}
+
 // Marlin on a line that spoils what is sent to it: a job is carried out line for line or given up, and a stop arrives.
 void noisy_line() {
     int finished = 0;
@@ -1543,6 +1567,7 @@ int main(int argc, char **argv) {
     back_from_a_stop();
     hold_of_a_locked_machine();
     unheard_hold();
+    left_turning();
     noisy_line();
     for (unsigned seed = 1; seed <= 25; ++seed) any_order(seed);
     std::printf("%d checks, %d failed\n", checks, failures);

@@ -437,6 +437,14 @@ bool streams(const std::string &line) {
     return true;
 }
 
+// Whether the spindle or laser may be on after a line, when it was as given before.
+bool turning(const std::string &line, bool before) {
+    if (line.find('M') == std::string::npos && line.find('m') == std::string::npos) return before;
+    for (const auto &word : words_of(upper(line)))
+        if (word.first == 'M') before = word.second == 3 || word.second == 4 ? true : word.second == 5 || word.second == 2 || word.second == 30 ? false : before;
+    return before;
+}
+
 // The seconds a line asks the controller to wait (G4 P), and 0 for any other.
 double dwell_of(const std::string &line) {
     const std::vector<std::string> parts = split_space(line);
@@ -534,7 +542,7 @@ public:
         reset_at_.reset();
         partial_.clear();
         inches_ = false;
-        restarted_ = false;
+        restarted_ = turning_ = false;
         window_ = kWindow;
         simulated_ = port == "simulator";
         ready_ = simulated_;
@@ -567,6 +575,9 @@ public:
                     if (active_) {
                         link_->write("\x18");
                         zero_.lose();
+                    } else if (turning_) {
+                        // Left on by a macro: without a connection nobody could turn it off. One that holds reads no line.
+                        link_->write(reported_ == "Idle" ? "M5\n" : "\x18");
                     }
                     link_->close();
                 } catch (...) {
@@ -836,6 +847,7 @@ private:
     }
 
     void send(const std::string &line, double now) {
+        turning_ = turning(line, turning_);
         write(line + "\n");
         if (sent_.empty()) sent_at_ = now;
         sent_.push_back(line);
@@ -1313,6 +1325,7 @@ private:
             forget_readback();
             reset_at_.reset();
             restarted_ = true;
+            turning_ = false;
             ask_at_ = now + 0.2;
         }
     }
@@ -1415,6 +1428,7 @@ private:
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;
     bool inches_ = false;  // $13=1
+    bool turning_ = false;  // the spindle or laser may be on
     std::unique_ptr<Link> link_;
     std::thread thread_;
     std::atomic<bool> stop_{false};
@@ -1501,6 +1515,7 @@ public:
         Turn hold(m_, waiting_);
         simulated_ = port == "simulator";
         error_.reset();
+        turning_ = false;
         stops_left_ = 0;
         number_ = 0;
         progress_ = 0;
@@ -1543,6 +1558,7 @@ public:
             if (link_) {
                 try {
                     if (active_) write("\n"), write("M112\n");
+                    else if (turning_ && !error_) write("M5\n");  // left on by a macro
                     link_->close();
                 } catch (...) {
                 }
@@ -1799,6 +1815,7 @@ private:
 
     void send(const std::string &line, const std::string &kind) {
         const long number = number_++;
+        turning_ = turning(line, turning_);
         pending_ = Pending{number, frame(number, line), kind, line};
         resends_ = 0;
         resend_handshake_ = false;
@@ -2042,6 +2059,7 @@ private:
     long number_ = 0, total_ = 0, acked_ = 0;
     double progress_ = 0, sent_at_ = 0;
     int resends_ = 0, stops_left_ = 0;
+    bool turning_ = false;  // the spindle or laser may be on
     double stopped_at_ = 0;  // when M112 was last sent
     std::string receive_buffer_;
 };
