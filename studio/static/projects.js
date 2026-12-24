@@ -3,6 +3,8 @@
 (()=>{
  const FORMAT='pi-cnc-studio/1', MAX_BYTES=4000000, REVISIONS=5;
  window.projectExtras=window.projectExtras||{};
+ // How many projects were asked for, and how many opened: what began before the last one does not reach into it.
+ let asked=0, opened=0;
  let namespace=null, dbPromise=null, metadata={name:'Untitled project'}, loading=false, timer=null, baseline='', dirty=false;
  Object.defineProperty(window,'projectMetadata',{configurable:true,get:()=>({...metadata,name:name()})});
  const panel=document.createElement('details');panel.id='projectManager';
@@ -121,7 +123,8 @@
    }
    if(!list.childNodes.length)list.textContent='No matching saved projects.';
  }
- function canReplace(){return !(dirty||fingerprint()!==baseline)||confirm('Replace the current design? Download or save it first if you want to keep unsaved changes.');}
+ const unsaved=()=>dirty||fingerprint()!==baseline;
+ function canReplace(){return !unsaved()||confirm('Replace the current design? Download or save it first if you want to keep unsaved changes.');}
  async function openDocument(d,storedKey){
    if(!d||typeof d!=='object'||Array.isArray(d))throw Error('This save has no readable project document.');
    // Supply missing portable metadata in memory. Merely opening or migrating a
@@ -137,7 +140,8 @@
  async function save(copy=false){
    clearTimeout(timer);
    const d=documentData(),savedName=d.metadata.name,projectId=copy||!metadata.id?id():metadata.id;
-   const now=new Date().toISOString();
+   const now=new Date().toISOString(),ticket=opened;
+   if(!copy)metadata={...metadata,id:projectId};  // a second save before this one is done is of the same project
    d.metadata={...d.metadata,id:projectId,created:copy?now:(metadata.created||now),modified:now};
    if(copy)d.metadata.name=savedName+' copy';
    encoded(d);
@@ -150,9 +154,11 @@
        docs.put(row);summaries.put(summary(row));
      };
    });
-   metadata=d.metadata;if(name()===savedName)$('projectName').value=metadata.name;
-   baseline=fingerprint(d);dirty=fingerprint()!==baseline;if(dirty)changed();
-   status('Saved “'+metadata.name+'” in this browser. Up to five earlier saves are retained.');await refresh();
+   if(ticket===opened){
+     metadata=d.metadata;if(name()===savedName)$('projectName').value=metadata.name;
+     baseline=fingerprint(d);dirty=fingerprint()!==baseline;if(dirty)changed();
+   }
+   status('Saved “'+d.metadata.name+'” in this browser. Up to five earlier saves are retained.');await refresh();
  }
  async function draft(){
    if(!namespace||loading)return;
@@ -167,7 +173,8 @@
  }
  function changed(){if(loading||!namespace)return;dirty=true;clearTimeout(timer);timer=setTimeout(draft,1500);}
  const originalInvalidate=invalidate;invalidate=function(...args){const r=originalInvalidate(...args);changed();return r;};
- const originalLoad=loadFile;async function loadProjectFile(file,kind,confirmed=false){if(kind!=='project')return originalLoad(file,kind);if(!file)return;if(file.size>MAX_BYTES)throw Error('File exceeds 4 MB');if(!confirmed&&!canReplace())return;const d=JSON.parse(await file.text());if(d.metadata!==undefined&&(!d.metadata||typeof d.metadata!=='object'||Array.isArray(d.metadata)))throw Error('Invalid project metadata');if(d.extras!==undefined&&(!d.extras||typeof d.extras!=='object'||Array.isArray(d.extras)))throw Error('Invalid project extras');try{window.CNCDesignLayers?.catalog(d.extras?.designLayers);}catch(e){throw Error('This project’s layers cannot be read. '+e.message);}loading=true;try{await originalLoad(file,kind);metadata={...clone(d.metadata||{}),name:typeof d.metadata?.name==='string'?d.metadata.name.slice(0,100):file.name.replace(/\.cncstudio\.json$/i,''),...(typeof d.metadata?.id==='string'&&d.metadata.id!=='@draft'?{id:d.metadata.id.slice(0,100)}:{}),...(typeof d.metadata?.created==='string'?{created:d.metadata.created}:{})};if(metadata.id==='@draft'||typeof metadata.id!=='string')delete metadata.id;window.projectExtras=clone(d.extras||{});$('projectName').value=metadata.name;baseline=fingerprint();dirty=false;clearTimeout(timer);window.dispatchEvent(new CustomEvent('cnc-project-loaded',{detail:documentData()}));}finally{loading=false;}};
+ const originalLoad=loadFile;async function loadProjectFile(file,kind,confirmed=false){if(kind!=='project')return originalLoad(file,kind);if(!file)return;if(file.size>MAX_BYTES)throw Error('File exceeds 4 MB');if(!confirmed&&!canReplace())return;const ticket=++asked,before=fingerprint();const d=JSON.parse(await file.text());if(d.metadata!==undefined&&(!d.metadata||typeof d.metadata!=='object'||Array.isArray(d.metadata)))throw Error('Invalid project metadata');if(d.extras!==undefined&&(!d.extras||typeof d.extras!=='object'||Array.isArray(d.extras)))throw Error('Invalid project extras');try{window.CNCDesignLayers?.catalog(d.extras?.designLayers);}catch(e){throw Error('This project’s layers cannot be read. '+e.message);}// Opened since, or drawn on since: the newer one stays, and the newer work is asked about.
+  if(await originalLoad(file,kind,()=>ticket===asked&&(fingerprint()===before||canReplace()))===false)return;opened++;loading=true;try{metadata={...clone(d.metadata||{}),name:typeof d.metadata?.name==='string'?d.metadata.name.slice(0,100):file.name.replace(/\.cncstudio\.json$/i,''),...(typeof d.metadata?.id==='string'&&d.metadata.id!=='@draft'?{id:d.metadata.id.slice(0,100)}:{}),...(typeof d.metadata?.created==='string'?{created:d.metadata.created}:{})};if(metadata.id==='@draft'||typeof metadata.id!=='string')delete metadata.id;window.projectExtras=clone(d.extras||{});$('projectName').value=metadata.name;baseline=fingerprint();dirty=false;clearTimeout(timer);window.dispatchEvent(new CustomEvent('cnc-project-loaded',{detail:documentData()}));}finally{loading=false;}};
  loadFile=(file,kind)=>loadProjectFile(file,kind);
  const originalArtifact=artifact;artifact=function(kind){if(kind!=='project')return originalArtifact(kind);return {name:name().replace(/[^a-zA-Z0-9._ -]/g,'_')+'.cncstudio.json',content:encoded(documentData())};};
  function portable(){const f=artifact('project');download(f.name,f.content,'application/json');status('Project downloaded. Keep this file as a portable backup.');}
@@ -176,7 +183,7 @@
  $('projectDuplicate').onclick=task(async()=>{try{await save(true);}catch(e){failure(e);}});
  $('projectName').oninput=changed;$('projectSearch').oninput=task(refresh);
  $('projectRecover').onclick=task(async()=>{const row=await get('@draft');if(!row)throw Error('No recovery draft is stored for this account in this browser');await openDocument(row.document);});
- function newProject(){loading=true;try{objects=[];selected=-1;metadata={name:'Untitled project'};window.projectExtras={};$('projectName').value=metadata.name;invalidate();draw();clearTimeout(timer);baseline=fingerprint();dirty=false;window.dispatchEvent(new CustomEvent('cnc-project-loaded',{detail:documentData()}));}finally{loading=false;}}
+ function newProject(){asked++;opened++;loading=true;try{objects=[];selected=-1;metadata={name:'Untitled project'};window.projectExtras={};$('projectName').value=metadata.name;invalidate();draw();clearTimeout(timer);baseline=fingerprint();dirty=false;window.dispatchEvent(new CustomEvent('cnc-project-loaded',{detail:documentData()}));}finally{loading=false;}}
  $('projectNew').onclick=task(()=>{if(canReplace())newProject();});
  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();save().catch(failure);}});
  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});

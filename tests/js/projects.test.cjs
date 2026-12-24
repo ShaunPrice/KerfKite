@@ -24,7 +24,7 @@ function harness(){
    setImmediate(()=>{const complete=()=>tx.oncomplete?.();if(gate.paused)gate.pending.push(complete);else complete();});
    return tx;
  }};
- const context={$,console,File,TextEncoder,crypto:require('node:crypto').webcrypto,Option:function(text,value){return {text,value};},CustomEvent:function(type,o){return {type,detail:o.detail};},document:{createElement:element,querySelector:element,addEventListener(){}},setTimeout:()=>1,clearTimeout(){},indexedDB:{open(){const req={result:database};setImmediate(()=>req.onsuccess());return req;}},objects:[{name:'Shape',paths:[[[0,0],[10,0],[10,10],[0,0]]]}],selected:0,project:()=>({mode:'router',depth:1}),invalidate(){},draw(){},message(){},download(...args){context.downloaded=args;},artifact:kind=>({name:kind,content:'old'}),task:fn=>fn,confirm:()=>true,studioReady:Promise.resolve({web_mode:true,username:'alice'}),addEventListener:(name,fn)=>listeners.set(name,fn),dispatchEvent:e=>events.push(e),loadFile:async function(file){const d=JSON.parse(await file.text());if(d.invalid)throw Error('Invalid project geometry');context.objects=d.objects;}};
+ const context={$,console,File,TextEncoder,crypto:require('node:crypto').webcrypto,Option:function(text,value){return {text,value};},CustomEvent:function(type,o){return {type,detail:o.detail};},document:{createElement:element,querySelector:element,addEventListener(){}},setTimeout:()=>1,clearTimeout(){},indexedDB:{open(){const req={result:database};setImmediate(()=>req.onsuccess());return req;}},objects:[{name:'Shape',paths:[[[0,0],[10,0],[10,10],[0,0]]]}],selected:0,project:()=>({mode:'router',depth:1}),emptiedSettings:()=>({}),invalidate(){},draw(){},message(){},download(...args){context.downloaded=args;},artifact:kind=>({name:kind,content:'old'}),task:fn=>fn,confirm:()=>true,studioReady:Promise.resolve({web_mode:true,username:'alice'}),addEventListener:(name,fn)=>listeners.set(name,fn),dispatchEvent:e=>events.push(e),loadFile:async function(file){const d=JSON.parse(await file.text());if(d.invalid)throw Error('Invalid project geometry');context.objects=d.objects;}};
  context.window=context;vm.createContext(context);vm.runInContext(fs.readFileSync('studio/static/projects.js','utf8'),context);return {context,records,events,$,listeners,gate};
 }
 const settle=async()=>{for(let i=0;i<50;i++)await new Promise(setImmediate);};  // turns of the loop, not time: a loaded machine takes longer
@@ -94,4 +94,27 @@ test('a project with damaged layers is refused, and the open one stays whole',as
   await assert.rejects(page.load(page.file('Damaged',{extras:{designLayers}})),/layers cannot be read/);
   assert.deepEqual(page.names(),['Good']);assert.equal(page.json('projectMetadata').name,'Good');assert.equal(page.json('machiningProject().operations.length'),1);
  }
+});
+test('a save that finishes late says nothing of the project opened since',async()=>{
+ const {context:c,records,$,gate}=harness();await settle();$('projectName').value='First';
+ gate.paused=true;const pending=c.CNCProjects.save(),again=c.CNCProjects.save();await settle();
+ c.CNCProjects.newProject();
+ gate.paused=false;gate.pending.splice(0).forEach(complete=>complete());await settle();await Promise.all([pending,again]);
+ assert.equal(records.size,1);  // pressed twice, it is still one project
+ assert.equal(c.projectMetadata.name,'Untitled project');assert.equal(c.projectMetadata.id,undefined);
+ c.objects=[{name:'Another',paths:[]}];await c.CNCProjects.save();  // it took the first one's place
+ assert.deepEqual([...records.values()].map(r=>[r.document.metadata.name,r.document.objects.map(o=>o.name)]),[['First',['Shape']],['Untitled project',['Another']]]);
+});
+test('a project that opens slowly does not replace the one opened after it, nor what was drawn meanwhile without asking',async()=>{
+ const checks=[],page=new Page({files:['transfer.js','projects.js'],server:path=>path==='generate'?new Promise(done=>checks.push(done)):undefined});await page.settle();
+ let say=false,asked=0;page.context.confirm=()=>{asked++;return say;};
+ const names=()=>page.json('objects.map(o=>o.name)'),open=async name=>{page.context.__file=new File([JSON.stringify({format:'pi-cnc-studio/1',settings:{},objects:[{name,paths:[[[1,1],[5,1],[5,5],[1,1]]]}],metadata:{id:name,name}})],'x.json');
+  const done=page.get("loadFile(__file,'project')");await page.settle();return done;};
+ const [slow]=[open('Slow')];await page.settle();const quick=open('Quick');await page.settle();
+ checks.pop()({});await quick;assert.deepEqual(names(),['Quick']);
+ page.get("add('Drawn since',[[[1,1],[5,5]]])");checks.pop()({});await slow;
+ assert.deepEqual(names(),['Quick','Drawn since']);assert.equal(page.json('projectMetadata').id,'Quick');
+ say=true;const next=open('Next');await page.settle();asked=0;say=false;
+ page.get("add('Drawn while it opened',[[[1,1],[5,5]]])");checks.pop()({});await next;
+ assert.equal(asked,1);assert.deepEqual(names(),['Quick','Drawn since','Drawn while it opened']);
 });
