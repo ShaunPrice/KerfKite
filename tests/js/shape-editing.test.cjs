@@ -50,3 +50,11 @@ test('undo gives a gear or a polygon back with its parameters',async()=>{
   assert.ok(page.json(`objects.at(-1).${kind}`),kind);page.set({shapeX:20});  // without them a gear could be stretched out of shape
  }
 });
+test('a relief from a file and the cells of a material test go on the layer that is drawn on',async()=>{
+ const relief={paths:[[[20,20],[50,20]]],path_depths:[[-1,-2]],surface:{x:20,y:20,width:30,height:30},warnings:[]};
+ const page=await editor([],path=>path==='relief'?relief:undefined);page.context.CNCSolidLinks={reliefStage(){},stlContent:async()=>'',reliefLink:async()=>null};
+ page.load('laser-workshop.js');page.load('raster.js');
+ page.set({reliefResolution:32});page.$('reliefFile').files=[new File(['solid'],'a.stl')];const layer=page.get("CNCDesignLayers.create('Carving')");
+ await page.press('makeRelief');await page.press('materialGridAdd');
+ assert.ok(page.json('objects.length')>2);assert.deepEqual(page.json('[...new Set(objects.map(o=>o.designLayerId))]'),[layer]);
+});

@@ -11,7 +11,7 @@ class Element{
     this.value=attributes.value??'';this.type=attributes.type??'';this.checked='checked' in attributes;this.textContent='';this.firstChild={textContent:''};this.isConnected=true;this.classList={add(){},remove(){},toggle(){}};}
   get valueAsNumber(){return this.value===''?NaN:Number(this.value);}
   set innerHTML(html){this.page.parse(html);}
-  append(...n){this.children.push(...n);if(this.localName==='select'&&this.value==='')this.value=n[0]?.value??'';} prepend(...n){this.children.unshift(...n);} before(){} after(){} replaceChildren(...n){this.children=n;} setAttribute(k,v){this.attributes[k]=v;} getAttribute(k){return this.attributes[k];} removeAttribute(){}
+  append(...n){this.children.push(...n);if(this.localName==='select'&&this.value==='')this.value=n[0]?.value??'';} prepend(...n){this.children.unshift(...n);} add(option){this.append(option);} before(){} after(){} replaceChildren(...n){this.children=n;} setAttribute(k,v){this.attributes[k]=v;} getAttribute(k){return this.attributes[k];} removeAttribute(){}
   addEventListener(type,run){(this.listeners[type]??=[]).push(run);} dispatchEvent(event){this['on'+event.type]?.(event);for(const run of this.listeners[event.type]??[])run(event);}
   querySelector(){return new Element(this.page,'x');} querySelectorAll(){return [];} getScreenCTM(){return null;} getContext(){return new Proxy({},{get:()=>()=>{},set:()=>true});} closest(){return this;} click(){this.onclick?.();} showModal(){} close(){} focus(){}
 }

@@ -103,7 +103,7 @@ $('makeRelief').onclick=task(async()=>{
   if(bx<0||by<0||mx>Number($('width').value)||my>Number($('height').value)) throw Error('Relief exceeds the work area.');
   invalidate();
   $('mode').value='router';$('operation').value='line';
-  objects.push({name:'Relief · '+file.name,paths:result.paths,depths:result.path_depths,surface:result.surface,...(link?{solidLink:link}:{})});
+  objects.push({designLayerId:window.CNCDesignLayers?.activeId?.()||'default',name:'Relief · '+file.name,paths:result.paths,depths:result.path_depths,surface:result.surface,...(link?{solidLink:link}:{})});
   selected=objects.length-1;
   invalidate();modeUI();draw();
   message((result.surface?.backend==='cpp'?(result.device==='gpu'?'C++ accelerated relief on the GPU. ':result.device==='gpu+cpu'?'C++ accelerated relief on the GPU and processor together. ':'C++ accelerated relief. '):'Python relief. ')+result.warnings.join(' '));
