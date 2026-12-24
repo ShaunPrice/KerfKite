@@ -1419,6 +1419,13 @@ static void dxf_details() {
     expect(shown.at("objects").size() == 1 && shown.at("objects").at(0).at("paths").at(0) == json::parse("[[1.0, 1.0], [6.0, 1.0]]") &&
                shown.at("warnings").at(0) == json("Skipped DXF entities: invisible CIRCLE (1), invisible LINE (1)"),
            "entities a DXF marks invisible are not imported, and are counted");
+    // A block on a frozen layer is hidden whole, whatever layers its parts are on; one on a layer switched off is not.
+    const std::string tables = "0|SECTION|2|TABLES|0|TABLE|2|LAYER|0|LAYER|2|Old|62|1|70|1|0|LAYER|2|Off|62|-1|70|0|0|LAYER|2|Cut|62|3|70|0|0|ENDTAB|0|ENDSEC|";
+    const std::string part = "0|SECTION|2|BLOCKS|0|BLOCK|2|Part|10|0|20|0|0|LINE|8|Cut|10|0|20|0|11|5|21|0|0|ENDBLK|0|ENDSEC|";
+    const json frozen = dxf_read(dxf_of("0|INSERT|8|old|2|Part|10|1|20|1|0|INSERT|8|Off|2|Part|10|1|20|9|", tables + part));
+    expect(frozen.at("objects").at(0).at("sourceLayer") == json("old") && frozen.at("layers").at(0).at("visible") == json(false) &&
+               frozen.at("objects").at(1).at("sourceLayer") == json("Cut") && frozen.at("layers").at(1).at("visible") == json(true),
+           "what a DXF block on a frozen layer holds is hidden with it");
     // A polyline fitted to a spline keeps the frame it was fitted to beside the curve.
     std::string fitted = "0|POLYLINE|8|Cut|66|1|70|4|75|6|10|0|20|0|";
     for (const char *vertex : {"0|20|0|70|16", "5|20|10|70|16", "10|20|0|70|16", "0|20|0|70|8", "5|20|5|70|8", "10|20|0|70|8"}) fitted += "0|VERTEX|8|Cut|10|" + std::string(vertex) + "|";

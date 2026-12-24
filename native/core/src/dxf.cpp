@@ -1042,7 +1042,10 @@ std::string title(const std::string &kind) {
 
 class Reader {
 public:
-    Reader(const Document &doc, Drawing &drawing) : doc_(doc), drawing_(drawing) {}
+    Reader(const Document &doc, Drawing &drawing) : doc_(doc), drawing_(drawing) {
+        for (const Record &layer : doc.layers)
+            if (const std::string *named = first(layer, 2)) layers_.emplace(folded(*named), &layer);
+    }
 
     std::map<std::string, size_t> skipped;
     size_t clipped_instances = 0;
@@ -1052,7 +1055,7 @@ public:
         if (++visited_ > kMaxEntities) throw ValueError("Flattened DXF exceeds 20000 entities");
         const std::string *given = first(record, 8);
         std::string layer = given ? *given : std::string("0");
-        if (layer == "0") layer = parent_layer;
+        if (layer == "0" || frozen_) layer = parent_layer;
         const std::string &kind = record.type;
         // A dynamic block carries every one of its variants, those not chosen marked invisible.
         if (whole(record, 60, 0) == 1) {
@@ -1101,7 +1104,14 @@ public:
 private:
     const Document &doc_;
     Drawing &drawing_;
+    std::map<std::string, const Record *> layers_;  // by folded name
     size_t visited_ = 0, source_points_ = 0;
+    size_t frozen_ = 0;  // how many of the blocks being read are placed on a frozen layer, which hides all they hold
+
+    const Record *layer_named(const std::string &name) const {
+        const auto found = layers_.find(folded(name));
+        return found == layers_.end() ? nullptr : found->second;
+    }
 
     void insert(const Record &record, const Affine &transform, const std::string &layer, const std::vector<std::string> &ancestry,
                 const Window *mask) {
@@ -1127,6 +1137,9 @@ private:
         const Affine plane = ocs(extrusion(record));
         std::vector<std::string> inner = ancestry;
         inner.push_back(block);
+        const Record *own_layer = layer_named(layer);
+        const size_t frozen = own_layer && (whole(*own_layer, 70, 0) & 1) ? 1 : 0;
+        frozen_ += frozen;
         for (long long row = 0; row < rows; ++row) {
             for (long long column = 0; column < columns; ++column) {
                 const double ox = static_cast<double>(column) * column_spacing, oy = static_cast<double>(row) * row_spacing;
@@ -1161,15 +1174,14 @@ private:
                 for (const Record &child : layout->second) read(child, frame, layer, inner, use);
             }
         }
+        frozen_ -= frozen;
     }
 
     // The layer table's colour and visibility for a layer that has outlines.
     void colour(const std::string &layer) {
         if (!drawing_.has_layer(layer)) return;
-        const std::string key = folded(layer);
-        for (const Record &entry : doc_.layers) {
-            const std::string *named = first(entry, 2);
-            if (!named || folded(*named) != key) continue;
+        if (const Record *found = layer_named(layer)) {
+            const Record &entry = *found;
             const long long number = whole(entry, 62, 7), flags = whole(entry, 70, 0);
             const std::string *true_colour = first(entry, 420);
             long long rgb = -1;
@@ -1187,7 +1199,6 @@ private:
                 extra["color"] = text;
             }
             extra["visible"] = !(number < 0 || (flags & 1));
-            return;
         }
     }
 };
