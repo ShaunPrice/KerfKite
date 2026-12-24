@@ -549,6 +549,7 @@ public:
         Turn hold(m_, waiting_);
         error_.reset();
         notice_.reset();
+        was_at_start_ = std::exchange(at_start_, false);
         position_ = json();
         position_count_ = 0;
         progress_ = 0;
@@ -1220,6 +1221,7 @@ private:
                 if (starts(part, "MPos:") || starts(part, "WPos:")) {
                     const std::vector<double> values = millimetres(part);
                     if (values.size() >= 3 && values.size() <= 9) {
+                        at_start_ = part[0] == 'M' && values[0] == 0 && values[1] == 0 && values[2] == 0;
                         position_count_ = axes_ = static_cast<int>(values.size());
                         json position = json::object();
                         for (size_t k = 0; k < values.size(); ++k) position[std::string(1, names[k])] = values[k];
@@ -1265,7 +1267,12 @@ private:
                     progress_ = 100;
                 }
             }
-            if (readback() && !error_) ready_ = ever_ready_ = true;
+            if (readback() && !error_) {
+                // It stands where one without homing counts from after it was switched on. A controller with a USB port of its own
+                // has said its banner before this connection: work zero is then elsewhere on the machine than it was set.
+                if (!ever_ready_ && at_start_ && !was_at_start_ && settings_.contains("22") && settings_["22"] == json(0.0)) zero_.lose();
+                ready_ = ever_ready_ = true;
+            }
         } else if (!line.empty() && line[0] == '$' && line.find('=') != std::string::npos) {
             const size_t equals = line.find('=');
             std::string key = line.substr(1, equals - 1);
@@ -1452,6 +1459,7 @@ private:
     bool strict_ = false, idle_seen_ = false;
     WorkZero zero_;
     int axes_ = 3;  // as many as its last whole report had
+    bool at_start_ = false, was_at_start_ = false;  // its last report gave 0 on X, Y and Z; that of the connection before
     json work_offset_;
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;

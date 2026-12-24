@@ -1136,6 +1136,47 @@ void temporary_zero() {
     CHECK(b.finished(5) && b.status().at("position_lost") == Json(true));
 }
 
+void switched_off() {
+    // A controller with a USB port of its own, switched off and on between two connections: nobody hears its banner, and
+    // it counts from where it stands. One that kept its power still knows where it is.
+    for (const bool off : {true, false}) {
+        emulated::Clock clock;
+        auto firmware = std::make_unique<emulated::Grbl>(clock, emulated::GrblSetup());
+        MachineOptions options;
+        options.open = [&](const std::string &) { return std::make_unique<emulated::EmulatedLink>(*firmware, 0.01); };
+        options.ports = [] { return std::vector<PortInfo>{{"FAKE", "emulated firmware"}}; };
+        options.clock = [&] { return clock.now.load(); };
+        options.wait = [] { return false; };
+        const auto machine = grbl_machine(options, {"$I"});
+        const auto until = [&](const std::function<bool(const Json &)> &done) {
+            for (int i = 0; i < 5000 && !done(machine->status()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            return done(machine->status());
+        };
+        const auto connected = [&] {
+            machine->connect("FAKE");
+            return until([](const Json &state) { return state.at("ready") == Json(true); });
+        };
+        const auto does = [&](const std::vector<std::string> &lines) {
+            machine->start(lines);
+            return until([](const Json &state) { return state.at("active") == Json(false); });
+        };
+        CHECK(connected() && does({"G0 X30 Y20", "G10 L20 P1 X0 Y0 Z0", "G0 X5"}));
+        CHECK(machine->status().at("position_lost") == Json(false));
+        machine->disconnect();
+        if (off) {
+            const double origin[3] = {firmware->offset[0], firmware->offset[1], firmware->offset[2]};
+            firmware = std::make_unique<emulated::Grbl>(clock, emulated::GrblSetup());
+            for (int k = 0; k < 3; ++k) firmware->offset[k] = origin[k];
+            firmware->pause(1);
+            while (!firmware->readline(0.01).empty()) {
+            }
+        }
+        CHECK(connected());
+        CHECK(machine->status().at("position_lost") == Json(off));
+        machine->disconnect();
+    }
+}
+
 void tool_length() {
     // Z zero set while a macro's G43.1 was in use: a reset, or G49, takes the length away and Z zero is elsewhere.
     for (const bool stop : {true, false}) {
@@ -1747,6 +1788,7 @@ int main(int argc, char **argv) {
     held_at_the_machine();
     inches();
     temporary_zero();
+    switched_off();
     tool_length();
     marlin_homes();
     stop_that_cannot_be_written();
