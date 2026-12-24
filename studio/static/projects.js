@@ -149,7 +149,9 @@
      const existing=docs.get(key(projectId));
      existing.onsuccess=()=>{
        const old=existing.result;
-       const prior=old?[{saved:old.saved,document:old.document},...revisions(old)].slice(0,REVISIONS):[];
+       // Saved again as it was, by a key held down perhaps: that is no earlier save, and would push out a real one.
+       const same=old?.document?.metadata&&fingerprint(old.document)===fingerprint(d);
+       const prior=same?revisions(old):old?[{saved:old.saved,document:old.document},...revisions(old)].slice(0,REVISIONS):[];
        const row={key:key(projectId),namespace,document:d,saved:now,revisions:prior};
        docs.put(row);summaries.put(summary(row));
      };
@@ -185,7 +187,10 @@
  $('projectRecover').onclick=task(async()=>{const row=await get('@draft');if(!row)throw Error('No recovery draft is stored for this account in this browser');await openDocument(row.document);});
  function newProject(){asked++;opened++;loading=true;try{objects=[];selected=-1;metadata={name:'Untitled project'};window.projectExtras={};$('projectName').value=metadata.name;invalidate();draw();clearTimeout(timer);baseline=fingerprint();dirty=false;window.dispatchEvent(new CustomEvent('cnc-project-loaded',{detail:documentData()}));}finally{loading=false;}}
  $('projectNew').onclick=task(()=>{if(canReplace())newProject();});
- document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();save().catch(failure);}});
+ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();
+   // What was typed into a field and not left yet is told of as the keyboard leaves it.
+   const field=document.activeElement;field?.blur?.();field?.focus?.({preventScroll:true});
+   save().catch(failure);}});
  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
  window.addEventListener('cnc-project-changed',changed);
  window.CNCProjects={document:documentData,fingerprint,newProject,openConfirmed:file=>loadProjectFile(file,'project',true),save,refresh,changed,download:portable};

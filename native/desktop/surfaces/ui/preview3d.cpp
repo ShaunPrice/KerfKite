@@ -72,7 +72,7 @@ private:
         try {
             // An ordinary cut is shown with the relief panel's cutter shape, as in the web editor.
             const auto *shape = editor_.window()->findChild<QComboBox *>("reliefTool");
-            request = stock_request(editor_.preview(), editor_.document().settings(), shape ? text(shape->currentData().toString()) : "flat");
+            request = stock_request(editor_.preview(), editor_.previewed_request(), shape ? text(shape->currentData().toString()) : "flat");
         } catch (const std::exception &e) {
             return editor_.say(e.what(), true);
         }

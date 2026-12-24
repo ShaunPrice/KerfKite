@@ -86,10 +86,22 @@ test('a node whose drag is broken off goes back and lets go of the pointer',asyn
 test('the stock of a job that has changed is not shown as that of the new one',async()=>{
  const made={segments:[],bounds:[10,10,50,50],warnings:[]},stock={heights:[[0]],warnings:['Sampled']};let answered;
  const page=await editor([{name:'A',paths:[square(20)]}],path=>path==='simulate'?new Promise(done=>{answered=()=>done(stock);}):undefined);
- page.set({mode:'router'});page.context.__made=made;page.get('preview=__made;render3D=()=>{};');
+ page.set({mode:'router'});page.context.__made=made;page.get('preview=__made;previewProject=JSON.stringify(project());render3D=()=>{};');
  let shown=page.press('simulateStock');await page.settle();answered();await shown;assert.deepEqual(page.json('window.stockPreview'),stock);
- shown=page.press('simulateStock');await page.settle();page.get("add('C',[[[1,1],[5,5]]]);preview=structuredClone(__made)");answered();
+ shown=page.press('simulateStock');await page.settle();page.get("add('C',[[[1,1],[5,5]]]);preview=structuredClone(__made);previewProject=JSON.stringify(project())");answered();
  await assert.rejects(shown,/changed/);assert.equal(page.json('window.stockPreview'),null);
+});
+test('the 3D preview is cleared with the toolpath it shows',async()=>{
+ const page=await editor([{name:'A',paths:[square(20)]}],path=>path==='generate'?{lines:['G21'],segments:[[1,1,5,5,-1,null,-1]],bounds:[1,1,5,5],warnings:[],mode:'router'}:undefined);
+ page.set({mode:'router'});page.get('shown=null;render3D=()=>{shown=preview;}');
+ await page.press('preview');assert.equal(page.json('shown.lines.length'),1);
+ page.get('invalidate()');assert.equal(page.json('shown'),null);
+});
+test('the settings of an object are edited without going back to the machine it was set up for',async()=>{
+ const page=await editor([{name:'A',paths:[square(20)],operationSettings:{mode:'router',feed:240,depth:3,width:750,height:400,protocol:'marlin',dwell_units:'seconds'}}]);
+ page.load('object-properties.js');page.context.CNCToolTabs={open(){}};page.set({width:300,height:200,protocol:'grbl',dwell_units:'',feed:600});page.get('selected=0;draw()');
+ await page.press('propertyCAM');assert.deepEqual(page.json("['width','height','protocol','dwell_units','feed','depth'].map(k=>$(k).value)"),['300','200','grbl','',240,3]);
+ await page.press('assignOperation');assert.deepEqual(page.json('[0].map(i=>{const o=objects[i].operationSettings;return [o.width,o.height,o.protocol,o.feed];})[0]'),[300,200,'grbl',240]);
 });
 test('what the server works out for one project is not added to the one opened meanwhile',async()=>{
  const relief={paths:[[[20,20],[50,20]]],path_depths:[[-1,-2]],surface:{x:20,y:20,width:30,height:30},warnings:[],levels:1,step:1,lowest:-1,wall_extra:0};

@@ -129,6 +129,23 @@ void lettering() {
     d.set_active_layer("gone");
     b.press("addText");
     CHECK(last(b).at("designLayerId") == Json("default"));
+    // Carved with a V-bit, as the panel proposes: no deeper than the operation says. As a line it is followed at its own depth.
+    choose(b, "textFont", "Lora");
+    set(b, "textSize", 40);
+    choose(b, "textLayout", "straight");
+    b.editor().act([&] { d.edit([](Document::Parts &parts) { parts.objects = Json::array(); }); });
+    b.press("addText");
+    b.editor().act([&] { d.set("depth", 2); });
+    const auto lowest = [&] {
+        b.press("preview");
+        if (!b.until([&] { return b.editor().preview_current() || b.said().contains("line operation"); }) || !b.editor().preview_current()) return 0.0;
+        double low = 0;
+        for (const Json &s : b.editor().preview().at("segments")) low = std::min(low, s.at(4).get<double>());
+        return low;
+    };
+    CHECK(lowest() == -1);
+    b.editor().act([&] { d.set("operation", "vcarve"); });
+    CHECK(lowest() == -2);
 }
 
 void fonts() {

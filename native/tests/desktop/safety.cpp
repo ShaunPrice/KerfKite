@@ -577,6 +577,22 @@ void typed_and_not_left() {
     mouse(jog, QEvent::MouseButtonPress);
     mouse(jog, QEvent::MouseButtonRelease);
     CHECK(depth->hasFocus() && b.says("Preview ready") && b.editor().previewed_request().at("depth") == Json(5));
+    // A name, and a clamp that is measured in a line of text.
+    const auto write = [&](const char *field, const QString &text) {
+        auto *line = b.find<QLineEdit>(field);
+        line->setFocus();
+        CHECK(line->hasFocus());
+        line->selectAll();
+        line->insert(text);
+    };
+    b.editor().select({0});
+    b.editor().show_section("Object properties");
+    write("propertyName", "Lid");
+    CHECK(b.window.save_to(b.folder.filePath("b.cncstudio.json")) && b.document().objects().at(0).at("name") == Json("Lid") && !b.window.isWindowModified());
+    b.editor().show_section("Fixture clearance");
+    write("fixture_stickout", "25");
+    CHECK(b.window.save_to(b.folder.filePath("b.cncstudio.json")) && b.document().extra("fixtureSetup").is_object() && b.document().extra("fixtureSetup").at("tool").at("stickout") == Json(25) &&
+          !b.window.isWindowModified());
 }
 
 // What goes to a file or to a controller is the same in every language.

@@ -271,6 +271,8 @@ test('the library keeps a project and five earlier saves as the web editor does'
     assert.deepEqual(stored.document.metadata,{name:'Part '+i,customer:'A',id:'a1',created:time(0),modified:time(i)});
     assert.deepEqual(stored.revisions.map(r=>r.document.metadata.name),Array.from({length:Math.min(i,5)},(_,k)=>'Part '+(i-1-k)));
   }
+  const again=structuredClone(stored.document),[held]=ask([['projects.save',[stored,again,'a1',time(8),false]]]);  // as it was: no earlier save is pushed out
+  assert.equal(held.value.saved,time(8));assert.deepEqual(held.value.revisions,stored.revisions);
   const [copy,summary]=ask([['projects.save',[null,document('  ',{id:'a1',created:time(0)}),'b2',time(9),true]],['projects.summary',[stored]]]);
   assert.deepEqual(copy.value.document.metadata,{name:'Untitled project copy',customer:'A',id:'b2',created:time(9),modified:time(9)});
   assert.deepEqual(summary.value,{id:'a1',name:'Part 7',saved:time(7),revisions:[6,5,4,3,2].map(time)});

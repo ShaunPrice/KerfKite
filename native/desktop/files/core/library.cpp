@@ -54,7 +54,13 @@ Json saved_row(const Json &earlier, Json document, const std::string &id, const 
     document["metadata"] = std::move(metadata);
     Json revisions = Json::array();
     const Json *last = member(earlier, "document");
-    if (last && last->is_object()) {
+    // Saved again as it was: that is no earlier save, and would push out a real one.
+    const auto without_dates = [](Json one) {
+        const std::string named = project_name(one);
+        one["metadata"] = named;
+        return one;
+    };
+    if (last && last->is_object() && without_dates(*last) != without_dates(document)) {
         Json one = Json::object();
         one["saved"] = word(earlier, "saved");
         one["document"] = *last;

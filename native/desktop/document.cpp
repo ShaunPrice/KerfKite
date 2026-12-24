@@ -8,6 +8,7 @@
 #include "drawing/core/geometry.hpp"
 #include "drawing/core/layers.hpp"
 #include "drawing/core/layout.hpp"
+#include "drawing/core/shapes.hpp"
 #include "kerfkite/errors.hpp"
 #include "machining/core/laser_order.hpp"
 
@@ -348,7 +349,11 @@ Json Document::project() const {
             take(own, kGlobal);
             operation["paths"] = object.at("paths");
             const Json *mode = member(operation, "mode"), *depths = member(object, "depths"), *powers = member(object, "powers");
-            if (depths && *mode == Json("router")) operation["path_depths"] = *depths;
+            // Lettering that is not tilted has the one depth everywhere: that of its outline cut as a line. A V-carve, a pocket
+            // or a profile of it has the depth on the CAM tab.
+            const Json *kind = member(operation, "operation");
+            const bool line = !kind || kind->is_null() || *kind == Json("line") || *kind == Json("");
+            if (depths && *mode == Json("router") && (line || has_depths_for_its_size(object))) operation["path_depths"] = *depths;
             if (powers && *mode == Json("laser")) {
                 const double full = as_number(operation, "power");
                 Json scaled = Json::array();
@@ -473,7 +478,7 @@ void Document::place(size_t index, const Box &to) {
     // A gear is drawn from its module: stretched, it would no longer mesh as it says. A relief has its depths for its size.
     if (state_.objects.at(index).contains("gear")) refuse("Change the selected gear module in Properties to resize it.");
     if (state_.objects.at(index).contains("surface")) refuse("Use relief setup for this object.");
-    if (state_.objects.at(index).contains("depths")) refuse("This object has depths for its size. Make it again at the size you want.");
+    if (has_depths_for_its_size(state_.objects.at(index))) refuse("This object has depths for its size. Make it again at the size you want.");
     edit([&](Parts &parts) { transform(parts.objects.at(index).at("paths"), by); });
 }
 

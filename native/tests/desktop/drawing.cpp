@@ -504,6 +504,37 @@ void layers_and_properties() {
     CHECK(b.find<QLabel>("propertyMachining")->text() == "pocket · feed 77 mm/min · router");
     b.press("propertyCAM");
     CHECK(d.number("feed") == 77 && d.setting("operation") == Json("pocket"));
+    // Set up for another machine: the work area stays this one's, and assigning the settings again puts the object right.
+    b.press("assignOperation");
+    b.editor().act([&] { d.set("width", 200), d.set("protocol", "fluidnc"), d.set("feed", 500); });
+    b.press("propertyCAM");
+    CHECK(d.number("width") == 200 && d.setting("protocol") == Json("fluidnc") && d.number("feed") == 77);
+    b.press("assignOperation");
+    CHECK(d.objects().at(0).at("operationSettings").at("width") == Json(200) && d.objects().at(0).at("operationSettings").at("protocol") == Json("fluidnc"));
+}
+
+// Lettering has depths too, but the same one everywhere unless it is tilted.
+void lettering_is_resized() {
+    Drawing b;
+    const auto put = [&](const char *depths) {
+        b.editor().act([&] {
+            b.document().edit([&](Document::Parts &parts) {
+                parts.objects = Json::parse(std::string(R"([{"name":"Text","textOptions":{"textValue":"L"},"paths":[[[20,20],[80,20],[80,50],[20,20]]],"depths":)") + depths + "}]");
+            });
+        });
+        b.editor().select({0});
+    };
+    put("[[-2,-2,-2,-2]]");
+    b.close_up(0, 0, 120);
+    CHECK(b.find<QDoubleSpinBox>("object_w")->isEnabled());
+    b.set("object_w", 40);
+    CHECK(near(b.document().bounds(0), {20, 20, 60, 50}));
+    b.drag(60, 50, 100, 90);
+    CHECK(near(b.document().bounds(0), {20, 20, 100, 90}) && b.document().objects().at(0).at("depths") == Json::parse("[[-2,-2,-2,-2]]"));
+    put("[[-2,-5,-5,-2]]");
+    CHECK(!b.find<QDoubleSpinBox>("object_w")->isEnabled());
+    b.drag(80, 50, 100, 90);
+    CHECK(near(b.document().bounds(0), {20, 20, 80, 50}) && b.says("has depths for its size"));
 }
 
 // Escape ends a tool or a drag, and stops a machine that runs whatever else it ended.
@@ -625,6 +656,7 @@ void large() {
 void test_drawing() {
     shapes_and_canvas();
     depths_keep_their_size();
+    lettering_is_resized();
     gears_and_polygons();
     rotation();
     several();

@@ -17,6 +17,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -84,9 +85,11 @@ static QByteArray fingerprint(const std::string &bytes) {
     return QCryptographicHash::hash(QByteArray::fromRawData(bytes.data(), static_cast<qsizetype>(bytes.size())), QCryptographicHash::Sha256);
 }
 
-// A number tells of itself when the keyboard leaves its field. A shortcut does not take it away, nor does a button on a Mac.
+// A number or a line of text tells of itself when the keyboard leaves its field. A shortcut does not take it away, nor does
+// closing the window, nor a button on a Mac.
 static void take_typed() {
     if (auto *field = qobject_cast<QAbstractSpinBox *>(QApplication::focusWidget())) field->interpretText();
+    else if (auto *line = qobject_cast<QLineEdit *>(QApplication::focusWidget()); line && line->isModified() && line->hasAcceptableInput()) emit line->editingFinished();
 }
 
 // The window as its parts see it.
