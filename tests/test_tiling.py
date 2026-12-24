@@ -148,6 +148,15 @@ class TilingTests(unittest.TestCase):
         stated = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150, 'plunge': 80})
         self.assertIn('G1 Z-1.500 F80.0', stated['tiles'][1]['lines'])
 
+    def test_a_cut_with_a_corner_on_the_tile_edge_lifts_before_it_comes_back(self):
+        # The path leaves the first tile exactly at a corner of its own and comes back at another place: between the
+        # two the tool must be at the clearance height, not down in the work.
+        job = self.job(paths=[[[100, 50], [200, 50], [250, 80], [100, 110]]], path_depths=None)
+        answer = self.check(job, 200, 150)
+        first = answer['tiles'][0]['lines']
+        at = first.index('G1 X200.000 Y50.000 F900.0')
+        self.assertEqual(first[at + 1 : at + 4], ['G0 Z5.000', 'G0 X200.000 Y90.000', 'G1 Z-1.500 F200.0'])
+
     def test_what_cannot_be_tiled_is_refused_with_its_line(self):
         lines = self.job()['lines']
         bad = lambda extra, **more: call(

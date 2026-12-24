@@ -410,6 +410,7 @@ struct Tile {
 void tile_program(const std::vector<std::string> &lines, const double box[4], double plunge, Tile &tile) {
     std::vector<std::string> &out = tile.lines;
     bool have_xy = false, have_z = false, have_clear = false, there = false;  // there: the tool is at the programmed XY
+    bool down = false;  // the tool has been fed down since it was last at the clearance height
     double px = 0, py = 0, pz = 0, clear = 0;
     std::string plunge_feed = plunge > 0 ? " F" + fixed3(plunge).substr(0, fixed3(plunge).size() - 2) : std::string();
     std::string last_feed;
@@ -419,6 +420,11 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
     };
     const auto inside = [&](double x, double y) { return x >= box[0] - EDGE && x <= box[2] + EDGE && y >= box[1] - EDGE && y <= box[3] + EDGE; };
     const auto at = [&](double x, double y) { return "X" + fixed3(x - box[0]) + " Y" + fixed3(y - box[1]); };
+    // The cut goes on outside the tile: the tool must not stay down in the work, since it travels to the next cut.
+    const auto leave_tile = [&] {
+        if (there && down) out.push_back("G0 Z" + fixed3(clear));
+        there = down = false;
+    };
     for (size_t index = 0; index < lines.size(); ++index) {
         const std::string &text = lines[index];
         if (text.empty() || text[0] == '(' || text[0] == ';' || text == "%") {
@@ -452,6 +458,7 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
                 if (has_x || has_y) throw refuse(index, text, "a rapid that moves in Z and across at once");
                 clear = z;
                 have_clear = true;
+                down = false;
                 out.push_back(text);
             } else {
                 if (!have_clear || pz < clear - EDGE) throw refuse(index, text, "a rapid across the work below the clearance height");
@@ -472,6 +479,7 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
                     there = true;
                 }
                 out.push_back("G1 Z" + fixed3(z) + feed);
+                down = true;
             }
         } else {
             if (!have_xy || !have_z || !have_clear) throw refuse(index, text, "a cut before the start position, height and clearance are set");
@@ -490,17 +498,13 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
                     }
                     out.push_back("G1 " + at(lx, ly) + cut_feed + (has_z ? " Z" + fixed3(lz) : std::string()));
                     tile.cut += length;
-                    if (leave < 1) {
-                        out.push_back("G0 Z" + fixed3(clear));
-                        there = false;
-                    } else {
-                        there = true;
-                    }
+                    there = down = true;
+                    if (leave < 1) leave_tile();
                 } else {
-                    there = false;
+                    leave_tile();
                 }
             } else {
-                there = false;
+                leave_tile();
             }
         }
         if (has_x || has_y) have_xy = true;
