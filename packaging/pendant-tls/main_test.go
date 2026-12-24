@@ -75,6 +75,14 @@ func TestPairingCertificate(t *testing.T) {
 	if fingerprint(other) == fingerprint(der) {
 		t.Fatal("each pairing must have its own certificate")
 	}
+	// The phone goes by the fingerprint. A computer's name that a certificate cannot carry is left out of it.
+	certificate, _, err = pairing([]string{"BÜRO-PC", "B\xdcRO-PC", "192.0.2.20"}, 30, now)
+	if err != nil {
+		t.Fatalf("no pairing on a computer whose name is not ASCII: %v", err)
+	}
+	if strings.Join(certificate.Leaf.DNSNames, ",") != "localhost" || len(certificate.Leaf.IPAddresses) != 2 {
+		t.Fatalf("names %v addresses %v", certificate.Leaf.DNSNames, certificate.Leaf.IPAddresses)
+	}
 }
 
 // pinned dials as Pocket does: no certificate authority, only the certificate with the fingerprint.

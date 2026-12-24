@@ -101,7 +101,14 @@ func selfSigned(name string, hosts []string, days int, now time.Time) (tls.Certi
 
 // pairing makes the certificate for one pairing: its DER bytes and private key.
 func pairing(hosts []string, days int, now time.Time) (tls.Certificate, []byte, error) {
-	return selfSigned("KerfKite Studio phone pendant", append(append([]string{}, hosts...), "localhost", "127.0.0.1"), days, now)
+	names := []string{}
+	for _, host := range hosts {
+		// A certificate holds ASCII names only, and a computer may be called BÜRO-PC. The phone goes by the fingerprint.
+		if !strings.ContainsFunc(host, func(r rune) bool { return r > 126 }) {
+			names = append(names, host)
+		}
+	}
+	return selfSigned("KerfKite Studio phone pendant", append(names, "localhost", "127.0.0.1"), days, now)
 }
 
 // makeCertificate writes a certificate for the hosts (the first is its common name) and its PKCS #8 key as PEM
