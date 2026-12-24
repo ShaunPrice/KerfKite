@@ -1134,7 +1134,8 @@ void http_server_lifetime() {
     close_only(idle);
 }
 
-// Connections that send no request do not keep out one that has: with every place taken, the oldest gives way.
+// Connections that send no request do not keep out one that has: with every place taken, the oldest gives way. A
+// thread the system refuses costs that connection only.
 void http_server_places() {
     http::Server server("127.0.0.1", 0);
     std::thread worker([&] { server.serve([](const http::Request &) { return http::Response::json("{}"); }, nullptr, 3); });
@@ -1146,6 +1147,19 @@ void http_server_places() {
         idle.push_back(connect_only(port));
     }
     for (const long long s : idle) close_only(s);
+#if defined(__GLIBC__)
+    for (int i = 0; i < 500 && round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    pthread_attr_t usual, refused;
+    pthread_getattr_default_np(&usual);
+    pthread_attr_init(&refused);
+    pthread_attr_setstacksize(&refused, size_t(1) << 46);  // more than an address space holds
+    pthread_setattr_default_np(&refused);
+    CHECK(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").empty());
+    pthread_setattr_default_np(&usual);
+    pthread_attr_destroy(&refused);
+    pthread_attr_destroy(&usual);
+    CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 200 OK");
+#endif
     server.stop();
     worker.join();
 }

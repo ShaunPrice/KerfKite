@@ -9,6 +9,7 @@
 #include <map>
 #include <mutex>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -602,7 +603,19 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
             }
             state->idle.notify_all();
         };
-        std::thread(answer).detach();
+        try {
+            std::thread(answer).detach();
+        } catch (const std::system_error &) {
+            // No thread to be had now: this connection is not answered, and the server goes on.
+            {
+                std::lock_guard<std::mutex> hold(state->lock);
+                state->reading.erase(arrival);
+                --state->places;
+                --state->running;
+            }
+            close_socket(client);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
     }
 }
 
