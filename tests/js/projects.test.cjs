@@ -88,3 +88,10 @@ test('a setting a project does not name is the first value, not the last project
  for(const settings of ['x',[1]])await assert.rejects(page.load(page.file('Bad',{settings})),/Invalid project settings/);
  assert.deepEqual(page.names(),['Drawing only']);
 });
+test('a project with damaged layers is refused, and the open one stays whole',async()=>{
+ const page=await editor();await page.load(page.file('Good'));
+ for(const designLayers of [[{id:'x'}],[],'x',null,[{id:'cut',name:'Cut',color:'#112233',visible:true,output:true,settings:{}}]]){
+  await assert.rejects(page.load(page.file('Damaged',{extras:{designLayers}})),/layers cannot be read/);
+  assert.deepEqual(page.names(),['Good']);assert.equal(page.json('projectMetadata').name,'Good');assert.equal(page.json('machiningProject().operations.length'),1);
+ }
+});
