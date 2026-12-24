@@ -1408,7 +1408,9 @@ private:
                 }
                 repeat_reset(now);
                 repeat_hold(now);
-                if (ask_at_ && now > *ask_at_) {
+                // One that is at work, on moves from before this connection, is asked when it has finished: until then what it says
+                // is about them, and its receive buffer may be full.
+                if (ask_at_ && now > *ask_at_ && reported_ != "Run" && reported_ != "Jog" && reported_ != "Home") {
                     ask_at_.reset();
                     send("$$", now);
                 }

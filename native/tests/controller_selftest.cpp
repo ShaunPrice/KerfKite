@@ -1504,6 +1504,66 @@ void left_turning() {
     CHECK(!m.firmware.spindle && !m.firmware.killed);
 }
 
+// The cable pulled out in the middle of a job. The controller has its own power: it carries out what it holds, and nobody
+// has turned the spindle off.
+template <typename Firmware> struct Unplugged {
+    struct Cable : emulated::EmulatedLink {
+        Cable(Unplugged &from) : EmulatedLink(from.firmware, 0.01), out(from.out) {}
+        void write(const std::string &bytes) override {
+            if (dead |= out) throw std::runtime_error("write failed: Input/output error");
+            EmulatedLink::write(bytes);
+        }
+        std::string readline(size_t limit) override {
+            if (dead |= out) throw std::runtime_error("device disconnected");
+            return EmulatedLink::readline(limit);
+        }
+        std::atomic<bool> &out;
+        bool dead = false;  // and stays so: the port that comes back is another
+    };
+    template <typename Setup> explicit Unplugged(Setup setup) : firmware(clock, setup) {
+        MachineOptions options;
+        options.open = [this](const std::string &) { return std::make_unique<Cable>(*this); };
+        options.ports = [] { return std::vector<PortInfo>{{"FAKE", "emulated firmware"}}; };
+        options.clock = [this] { return clock.now.load(); };
+        options.wait = [] { return false; };
+        machine = std::is_same<Firmware, emulated::Marlin>::value ? marlin_machine(options) : grbl_machine(options, {"$I"});
+    }
+    bool until(const std::function<bool(const Json &)> &done) {
+        for (int i = 0; i < 5000 && !done(machine->status()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return done(machine->status());
+    }
+    bool ready() {
+        return until([](const Json &state) { return state.at("ready") == Json(true); });
+    }
+    // Pulls the cable once the controller holds moves, and puts it back at once.
+    void pull(const std::vector<std::string> &lines) {
+        machine->connect("FAKE");
+        CHECK(ready());
+        machine->start(lines);
+        CHECK(until([&](const Json &) { return firmware.moved > 0.5; }) && firmware.spindle);
+        out = true;
+        CHECK(until([](const Json &state) { return state.at("connected") == Json(false); }));
+        CHECK(firmware.spindle && !machine->status().at("error").is_null());
+        out = false;
+        machine->connect("FAKE");
+    }
+    emulated::Clock clock;
+    Firmware firmware;
+    std::atomic<bool> out{false};
+    std::unique_ptr<Machine> machine;
+};
+
+void cable_pulled() {
+    std::vector<std::string> lines = {"G90", "M3 S1000", "G1 F600"};
+    for (int i = 0; i < 40; ++i) lines.push_back(i % 2 ? "G1 X0" : "G1 X20");
+    lines.push_back("M5");  // more than it holds
+    Unplugged<emulated::Grbl> b{emulated::GrblSetup()};
+    b.pull(lines);
+    CHECK(b.ready() && b.until([](const Json &state) { return state.at("state") == Json("Idle"); }));
+    CHECK(b.firmware.resets == 0 && b.machine->status().at("error").is_null() && b.firmware.spindle);
+    b.machine->disconnect();
+}
+
 #ifndef _WIN32
 // The workstation told to end (Ctrl+C, a log-out) in the middle of a job stops the machine before it goes.
 void told_to_end() {
@@ -1806,6 +1866,7 @@ int main(int argc, char **argv) {
     told_to_end();
 #endif
     left_turning();
+    cable_pulled();
     slow_start();
     noisy_line();
     for (unsigned seed = 1; seed <= 25; ++seed) any_order(seed);
