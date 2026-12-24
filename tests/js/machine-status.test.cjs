@@ -1,5 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {position,notice,allowed,withdrawn,zeroQuestion}=require('../../studio/static/machine-status.js');
+const {Page}=require('./web-page.cjs');
 const idle={connected:true,state:'Idle',active:false,error:null,recoverable:true,position_lost:false,protocol:'grbl'};
 
 test('the position is shown in work coordinates when the controller has said enough',()=>{
@@ -59,4 +60,39 @@ test('A controller that has not told its settings yet is offered only the stop',
   assert.match(notice(status).text,/^Reading the controller's settings/);
   const ready={...status,ready:true};
   assert.ok(allowed(ready).run&&allowed(ready).zero&&allowed(ready).jog&&allowed(ready).home);assert.equal(notice(ready).text,'');
+});
+
+// The page itself, with a stand-in for the workstation server that answers for one machine.
+function connected(change={}){
+  const machine={connected:true,simulated:true,protocol:'grbl',active:false,error:null,state:'Idle',position_lost:false,stops:0,work_position:{x:1,y:2,z:3},...change},sent=[];
+  const page=new Page({server:(path,body)=>{
+    if(path==='session')return {token:'t',phone_arm_challenge:true,advanced_cam:true,holding_tabs:true,laser_patterns:true,router_entries:true,depth_paths:true};
+    if(path==='profiles')return [{id:'one',name:'One',width:300,height:200,firmware:'x'}];
+    if(path==='ports')return [];
+    if(path==='status')return page.status?page.status():machine;
+    sent.push([path,body]);
+    if(path==='generate')return {lines:['G21','M5'],segments:[[0,0,1,1,-1,null,-1]],cut_length:1,cut_minutes:1,warnings:[],mode:'router',bounds:[0,0,1,1]};
+    return page.answer?.(path,body)??{};
+  }});
+  return Object.assign(page,{machine,sent,of:path=>sent.filter(([p])=>p===path).map(([,body])=>body)});
+}
+const button=(page,name)=>page.elements.find(e=>e.dataset.command===name||e.dataset.jog===name);
+async function previewed(page){
+  await page.settle();
+  page.get("add('Square',[[[10,10],[20,10],[20,20],[10,10]]])");
+  await page.press('preview');assert.equal(page.$('run').disabled,false);
+}
+test('a server that stops answering is not shown as an idle machine',async()=>{
+  const page=connected(),ends=[];page.context.AbortSignal={timeout:ms=>{const end=new AbortController();ends.push([ms,end]);return end.signal;}};
+  await previewed(page);
+  assert.equal(page.$('position').textContent,'Work  X 1.000  Y 2.000  Z 3.000');assert.equal(button(page,'X,1').disabled,false);
+  page.status=()=>new Promise(()=>{});  // the answer never comes
+  await page.run(700);
+  const [ms,end]=ends.at(-1);assert.equal(ms,4000);end.abort(Error('timeout'));await page.settle();
+  assert.equal(page.$('state').textContent,'Server unavailable');assert.equal(page.$('position').textContent,'Position unavailable');
+  for(const name of ['home','zero','unlock','resume','X,1','Z,-1'])assert.ok(button(page,name).disabled,name);
+  assert.ok(page.$('run').disabled);
+  for(const name of ['hold','reset'])assert.ok(!button(page,name).disabled,name);  // the machine may still be moving
+  page.status=null;await page.run(700);
+  assert.match(page.$('state').textContent,/Idle/);assert.equal(page.$('run').disabled,false);assert.equal(button(page,'home').disabled,false);
 });

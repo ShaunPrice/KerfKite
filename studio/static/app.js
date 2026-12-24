@@ -12,7 +12,9 @@ function message(text,error=false){$('message').textContent=text;$('message').cl
 async function api(path,data,stops=api.stops){const tabProject=data?.project||data;const needsEntry=op=>op?.mode==='router'&&op.router_entry&&op.router_entry!=='plunge';if(!offline&&['generate','arm','run','rotary','tool-changes'].includes(path)&&(needsEntry(tabProject)||tabProject?.operations?.some(op=>needsEntry({...tabProject,...op})))&&!window.studioSession?.router_entries)throw Error('Restart Studio before posting ramp or helical entries with this editor.');const patterned=op=>op?.mode==='laser'&&(op.laser_pattern&&op.laser_pattern!=='continuous'||op.lead_shape&&op.lead_shape!=='straight'&&(op.lead_in||op.lead_out));if(!offline&&['generate','arm','run','rotary','tool-changes'].includes(path)&&(patterned(tabProject)||tabProject?.operations?.some(op=>patterned({...tabProject,...op})))&&!window.studioSession?.laser_patterns)throw Error('Restart Studio and reload before using laser cut patterns and curved leads.');const needsTabs=tabProject?.tabs||tabProject?.operations?.some(op=>op?.tabs);if(!offline&&needsTabs&&['generate','rotary','tool-changes'].includes(path)&&!window.studioSession?.holding_tabs)throw Error('Restart CNC Studio and reload to enable holding tabs; this server cannot preserve them.');if(path==='generate'&&!offline&&(data?.operation&&data.operation!=='line'||data?.operations||data?.path_powers)&&!window.studioSession?.advanced_cam)throw Error('Restart CNC Studio and reload to enable the new CAM operations');if(path==='generate'&&data?.path_depths&&!offline&&!window.studioSession?.depth_paths)throw Error('Restart CNC Studio and reload the editor to enable the new varying-depth CAM');if(offline){if(path==='simulate')return CNCOffline.simulate(data);if(path==='rotary')return CNCRotary.generate(data.project,data.options);if(path==='generate')return CNCOffline.generate(data);if(path==='session')return {token:'',offline:true,depth_paths:true};if(path==='profiles')return [{id:'offline',name:'Local file editor',width:750,height:400,firmware:'Offline design'}];if(path==='ports')return [];throw Error('This advanced design operation requires the app server; basic CAM and G-code work offline.');}
 const packedStock=path==='simulate' && window.studioSession?.stock_wire_v1;
 const body=packedStock?KerfKiteStockWire.encode(data):(data===undefined?undefined:JSON.stringify(data));
-const r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':packedStock?KerfKiteStockWire.mime:'application/json','X-Studio-Token':token,...(data===undefined||stops===undefined?{}:{'X-KerfKite-Stops':String(stops)})},body});const result=await r.json();
+const r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':packedStock?KerfKiteStockWire.mime:'application/json','X-Studio-Token':token,...(data===undefined||stops===undefined?{}:{'X-KerfKite-Stops':String(stops)})},body,
+  // What the page asks all the time and is answered at once: without an end to the wait, one lost answer would leave the last status on show.
+  ...(['status','arm/check'].includes(path)?{signal:AbortSignal.timeout(4000)}:{})});const result=await r.json();
 // The next request is for the machine as it is after the stop, whether or not the controller took it.
 if(path==='command'&&data?.action==='reset')await api('status').catch(()=>{});
 if(path==='status'&&Number.isInteger(result.stops))api.stops=Math.max(result.stops,api.stops??0);
@@ -110,6 +112,13 @@ function showMachineNotice(){
   if(notices>shownNotices&&latest.notice)message(`The controller refused the command: ${latest.notice}`,true);
   shownNotices=notices;
 }
+function showMachineControls(){
+  const can=KerfKiteMachineStatus.allowed(latest),live=CNCProtocols.get($('protocol').value).live_transport;
+  $('position').textContent=KerfKiteMachineStatus.position(latest);
+  $('run').disabled=!live||!can.run||latest.protocol!==$('protocol').value;
+  for(const button of document.querySelectorAll('[data-command]'))button.disabled=!live||!can[button.dataset.command];
+  for(const button of document.querySelectorAll('[data-jog]'))button.disabled=!live||!can.jog;
+}
 async function poll(){
   try {
     const before=latest;latest=await api('status');
@@ -117,17 +126,14 @@ async function poll(){
     $('state').textContent=(latest.simulated?'SIMULATOR · ':'')+(latest.state||'Disconnected')+' · '+(latest.protocol||'grbl');
     $('progress').value=latest.progress||0;
     $('log').textContent=(latest.log||[]).join('\n');
-    const can=KerfKiteMachineStatus.allowed(latest),live=CNCProtocols.get($('protocol').value).live_transport;
-    $('position').textContent=KerfKiteMachineStatus.position(latest);
-    $('run').disabled=!live||!can.run||latest.protocol!==$('protocol').value;
-    for(const button of document.querySelectorAll('[data-command]'))button.disabled=!live||!can[button.dataset.command];
-    for(const button of document.querySelectorAll('[data-jog]'))button.disabled=!live||!can.jog;
+    showMachineControls();
     showMachineNotice();
     await checkPhoneArm();
   } catch(e) {
+    // Where the machine is and what it does is not known now. A machine that was connected keeps Feed hold and Reset.
+    latest={...latest,...KerfKiteMachineStatus.UNKNOWN};
     $('state').textContent='Server unavailable';
-    $('run').disabled=true;
-    document.querySelector('[data-command="resume"]').disabled=true;
+    showMachineControls();
     cancelPhoneArm();
   }
   setTimeout(poll,700);
