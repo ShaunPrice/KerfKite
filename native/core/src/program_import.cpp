@@ -336,6 +336,9 @@ std::string without_comments(const std::string &text) {
     return out;
 }
 
+// A line without its comments, upper-cased. Those in parentheses go first: a ; inside one ends nothing.
+std::string statement_of(const std::string &line) { return upper(split(without_comments(line), ';')[0]); }
+
 struct Word {
     size_t begin, end;
     char key;
@@ -391,14 +394,13 @@ json gcode(const std::string &text, double default_scale) {
     // A feed move at S0, in a program that uses the power elsewhere, or after M5 draws nothing: a laser travels so between
     // its cuts and past the ends of an engraving's lines.
     const bool powered = std::any_of(lines.begin(), lines.end(), [](const std::string &line) {
-        const std::vector<Word> words = words_of(without_comments(upper(split(line, ';')[0])));
+        const std::vector<Word> words = words_of(statement_of(line));
         return std::any_of(words.begin(), words.end(), [](const Word &word) { return word.key == 'S' && read_float(word.number) > 0; });
     });
     bool idle = false, stopped = false, started = false, travelled = false;
     for (size_t index = 1; index <= lines.size(); ++index) {
         const auto fail = [&](const std::string &why) { return ValueError("G-code line " + std::to_string(index) + ": " + why); };
-        std::string raw = upper(split(lines[index - 1], ';')[0]);
-        raw = strip(without_comments(raw));
+        const std::string raw = strip(statement_of(lines[index - 1]));
         if (raw.empty() || raw == "%") continue;
         if (ended) throw fail("instructions after program end");
         size_t cursor = 0;
