@@ -16,8 +16,11 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <istream>
 #include <memory>
 #include <mutex>
+#include <ostream>
+#include <streambuf>
 #include <string>
 #include <thread>
 #include <utility>
@@ -27,6 +30,7 @@
 #include "kerfkite/errors.hpp"
 #include "http.hpp"
 #include "key_order.hpp"
+#include "mcp.hpp"
 #include "kerfkite/json.hpp"
 #include "phone_monitor.hpp"
 #include "step_exchange.hpp"
@@ -1164,6 +1168,92 @@ void http_server_places() {
     worker.join();
 }
 
+// ---- the assistant server over standard input and output ---------------------------------------------------
+
+// A client at the other end: next() gives each line to send, once the lines sent before have their answers.
+class AssistantClient : public std::streambuf {
+public:
+    explicit AssistantClient(std::function<bool(std::string &)> next) : next_(std::move(next)) {}
+
+private:
+    std::function<bool(std::string &)> next_;
+    std::string line_;
+    int_type underflow() override {
+        if (!next_(line_)) return traits_type::eof();
+        line_ += '\n';
+        setg(&line_[0], &line_[0], &line_[0] + line_.size());
+        return traits_type::to_int_type(line_[0]);
+    }
+};
+
+// What the server writes, a line at a time as it is flushed.
+class AssistantAnswers : public std::streambuf {
+public:
+    int lines() {
+        std::lock_guard<std::mutex> hold(lock_);
+        return lines_;
+    }
+    bool wait(int count) {
+        std::unique_lock<std::mutex> hold(lock_);
+        return changed_.wait_for(hold, std::chrono::seconds(20), [&] { return lines_ >= count; });
+    }
+
+private:
+    std::mutex lock_;
+    std::condition_variable changed_;
+    int lines_ = 0;
+    int_type overflow(int_type c) override {
+        std::lock_guard<std::mutex> hold(lock_);
+        if (c == '\n') ++lines_;
+        changed_.notify_all();
+        return c;
+    }
+    std::streamsize xsputn(const char *text, std::streamsize size) override {
+        for (std::streamsize i = 0; i < size; ++i) overflow(traits_type::to_int_type(text[i]));
+        return size;
+    }
+};
+
+// Each call runs on a thread of its own, which is given back when it has finished.
+void assistant_calls() {
+    mcp::Server assistant("KerfKite Studio", "1", "");
+    mcp::Tool tool;
+    tool.name = "nothing";
+    tool.input_schema = "{\"type\":\"object\",\"properties\":{}}";
+    tool.run = [](const Json &, mcp::Exchange &) {
+        mcp::Result r;
+        r.value = Json::object();
+        return r;
+    };
+    assistant.add(tool);
+    const auto mappings = [] {
+        size_t count = 0;
+        if (std::FILE *maps = std::fopen("/proc/self/maps", "r")) {  // Linux: each thread kept has two of its own
+            for (int c; (c = std::fgetc(maps)) != EOF;) count += c == '\n';
+            std::fclose(maps);
+        }
+        return count;
+    };
+    AssistantAnswers answers;
+    const size_t before = mappings();
+    size_t after = 0;
+    int sent = 0;
+    AssistantClient client([&](std::string &line) {
+        CHECK(answers.wait(sent));
+        if (sent == 500) after = mappings();
+        if (sent == 500 || answers.lines() < sent) return false;
+        line = sent++ ? "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"nothing\"}}"
+                      : "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+                        "\"clientInfo\":{\"name\":\"selftest\",\"version\":\"1\"}}}";
+        return true;
+    });
+    std::istream in(&client);
+    std::ostream out(&answers);
+    mcp::serve_stdio(assistant, in, out);
+    CHECK(answers.lines() == 500);
+    CHECK(after < before + 200);
+}
+
 void http_server() {
     Studio studio(options());
     http::Server server("127.0.0.1", 0);
@@ -1406,6 +1496,7 @@ int main(int argc, char **argv) {
     key_order_reading();
     pendant_tls();
     http_server();
+    assistant_calls();
     http_server_lifetime();
     http_server_places();
     step_checks_of_the_text();

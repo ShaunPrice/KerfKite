@@ -7,12 +7,14 @@
 #include <cmath>
 #include <condition_variable>
 #include <istream>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <ostream>
 #include <set>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 
 #include "kerfkite/decimal.hpp"
@@ -709,7 +711,11 @@ void serve_stdio(Server &server, std::istream &in, std::ostream &out) {
     // and a flush from this thread at the same moment could send a line twice.
     in.tie(nullptr);
     StdioExchange exchange(server, out);
-    std::vector<std::thread> calls;
+    struct Call {
+        std::thread thread;
+        std::atomic<bool> finished{false};
+    };
+    std::list<Call> calls;
     std::string line;
     while (std::getline(in, line)) {
         // JSONRPCMessage.model_validate_json of each line: one that is no message is reported to the client as the
@@ -735,10 +741,28 @@ void serve_stdio(Server &server, std::istream &in, std::ostream &out) {
             exchange.write(server.answer(message, exchange, true));
             continue;
         }
-        calls.emplace_back([&server, &exchange, message] { exchange.write(server.answer(message, exchange, true)); });
+        // The calls that have finished give their threads back: a session may make any number of them.
+        for (auto it = calls.begin(); it != calls.end();) {
+            if (!it->finished) {
+                ++it;
+                continue;
+            }
+            it->thread.join();
+            it = calls.erase(it);
+        }
+        Call &made = calls.emplace_back();
+        try {
+            made.thread = std::thread([&server, &exchange, &made, message] {
+                exchange.write(server.answer(message, exchange, true));
+                made.finished = true;
+            });
+        } catch (const std::system_error &) {
+            calls.pop_back();
+            exchange.write(failure(message.at("id"), -32603, "The computer has no room for another call. Try again when the others have finished."));
+        }
     }
     exchange.close();
-    for (std::thread &t : calls) t.join();
+    for (Call &c : calls) c.thread.join();
 }
 
 }  // namespace mcp
