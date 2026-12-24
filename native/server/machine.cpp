@@ -266,6 +266,12 @@ public:
         homing_ = 0;
     }
 
+    // Grbl has been reset: what G92 set is gone, and work zero is where it was before.
+    void reset() {
+        moved_ |= temporary_;
+        temporary_ = 0;
+    }
+
     // The controller has carried out a line.
     void answered(const std::string &given) {
         std::string line = upper(given);
@@ -289,12 +295,14 @@ public:
         const auto has = [&](char letter, double value) { return std::find(words.begin(), words.end(), std::make_pair(letter, value)) != words.end(); };
         // Marlin: the stored settings read back, or those the firmware came with.
         if (has('M', 501) || has('M', 502)) moved_ = kEvery;
+        if (has('G', 92.1)) reset();
         const bool zeroes = (has('G', 10) && has('L', 20) && has('P', 1)) || has('G', 92), steps = has('M', 92);
         if (!zeroes && !steps) return;
         for (const auto &word : words) {
             const int axis = axis_of(word.first);
             if (!axis) continue;
             if (zeroes) {
+                if (has('G', 92)) temporary_ |= axis;
                 lost_ &= ~axis;
                 moved_ &= ~axis;
                 continue;
@@ -398,6 +406,7 @@ private:
     int lost_ = 0;    // the controller itself does not know: homing answers for it
     int moved_ = 0;   // it knows, and work zero is elsewhere: only setting it again answers for it
     int homing_ = 0;  // the same from the next homing on
+    int temporary_ = 0;  // set with G92: Grbl forgets it when it is reset
     std::map<std::string, std::string> known_;  // the settings, by their names in lower case
 };
 
@@ -844,6 +853,7 @@ private:
     void soft_reset() {
         resets_left_ = 3;
         reset_at_ = options_.clock();
+        zero_.reset();
         write("\x18");
     }
     void repeat_reset(double now) {
@@ -1241,6 +1251,7 @@ private:
             // After a reset of ours it still counts from the same place, or says otherwise with an alarm. After any
             // other start it counts from where it stands, until it is homed.
             if (!reset_at_) zero_.lose();
+            zero_.reset();
             if (restarted && !error_) fault("Unexpected controller reset; check the machine, then use Unlock or Home");
             forget_readback();
             reset_at_.reset();

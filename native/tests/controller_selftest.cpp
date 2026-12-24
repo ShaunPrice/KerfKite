@@ -1099,6 +1099,35 @@ void inches() {
     CHECK(std::fabs(x - 15) < 0.002 && std::fabs(z + 3) < 0.002);
 }
 
+void temporary_zero() {
+    // A work zero set with G92 is gone after a reset, and so after every stop.
+    GrblBench b;
+    CHECK(b.ready());
+    b.command("zero");
+    CHECK(b.finished(5));
+    b.command("jog", jog("X", 10, 1000));
+    CHECK(b.finished(5));
+    const auto stopped = [&] {
+        b.command("reset");
+        CHECK(b.until([&] { return b.status().at("recoverable") == Json(true); }, 10));
+        b.command("unlock");
+        CHECK(b.finished(5) && b.state("Idle", 2));
+        return b.status().at("position_lost") == Json(true);
+    };
+    CHECK(!stopped());
+    b.machine->start({"G92 X0 Y0"});
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+    CHECK(stopped());
+    b.command("zero");
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+    CHECK(!stopped());
+    // G92.1 takes it back without a reset.
+    b.machine->start({"G92 X0 Y0"});
+    CHECK(b.finished(5));
+    b.machine->start({"G92.1"});
+    CHECK(b.finished(5) && b.status().at("position_lost") == Json(true));
+}
+
 }  // namespace
 
 int main() {
@@ -1126,6 +1155,7 @@ int main() {
     left_behind();
     held_at_the_machine();
     inches();
+    temporary_zero();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
