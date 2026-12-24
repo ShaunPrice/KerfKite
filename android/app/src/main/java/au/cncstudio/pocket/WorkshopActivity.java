@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.method.DigitsKeyListener;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -17,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
+import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 import org.json.JSONException;
 
@@ -143,7 +145,10 @@ public final class WorkshopActivity extends Activity {
     private EditText number(LinearLayout parent,String name,String value,boolean integer){
         TextView text=label(name,13);parent.addView(text);EditText e=new EditText(this);
         e.setId(View.generateViewId());text.setLabelFor(e.getId());
-        e.setSingleLine();e.setInputType(InputType.TYPE_CLASS_NUMBER|(integer?0:InputType.TYPE_NUMBER_FLAG_DECIMAL));
+        int type=InputType.TYPE_CLASS_NUMBER|(integer?0:InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setSingleLine();e.setInputType(type);
+        // Android's number field takes a point only, and drops the comma that some number pads have instead: 12,5 became 125.
+        if(!integer && separator()!='.'){e.setKeyListener(DigitsKeyListener.getInstance("0123456789."+separator()));e.setRawInputType(type);}
         e.setText(value);e.setSelectAllOnFocus(true);parent.addView(e);return e;
     }
     private void editor(boolean editing){
@@ -178,7 +183,8 @@ public final class WorkshopActivity extends Activity {
         }));
         dialog.show();
     }
-    private static double value(EditText field){return Double.parseDouble(field.getText().toString());}
+    private static char separator(){return DecimalFormatSymbols.getInstance().getDecimalSeparator();}
+    private static double value(EditText field){return Double.parseDouble(field.getText().toString().replace(separator(),'.'));}
     private void deleteSelected(){new AlertDialog.Builder(this).setMessage("Delete the selected shape?")
         .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
             design.parts.remove(design.selected);design.selected=Math.min(design.selected,design.parts.size()-1);save();refresh();

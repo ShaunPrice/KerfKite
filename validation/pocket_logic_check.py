@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 
 SOURCES = Path(__file__).resolve().parents[1] / 'android/app/src'
-CHECKS = ('PickingCheck', 'PendantRulesCheck', 'PinnedTlsCheck', 'PendantActivityCheck')
+CHECKS = ('PickingCheck', 'PendantRulesCheck', 'PinnedTlsCheck', 'PendantActivityCheck', 'WorkshopActivityCheck')
 CAMERA = ('ScanActivity', 'QrFrames', 'QrFramesCheck')  # these need Android's camera and the QR library
 
 

@@ -1,0 +1,70 @@
+package au.cncstudio.pocket;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Looper;
+import android.widget.EditText;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Runs the drawing screen itself on a private folder, with stand-ins for the parts of Android it uses. Run by
+ * validation/pocket_logic_check.py.
+ */
+public final class WorkshopActivityCheck {
+    /** The drawing screen of an app that has just been installed. */
+    private static final class Workshop extends Screen {
+        Workshop() throws Exception { super(fresh()); }
+
+        private static WorkshopActivity fresh() throws Exception {
+            Context.files = Files.createTempDirectory("pocket").toFile();
+            Context.forget();
+            return new WorkshopActivity();
+        }
+        /** Adds a shape with what is typed for its width and height. */
+        void add(String width, String height) throws Exception {
+            Looper.run(() -> {
+                button("Add shape").tap();
+                List<EditText> fields = find(dialog().view, EditText.class);
+                fields.get(0).type(width);
+                fields.get(2).type(height); // X stands below the width
+                dialog().getButton(-1).tap();
+                return null;
+            });
+        }
+        void open(String document) throws Exception {
+            File file = new File(Context.files, "document.json");
+            Files.write(file.toPath(), document.getBytes(StandardCharsets.UTF_8));
+            Looper.run(() -> { activity.result(41, android.app.Activity.RESULT_OK, new Intent().setData(new Uri(file.getPath()))); return null; });
+            until(() -> !AlertDialog.SHOWN.isEmpty(), 5000, "the document was read");
+        }
+    }
+
+    /** Where a comma is the decimal separator the number pad may offer nothing else: 12,5 is twelve and a half. */
+    private static void decimalComma() throws Exception {
+        Locale before = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.GERMANY);
+            Workshop screen = new Workshop();
+            screen.add("12,5", "7.25");
+            Screen.check(Looper.run(() -> screen.says("Rectangle · 12.5 × 7.3 mm")), "12,5 was not read as twelve and a half");
+            screen.leave();
+            Locale.setDefault(Locale.UK);
+            Workshop other = new Workshop();
+            other.add("1,000", "10"); // a comma between the thousands is still left out
+            Screen.check(!Looper.run(() -> other.says("Rectangle · 1.0 × ")), "1,000 was read as one");
+            other.leave();
+        } finally {
+            Locale.setDefault(before);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Screen.run("drawing screen checks", WorkshopActivityCheck::decimalComma);
+    }
+}

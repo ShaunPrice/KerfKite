@@ -12,6 +12,8 @@ public class Context {
     private static final Map<String, SharedPreferences> PREFERENCES = new HashMap<>();
     private final Resources resources = new Resources();
     private final ContentResolver resolver = new ContentResolver();
+    /** As after an installation: no preference is set. */
+    public static void forget() { PREFERENCES.clear(); }
     public File getFilesDir() { return files; }
     public Resources getResources() { return resources; }
     public String getString(int id) { return "string " + id; }
