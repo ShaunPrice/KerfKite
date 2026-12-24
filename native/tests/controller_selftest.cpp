@@ -1433,6 +1433,24 @@ void told_to_end() {
         int status = -1;
         CHECK(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     }
+    // Started to outlast its terminal, as nohup does, it stays when the terminal closes and still ends when told to.
+    const pid_t child = ::fork();
+    if (child == 0) {
+        std::signal(SIGHUP, SIG_IGN);
+        {
+            Studio studio(Server::physical(), MachineOptions());
+            kerfkite::http::Server server("127.0.0.1", 0);
+            serve_until_told(studio, server);
+        }
+        std::_Exit(0);
+    }
+    int status = -1;
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    ::kill(child, SIGHUP);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(::waitpid(child, &status, WNOHANG) == 0);
+    ::kill(child, SIGTERM);
+    CHECK(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 #endif
 

@@ -294,18 +294,21 @@ void serve_until_told(Studio &studio, http::Server &server) {
         }
         if (byte) end_now();
     });
-    for (const int signal : {SIGTERM, SIGINT, SIGHUP})
-        std::signal(signal, [](int number) {
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP}) {
+        const auto before = std::signal(signal, [](int number) {
             std::signal(number, SIG_DFL);  // told twice, it ends at once
             const char byte = 1;
             if (::write(told[1], &byte, 1) != 1) std::_Exit(1);
         });
+        if (before == SIG_IGN) std::signal(signal, SIG_IGN);  // started to outlast its terminal, as nohup does
+    }
 #endif
     server.serve([&](const http::Request &r) { return studio.handle(r); }, [&](const http::Request &r) { return studio.body_limit(r); });
 #ifdef _WIN32
     SetConsoleCtrlHandler(told, FALSE);
 #else
-    for (const int signal : {SIGTERM, SIGINT, SIGHUP}) std::signal(signal, SIG_DFL);
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP})
+        if (std::signal(signal, SIG_DFL) == SIG_IGN) std::signal(signal, SIG_IGN);
     const char over = 0;
     (void)!::write(told[1], &over, 1);
     waiting.join();

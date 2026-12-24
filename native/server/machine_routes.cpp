@@ -436,7 +436,7 @@ void add_machine_routes(Studio &studio) {
         s->forget_level();
         std::vector<std::string> lines;
         for (const json &line : plan.at("lines")) lines.push_back(line.get<std::string>());
-        s->device().start(in_known_modes(lines));
+        s->device().start(lines);
         {
             std::lock_guard<std::mutex> hold(s->level_mutex);
             s->level_plan = plan;

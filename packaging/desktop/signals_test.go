@@ -53,14 +53,14 @@ func chooseHardware(t *testing.T) {
 }
 
 // A session that ends stops the launcher with a signal. The server goes with it, or it would hold its port with
-// nothing on the screen to quit it; one that is connected to a controller stays for the job it may be sending.
+// nothing on the screen to quit it. It is told to end, not killed, so that it stops a connected machine first.
 func TestEndedLauncherLeavesNoServer(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Skip("the application's bundle is laid out otherwise")
 	}
 	dir := filepath.Join(t.TempDir(), "KerfKite Büro")
 	data, started := filepath.Join(dir, "data"), filepath.Join(dir, "server.pid")
-	server := "#!/bin/sh\necho $$ > \"" + started + "\"\necho KERFKITE_READY\nexec sleep 60\n"
+	server := "#!/bin/sh\necho $$ > \"" + started + "\"\ntrap 'echo told > \"$0.told\"; exit 0' TERM\necho KERFKITE_READY\nwhile :; do sleep 0.05; done\n"
 	for name, text := range map[string]string{"kerfkite-studio": server, "static/index.html": "<!doctype html>", "bin/xdg-open": "#!/bin/sh\n", "data/x": ""} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -92,6 +92,7 @@ func TestEndedLauncherLeavesNoServer(t *testing.T) {
 		hardware bool
 	}{{syscall.SIGTERM, false}, {syscall.SIGHUP, false}, {syscall.SIGTERM, true}} {
 		os.Remove(started)
+		os.Remove(filepath.Join(dir, "kerfkite-studio.told"))
 		preference := filepath.Join(data, "native-simulation")
 		if c.hardware {
 			os.Remove(preference)
@@ -118,8 +119,8 @@ func TestEndedLauncherLeavesNoServer(t *testing.T) {
 		launcher.Process.Signal(c.signal)
 		launcher.Wait()
 		time.Sleep(200 * time.Millisecond)
-		if stays := syscall.Kill(pid, 0) == nil; stays != c.hardware {
-			t.Errorf("%+v: the server stays is %v", c, stays)
+		if _, err := os.Stat(filepath.Join(dir, "kerfkite-studio.told")); err != nil || syscall.Kill(pid, 0) == nil {
+			t.Errorf("%+v: the server was not told to end, or stays: %v", c, err)
 		}
 	}
 }
