@@ -573,8 +573,18 @@ Change add_inlay(const Drawing &drawing, const InlayRequest &ask) {
     const std::string name = words(object, "name");
     if (ask.v) return add_v_inlay(drawing, ask, name, paths);
     if (!(ask.clearance >= 0 && ask.clearance <= 2)) refuse("Clearance must be between 0 and 2 mm");
+    // The cutter that goes round the plug leaves a radius where the shape turns in, and cannot part two walls nearer than
+    // itself: the pocket has to give way there, or the plug does not go in.
+    const auto area = [](const Paths &rings) {
+        double sum = 0;
+        for (const Path &path : rings) sum += area_of(path);
+        return std::fabs(sum);
+    };
+    const Paths filled = offset(offset(paths, tool / 2), -tool / 2);
+    const bool gives = area(filled) - area(offset(paths, 0)) > .002 * tool * tool / 4;
+    const Paths &shape = gives ? filled : paths;
     // What the cutter can reach inside the shape, then smaller by the clearance: the plug that fits the pocket.
-    const Paths reach = offset(paths, -tool / 2);
+    const Paths reach = offset(shape, -tool / 2);
     const double grown = tool / 2 - ask.clearance;
     Paths plug = grown > 1e-9 ? offset(reach, grown) : reach;
     const Extent b = bounds(paths);
@@ -584,7 +594,7 @@ Change add_inlay(const Drawing &drawing, const InlayRequest &ask) {
     if (bounds(plug)[2] > number(drawing.settings, "width"))
         refuse("There is no room beside the shape for the plug; move the shape left or widen the work area");
     Change out{drawing.objects, -1, "", "", Json::object()};
-    Json pocket = own_object(drawing, "Inlay pocket · " + name, paths, "pocket"), other = own_object(drawing, "Inlay plug · " + name, plug, "outside");
+    Json pocket = own_object(drawing, "Inlay pocket · " + name, shape, "pocket"), other = own_object(drawing, "Inlay plug · " + name, plug, "outside");
     pocket["operationSettings"]["tool_diameter"] = tool;
     other["operationSettings"]["tool_diameter"] = tool;
     out.objects.push_back(std::move(pocket));
@@ -593,7 +603,8 @@ Change add_inlay(const Drawing &drawing, const InlayRequest &ask) {
     out.message =
         "Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is "
         "unchanged: turn its "
-        "output off if it should not be cut.";
+        "output off if it should not be cut." +
+        std::string(gives ? " Where the shape turns in, the pocket is rounded to the cutter as the plug will be." : "");
     return out;
 }
 

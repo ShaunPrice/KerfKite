@@ -299,20 +299,25 @@ $('inlayMake').onclick=task(async()=>{
  }
  requireEntered(['inlayClearance']);const clearance=Number($('inlayClearance').value);
  if(!(clearance>=0&&clearance<=2))throw Error('Clearance must be between 0 and 2 mm');
+ // The cutter that goes round the plug leaves a radius where the shape turns in, and cannot part two walls nearer than
+ // itself: the pocket has to give way there, or the plug does not go in.
+ const offset=(paths,distance)=>api('geometry',{action:'offset',objects:[{paths}],distance}),size=paths=>Math.abs(paths.reduce((sum,path)=>sum+area(path),0));
+ const filled=(await offset((await offset(o.paths,tool/2)).paths,-tool/2)).paths;
+ const gives=size(filled)-size((await offset(o.paths,0)).paths)>.002*tool*tool/4,shape=gives?filled:o.paths;
  // What the cutter can reach inside the shape, then smaller by the clearance: the plug that fits the pocket.
- const reach=await api('geometry',{action:'offset',objects:[{paths:o.paths}],distance:-tool/2});
+ const reach=await offset(shape,-tool/2);
  const grown=tool/2-clearance;
- const plug=grown>1e-9?await api('geometry',{action:'offset',objects:[{paths:reach.paths}],distance:grown}):reach;
+ const plug=grown>1e-9?await offset(reach.paths,grown):reach;
  same();
  const shift=b[2]-b[0]+tool*2+4;
  const moved=plug.paths.map(path=>path.map(([x,y])=>[x+shift,y]));
  const pb=bounds(moved);
  if(pb[2]>Number($('width').value))throw Error('There is no room beside the shape for the plug; move the shape left or widen the work area');
  objects=[...objects,
-   {...base,name:`Inlay pocket · ${o.name}`,paths:structuredClone(o.paths),operationSettings:{...settings,mode:'router',operation:'pocket',tool_diameter:tool}},
+   {...base,name:`Inlay pocket · ${o.name}`,paths:structuredClone(shape),operationSettings:{...settings,mode:'router',operation:'pocket',tool_diameter:tool}},
    {...base,name:`Inlay plug · ${o.name}`,paths:moved,operationSettings:{...settings,mode:'router',operation:'outside',tool_diameter:tool}}];
  selected=objects.length-1;invalidate();draw();
- message('Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is unchanged: turn its output off if it should not be cut.');
+ message('Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is unchanged: turn its output off if it should not be cut.'+(gives?' Where the shape turns in, the pocket is rounded to the cutter as the plug will be.':''));
 });
 $('nestApply').onclick=task(()=>{
  requireEntered(['nestGap','nestMargin']);const gap=Number($('nestGap').value),margin=Number($('nestMargin').value);

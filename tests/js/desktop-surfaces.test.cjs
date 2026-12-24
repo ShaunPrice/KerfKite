@@ -164,6 +164,22 @@ test('the joinery panel’s buttons',{skip:none},async()=>{
   }
   for(const tool of [3.175,6,0,1.234])assert.equal(ask([['joinery.reliefRadius',[{tool_diameter:tool}]]])[0].value,Math.ceil(((tool/2||1.5875)+.05)*100-1e-9)/100);
 });
+test('a straight inlay goes together where the shape turns in',{skip:none},async()=>{
+  const size=paths=>Math.abs(paths.reduce((sum,path)=>sum+path.slice(1).reduce((s,b,i)=>s+path[i][0]*b[1]-b[0]*path[i][1],0)/2,0)),geometry=async(action,distance,...shapes)=>
+    (await post('geometry',{action,distance,objects:shapes.map(paths=>({paths}))}).catch(e=>{if(/empty/.test(e.message))return {paths:[]};throw e;})).paths;
+  const hole=rectangle(30,30,15,15),wall=rectangle(36,30,2,15),two=[rectangle(20,20,20,20),rectangle(42,20,20,20)];
+  for(const [shape,turns] of [[[rectangle(20,20,40,24)],false],[[ell(20,20,50,45,20)],true],[[rectangle(15,15,45,45),hole],true],[[rectangle(15,15,45,45),wall],true],[two,true]])for(const tool of [3.175,6]){
+    const given={objects:[{name:'Part',paths:shape}],fields:{inlayKind:'straight',inlayTool:tool,inlayClearance:.1}},run=await press(['joinery.js'],'inlayMake',given);
+    agree(run,'joinery.inlayMake',[drawing(given),given.fields],given,1e-7);
+    const [pocket,plug]=run.objects.slice(1).map(o=>o.paths),shift=-(Math.max(...shape.flat().map(p=>p[0]))-Math.min(...shape.flat().map(p=>p[0]))+tool*2+4);
+    // What each cut leaves: the ground the cutter covers in the pocket, and all it cannot reach from outside the plug.
+    const open=await geometry('offset',tool/2,await geometry('offset',-tool/2,pocket)),left=await geometry('offset',-tool/2,await geometry('offset',tool/2,plug));
+    const over=await geometry('difference',0,left.map(path=>path.map(([x,y])=>[x+shift,y])),open);
+    assert.ok(size(over)<1e-3,`${size(over)} mm² of the plug meets the wall with a ${tool} mm cutter`);
+    if(!turns)assert.deepEqual(pocket,shape);  // the shape itself, where nothing is in the way
+    assert.equal(/Where the shape turns in/.test(run.said.at(-1)[0]),turns);
+  }
+});
 test('the project wizards’ button',{skip:none},async()=>{
   const first={boxWidth:120,boxDepth:80,boxHeight:60,boxThickness:6,boxFinger:18,boxFit:0,boxLid:false,boxDogbones:true,dividerWidth:200,dividerDepth:150,dividerHeight:40,dividerThickness:3,dividerColumns:3,dividerRows:2,dividerFit:0,
     signWidth:200,signHeight:100,signRadius:10,signHole:5,signInset:12,wizardGap:6};
