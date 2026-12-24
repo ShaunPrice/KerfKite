@@ -95,6 +95,7 @@
       $('mode').value=env.laser_mode?'laser':'router';$('mode').dispatchEvent(new Event('change',{bubbles:true}));
       done.push('Head set to '+(env.laser_mode?'laser':'router')+' to match the controller');
     }
+    if(done.length){modeUI();invalidate();draw();}  // the page's fields listen for typing, not for this
     const summary=[done.length?done.join('. ')+'.':'The controller reported no workspace size.',
       d.reported.length?'Reported: '+d.reported.join(', ')+'.':'',
       d.missing.length?'Not reported, set by hand: '+d.missing.join(', ')+'.':'',...d.warnings.map(w=>w+'.')].filter(Boolean).join(' ');

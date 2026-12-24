@@ -22,7 +22,7 @@ class Page{
     this.byId=new Map();this.elements=[];this.timers=[];this.parse(read('index.html'));
     const $=id=>this.byId.get(id)??(this.byId.set(id,new Element(this,'x')),this.byId.get(id)),listeners={};
     this.$=$;
-    this.context=vm.createContext({console,structuredClone,crypto,URL,File,TextEncoder,setTimeout:(run,ms)=>{this.timers.push({run,ms});},clearTimeout(){},AbortSignal,requestAnimationFrame(){},cancelAnimationFrame(){},localStorage:{getItem:()=>null,setItem(){}},
+    this.context=vm.createContext({console,structuredClone,crypto,URL,File,TextEncoder,setTimeout:(run,ms)=>{this.timers.push({run,ms});},clearTimeout(){},setInterval(){},AbortSignal,requestAnimationFrame(){},cancelAnimationFrame(){},localStorage:{getItem:()=>null,setItem(){}},
       location:server?{protocol:'http:',href:'http://127.0.0.1/index.html'}:{protocol:'file:',href:'file:///index.html'},Event:class{constructor(type){this.type=type;}},CustomEvent:class{constructor(type,{detail}={}){Object.assign(this,{type,detail});}},Option:function(label,value){return {label,value};},confirm:()=>true,prompt:()=>null,fetch:async(url,{body,signal}={})=>{
         if(!server)throw Error('no server');
         const over=signal&&new Promise((_,no)=>signal.addEventListener('abort',()=>no(signal.reason))),path=url.slice(5),answer=Promise.resolve().then(()=>server(path,body&&JSON.parse(body)))
