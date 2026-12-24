@@ -331,7 +331,8 @@ $('armPhone').onclick=task(async()=>{
   } finally {armInFlight=false;}
 });
 
-function addGenerated(name,paths,properties){const[x,y,mx,my]=bounds(paths);if(x<0||y<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('Shape exceeds the work area; reduce its size or change X/Y');add(name,paths,properties);}
+function checkInBed(paths){const[x,y,mx,my]=bounds(paths);if(x<0||y<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('Shape exceeds the work area; reduce its size or change X/Y');}
+function addGenerated(name,paths,properties){checkInBed(paths);add(name,paths,properties);}
 $('polygon').onclick=task(()=>{const[x,y,width,height]=shape(),sides=Number($('polygonSides').value),options={x,y,width,height,sides,bore:Number($('polygonBore').value),rotation:Number($('shapeRotation').value)};addGenerated(`${sides}-sided polygon`,CNCShapes.polygon(options));objects[selected].polygon=options;draw();});
 function gearOptions(){return {x:$('shapeX').value,y:$('shapeY').value,teeth:$('gearTeeth').value,module:$('gearModule').value,pressureAngle:$('gearPressure').value,backlash:$('gearBacklash').value,bore:$('gearBore').value,rotation:$('shapeRotation').value};}
 function gearSize(){const m=Number($('gearModule').value),z=Number($('gearTeeth').value);$('gearDiameter').value=(m*(z+2)).toFixed(3);}

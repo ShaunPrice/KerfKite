@@ -11,3 +11,26 @@ test('polygon side and hole edits preserve resized translated shape frame',()=>{
 test('legacy saved polygon can be edited without new metadata',()=>{const o=polygon();delete o.polygon;const r=editing.regenerate(o,{sides:9},680,240);assert.equal(r.paths.at(-1).length,10);close(center(r.paths),center(o.paths));});
 test('invalid parameters, edited nodes, depth data and out of bed keep original intact',()=>{const o=gear(),before=JSON.stringify(o);for(const update of [{teeth:3},{module:40},{bore:200}])assert.throws(()=>editing.regenerate(o,update,680,240));assert.equal(JSON.stringify(o),before);const changed=gear();changed.paths.at(-1)[3][0]+=1;assert.throws(()=>editing.regenerate(changed,{teeth:24},680,240),/vertices/);assert.throws(()=>editing.regenerate({...o,depths:[]},{teeth:24},680,240),/depth or power/);});
 test('actual input handler updates one selected object and clears stale preview',()=>{const els=new Map(),get=id=>{if(!els.has(id))els.set(id,{value:'',events:{},addEventListener(n,f){this.events[n]=f;}});return els.get(id);};get('width').value='680';get('height').value='240';const o=gear();let invalidated=0,drawn=0;const c=vm.createContext({CNCShapes:shapes,document:{},objects:[o],selected:0,$:get,draw(){drawn++;},gearSize(){},invalidate(){invalidated++;},message(){},window:{recordHistory(){}},console});vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../../studio/static/shape-editing.js'),'utf8'),c);get('gearTeeth').value='28';get('gearTeeth').events.input();assert.equal(c.objects.length,1);assert.equal(c.objects[0].gear.teeth,28);assert.equal(invalidated,1);assert.equal(drawn,1);const good=JSON.stringify(c.objects);get('gearTeeth').value='';get('gearTeeth').events.input();assert.equal(JSON.stringify(c.objects),good);assert.equal(invalidated,2);});
+
+// The page's own editing, over stand-ins, with a server the test answers for.
+const {Page}=require('./web-page.cjs');
+const square=(x,size=10)=>[[x,x],[x+size,x],[x+size,x+size],[x,x+size],[x,x]];
+async function editor(objects,answer){
+ const page=new Page({server:(path,body)=>answer?.(path,body)});await page.settle();
+ page.set({width:300,height:200});page.context.__objects=structuredClone(objects);page.get('objects=__objects;selected=0;invalidate();');
+ return Object.assign(page,{names:()=>page.json('objects.map(o=>o.name)')});
+}
+test('a relief made from artwork replaces that artwork and no other, or nothing',async()=>{
+ const relief={paths:[[[20,20],[50,20]]],path_depths:[[-1,-2]],surface:{x:20,y:20,width:30,height:30},warnings:[]};
+ let answered;const page=await editor([{name:'A',paths:[square(20,30)]},{name:'B',paths:[square(100)]}],path=>path==='artwork-relief'?new Promise(done=>{answered=()=>done(relief);}):undefined);
+ page.set({reliefResolution:32});
+ let made=page.press('raisedText');await page.settle();
+ page.get('selected=1;draw()');answered();await made;  // another object was chosen while the server worked
+ assert.deepEqual(page.names(),['B','raised relief · A']);assert.deepEqual(page.json('objects[1].depths'),relief.path_depths);
+ page.$('undo').onclick();assert.deepEqual(page.names(),['A','B']);  // one step, and never a relief without its depths
+ // A changed drawing, or a relief that does not fit, takes nothing away.
+ page.get('selected=0');made=page.press('raisedText');await page.settle();page.get("add('C',[[[1,1],[5,5]]])");answered();
+ await assert.rejects(made,/changed meanwhile/);assert.deepEqual(page.names(),['A','B','C']);
+ relief.paths=[[[20,20],[350,20]]];page.get('selected=0');made=page.press('raisedText');await page.settle();answered();
+ await assert.rejects(made,/exceeds the work area/);assert.deepEqual(page.names(),['A','B','C']);
+});
