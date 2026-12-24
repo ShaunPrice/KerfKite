@@ -1089,6 +1089,10 @@ public:
             if (path.empty() || path.back() != xy) path.push_back(xy);
             if (path.size() + source_points_ > kMaxPoints) throw ValueError("Simplify DXF curves to at most 100000 vertices");
         }
+        if (path.size() < 2 && (kind == "ARC" || kind == "ELLIPSE")) {
+            ++skipped[kind + " that ends where it starts"];  // some programs mean a full circle by it, others nothing
+            return;
+        }
         source_points_ += path.size();
         for (const std::vector<Point> &run : clipped(path, mask)) drawing_.path(layer + " \xc2\xb7 " + title(kind), layer, run);
         colour(layer);
