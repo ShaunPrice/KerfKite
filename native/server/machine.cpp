@@ -737,7 +737,7 @@ public:
         if (action == "resume") {
             const double now = options_.clock();
             if (!simulated_) check_timeouts(now);
-            if (error_ || (!ready_ && !recovering() && !ask_at_) || !paused_) throw RuntimeError("No resumable held job");
+            if (error_ || (active_ && !ready_ && !recovering()) || !paused_) throw RuntimeError("No resumable held job");
             if (!simulated_ && (!held_since_ || state_ != "Hold" || now - last_status_ > 2))
                 throw RuntimeError("Wait for a fresh, fully stopped feed hold before resuming");
             write("~");
@@ -1000,6 +1000,7 @@ private:
     void check_timeouts(double now) {
         if (!active_) {
             // Asking for the settings. A controller that never answers is asked again from time to time.
+            if (at_work(now)) sent_at_ = now;  // held, or moving still: it reads the question later
             if (sent_.empty() || now - sent_at_ <= options_.timeout) return;
             if (error_) {
                 forget_readback();

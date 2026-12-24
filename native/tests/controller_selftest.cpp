@@ -1705,6 +1705,16 @@ void held_while_connecting() {
         b.machine->command("reset", Json::object());  // and Stop too
         CHECK(b.until([](const Json &now) { return now.at("recoverable") == Json(true); }) && !b.firmware.spindle);
     }
+    // The same when the machine's hold button is pressed as its settings are asked for.
+    for (int late = 0; late < 40; ++late) {
+        GrblBench b;
+        b.pass(0.18 + 0.002 * late);
+        b.firmware.press('!');
+        CHECK(b.state("Hold", 2));
+        b.pass(25);
+        CHECK(b.firmware.resets == 0 && b.status().at("error").is_null() && refusal([&] { b.command("resume"); }).empty());
+        CHECK(b.ready() && b.state("Idle", 2));
+    }
 }
 
 #ifndef _WIN32
