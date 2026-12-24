@@ -1321,6 +1321,25 @@ void opened_while_resuming() {
     carried_out(b.firmware, lines);
 }
 
+void held_while_resuming() {
+    // The machine's own hold button, pressed just after Resume: the job is held, not thrown away.
+    const std::vector<std::string> lines = circle(1500, 0.2, 1500);
+    GrblBench b;
+    CHECK(b.ready());
+    b.machine->start(lines);
+    b.pass(2);
+    b.command("hold");
+    CHECK(b.state("Hold", 2));
+    b.command("resume");
+    b.pass(0.02);
+    b.firmware.press('!');
+    b.pass(40);
+    CHECK(text(b.status().at("state")) == "Hold" && b.status().at("error").is_null() && b.status().at("active") == Json(true));
+    CHECK(refusal([&] { b.command("resume"); }).empty());
+    CHECK(b.finished(60) && b.status().at("error").is_null() && b.firmware.resets == 0);
+    carried_out(b.firmware, lines);
+}
+
 void hold_of_a_locked_machine() {
     for (const bool during : {false, true}) {
         // Hold, pressed before or while the machine homes, neither stops the homing nor is taken for a hold that failed.
@@ -1676,6 +1695,7 @@ int main(int argc, char **argv) {
     first_reason();
     back_from_a_stop();
     opened_while_resuming();
+    held_while_resuming();
     hold_of_a_locked_machine();
     unheard_hold();
 #ifndef _WIN32

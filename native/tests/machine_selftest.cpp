@@ -344,13 +344,21 @@ void feed_hold() {
         finished(rig);
     }
     {
-        // An unacknowledged resume cannot send the next line.
+        // A resume that the controller does not follow cannot send the next line. The job is held again, and another resume answers for it.
         Rig rig("grbl");
+        std::string still;
         run_serial(rig, join({{{0.1, "<Hold:0>", command(rig, "hold")}, {0.1, "ok"}, {0.1, "<Hold:0>", command(rig, "resume")}},
-                              repeat(16, {1, "<Hold:0>"})}),
+                              repeat(16, {1, "<Hold:0>"}),
+                              {{0.1, "<Hold:0>", [&] {
+                                    still = text(rig.status().at("state"));
+                                    CHECK(rig.status().at("error").is_null() && rig.count("M5\n") == 1);
+                                    rig.machine->command("resume", Json::object());
+                                }},
+                               {0.1, "<Run>"}, {0.1, "ok"}, {0.1, "<Idle>"}}}),
                    {"M5", "M5"});
-        CHECK_TEXT(text(rig.status().at("error")), "Resume was not confirmed");
-        CHECK(rig.count("M5\n") == 1);
+        CHECK(still == "Hold");
+        CHECK(rig.count("~") == 2 && rig.count("M5\n") == 2);
+        finished(rig);
     }
     {
         // A feed hold while idle clears before the next job.

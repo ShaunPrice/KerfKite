@@ -954,7 +954,7 @@ private:
         }
         if (now - last_status_ > 3) {
             fault("Status timeout; job aborted");
-        } else if (!held_since_) {
+        } else if (!held_since_ && !(resume_requested_at_ && reported_ == "Hold")) {
             // An acknowledgement may wait for every move before it: M5 is answered when the cut has ended. The
             // controller is overdue when it neither answers nor says it is moving.
             const double answered = std::max(sent_at_, moving_at_), drained = std::max(drain_after_, moving_at_);
@@ -1104,9 +1104,11 @@ private:
             } else if (motion == "Hold" || motion == "Door") {
                 // What it said before it heard the resume, or that it restores its spindle first (Door:3). Any other word
                 // of the door is a new hold: it was opened before the machine ran.
-                const bool opened = status == "Door:1" || status == "Door:2" || (status == "Door:0" && now - *resume_requested_at_ >= 1);
+                // So is a hold that stays: the machine's hold button was pressed as soon.
+                const bool stays = (status == "Hold" || status == "Hold:0") && now - *resume_requested_at_ >= options_.timeout;
+                const bool opened = stays || status == "Door:1" || status == "Door:2" || (status == "Door:0" && now - *resume_requested_at_ >= 1);
                 if (!opened) return "Resuming";
-                resume_requested_at_.reset();
+                held_since_ = std::exchange(resume_requested_at_, std::nullopt);  // it has not moved since
                 hold_requested_at_ = now;
             }
         }
