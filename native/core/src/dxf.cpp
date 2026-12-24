@@ -347,9 +347,12 @@ void bulge_points(const Vec3 &p, const Vec3 &q, double bulge, const Affine &fram
     out.push_back(frame.apply(q));
 }
 
-// (end - start) % full, the whole turn when it is nothing but the ends differ; nothing when they are equal.
+// (end - start) % full, the whole turn when it is nothing but the ends differ; nothing when they are equal. Files round
+// their angles (6.28319, 6.28318530717959), and what differs from a turn by that alone is a turn: read as written, the
+// closed curve would be left open or, a little past the turn, be next to nothing.
 double span(double start, double end, double full) {
     if (start == end) return 0;
+    if (std::fabs(std::fabs(end - start) - full) <= 3e-6 * full) return full;
     const double value = pytrig::modulo(end - start, full);
     return value == 0 ? full : value;
 }

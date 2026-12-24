@@ -1390,6 +1390,31 @@ static void program_imports() {
            "the page count and the text skipped");
 }
 
+// A DXF of these entities ("0|LINE|8|Cut|10|0|..."), after sections of its own if any; as it ends without its last marks
+// when `whole` is false.
+static std::string dxf_of(const std::string &entities, const std::string &sections = std::string(), bool whole = true) {
+    std::string text = "0|SECTION|2|HEADER|9|$INSUNITS|70|4|0|ENDSEC|" + sections + "0|SECTION|2|ENTITIES|" + entities + (whole ? "0|ENDSEC|0|EOF|" : "");
+    std::replace(text.begin(), text.end(), '|', '\n');
+    return text;
+}
+static json dxf_read(const std::string &text) {
+    return kerfkite::program_import_call("program-import", json{{"name", "a.dxf"}, {"text", text}});
+}
+
+static void dxf_details() {
+    // A whole turn is one however its angles were rounded.
+    for (const char *end : {"6.283185307179586", "6.28318530717959", "6.2831853072", "6.283185", "6.28319"}) {
+        const json path = dxf_read(dxf_of("0|ELLIPSE|8|Cut|10|0|20|0|11|20|21|0|40|0.5|41|0|42|" + std::string(end) + "|")).at("objects").at(0).at("paths").at(0);
+        expect(path.size() > 40 && path.at(0) == path.at(path.size() - 1), std::string("a whole DXF ellipse to ") + end + " is a closed curve");
+    }
+    for (const char *ends : {"50|0|51|360.0000000001|", "50|45.0000000001|51|405|", "50|0|51|359.9999|"}) {
+        const json path = dxf_read(dxf_of("0|ARC|8|Cut|10|0|20|0|40|10|" + std::string(ends))).at("objects").at(0).at("paths").at(0);
+        expect(path.size() > 40 && path.at(0) == path.at(path.size() - 1), std::string("a whole DXF arc is a closed curve: ") + ends);
+    }
+    const json most = dxf_read(dxf_of("0|ARC|8|Cut|10|0|20|0|40|10|50|0|51|359|")).at("objects").at(0).at("paths").at(0);
+    expect(most.at(0) != most.at(most.size() - 1) && most.at(1).at(1).get<double>() > 0, "a DXF arc one degree short of a turn stays open and counter-clockwise");
+}
+
 // A one-page PDF written by hand, with what a file that departs from the usual form may hold, for the core's own
 // rules (own_rule): a wrong stream length, cross-reference entries of a looser form, no %%EOF, a page without
 // /Type, resources that are not there, a filter's data without its end marker, an unusual security handler.
@@ -1876,6 +1901,7 @@ int main() {
     solid_histories();
     cad_scripts();
     program_imports();
+    dxf_details();
     pdf_own_rules();
     bundle_imports();
     surfaces();
