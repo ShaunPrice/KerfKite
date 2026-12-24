@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 
@@ -210,6 +211,40 @@ std::string program_directory(const char *argv0) {
 
 #else
 
+namespace {
+
+// Where a pipe cannot be made with its ends already private, no program is started between the two steps.
+std::mutex starting;
+
+}  // namespace
+
+bool private_pipe(int ends[2]) {
+    std::lock_guard<std::mutex> hold(starting);
+#ifdef __linux__
+    if (::pipe2(ends, O_CLOEXEC) != 0) return false;
+#else
+    if (::pipe(ends) != 0) return false;
+    ::fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+    ::fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+#endif
+    // Above the standard descriptors and the two a browser gets, so that each move to one of those makes a new
+    // descriptor, which the program keeps.
+    for (int k = 0; k < 2; ++k) {
+        const int moved = ::fcntl(ends[k], F_DUPFD_CLOEXEC, 10);
+        ::close(ends[k]);
+        ends[k] = moved;
+    }
+    if (ends[0] >= 0 && ends[1] >= 0) return true;
+    for (int k = 0; k < 2; ++k)
+        if (ends[k] >= 0) ::close(ends[k]);
+    return false;
+}
+
+int spawn_program(pid_t *pid, const char *program, const posix_spawn_file_actions_t *actions, char *const argv[]) {
+    std::lock_guard<std::mutex> hold(starting);
+    return posix_spawn(pid, program, actions, nullptr, argv, environ);
+}
+
 struct ChildProcess::Handles {
     pid_t pid = -1;
     int input = -1, output = -1;
@@ -220,22 +255,19 @@ ChildProcess::ChildProcess(const std::string &program, const std::vector<std::st
     // posix_spawn reports a program that cannot run only where the C library and the kernel can tell it (older glibc
     // and user-mode emulators start a child that exits with 127 instead), so check first and refuse alike everywhere.
     if (::access(program.c_str(), X_OK) != 0) throw std::runtime_error("the relay could not be started");
+    // All four ends close in any other program the server starts, also one started at this moment on another thread:
+    // whoever held a copy of this one's input would keep it from seeing its end. The child's are moved to 0 and 1.
     int to_child[2], from_child[2];
-    if (::pipe(to_child) != 0) throw std::runtime_error("the relay's input could not be made");
-    if (::pipe(from_child) != 0) {
+    if (!private_pipe(to_child)) throw std::runtime_error("the relay's input could not be made");
+    if (!private_pipe(from_child)) {
         ::close(to_child[0]);
         ::close(to_child[1]);
         throw std::runtime_error("the relay's output could not be made");
     }
-    // The server's ends close in any program it starts later; the child's ends are moved to 0 and 1.
-    ::fcntl(to_child[1], F_SETFD, FD_CLOEXEC);
-    ::fcntl(from_child[0], F_SETFD, FD_CLOEXEC);
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, to_child[0], 0);
     posix_spawn_file_actions_adddup2(&actions, from_child[1], 1);
-    posix_spawn_file_actions_addclose(&actions, to_child[0]);
-    posix_spawn_file_actions_addclose(&actions, from_child[1]);
     std::vector<std::string> words;
     words.push_back(program);
     words.insert(words.end(), arguments.begin(), arguments.end());
@@ -243,7 +275,7 @@ ChildProcess::ChildProcess(const std::string &program, const std::vector<std::st
     for (std::string &word : words) argv.push_back(&word[0]);
     argv.push_back(nullptr);
     pid_t pid = -1;
-    const int failed = posix_spawn(&pid, program.c_str(), &actions, nullptr, argv.data(), environ);
+    const int failed = spawn_program(&pid, program.c_str(), &actions, argv.data());
     posix_spawn_file_actions_destroy(&actions);
     ::close(to_child[0]);
     ::close(from_child[1]);

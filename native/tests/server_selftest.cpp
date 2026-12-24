@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "child_process.hpp"
 #include "design_extra.hpp"
 #include "kerfkite/errors.hpp"
 #include "http.hpp"
@@ -1168,6 +1169,28 @@ void http_server_places() {
     worker.join();
 }
 
+// Programs started at the same moment on several threads hold their own pipes and no other's: with a copy of the
+// relay's input in another program, a pairing that ends would leave its relay running.
+void child_processes() {
+#ifdef __linux__
+    std::atomic<int> wrong{0};
+    std::vector<std::thread> threads;
+    for (int k = 0; k < 6; ++k)
+        threads.emplace_back([&] {
+            for (int i = 0; i < 40; ++i) {
+                ChildProcess child("/bin/sh", {"-c", "ls /proc/self/fd | wc -l; exec cat > /dev/null"});
+                std::string line;
+                // its three, and the listing's own
+                if (!child.readline(line, 20) || line != "4") ++wrong;
+                child.close_input();
+                if (!child.wait(20)) ++wrong;
+            }
+        });
+    for (std::thread &t : threads) t.join();
+    CHECK(wrong == 0);
+#endif
+}
+
 // ---- the assistant server over standard input and output ---------------------------------------------------
 
 // A client at the other end: next() gives each line to send, once the lines sent before have their answers.
@@ -1496,6 +1519,7 @@ int main(int argc, char **argv) {
     key_order_reading();
     pendant_tls();
     http_server();
+    child_processes();
     assistant_calls();
     http_server_lifetime();
     http_server_places();

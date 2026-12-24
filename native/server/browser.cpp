@@ -29,7 +29,6 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-extern char **environ;
 #endif
 
 #include "child_process.hpp"
@@ -297,19 +296,12 @@ Browser::Browser(const std::string &program, const std::vector<std::string> &arg
     state_->process = started.hProcess;
 #else
     int commands[2], answers[2];
-    if (::pipe(commands) != 0) throw std::runtime_error("the browser's pipe could not be made");
-    if (::pipe(answers) != 0) {
+    if (!private_pipe(commands)) throw std::runtime_error("the browser's pipe could not be made");
+    if (!private_pipe(answers)) {
         ::close(commands[0]);
         ::close(commands[1]);
         throw std::runtime_error("the browser's pipe could not be made");
     }
-    // Above the descriptors the child gets, so that each dup2 below makes a new descriptor without close-on-exec.
-    const auto high = [](int fd) {
-        const int moved = ::fcntl(fd, F_DUPFD_CLOEXEC, 10);
-        ::close(fd);
-        return moved;
-    };
-    for (int *fd : {&commands[0], &commands[1], &answers[0], &answers[1]}) *fd = high(*fd);
     state_->to_browser = commands[1];
     state_->from_browser = answers[0];
     posix_spawn_file_actions_t actions;
@@ -327,7 +319,7 @@ Browser::Browser(const std::string &program, const std::vector<std::string> &arg
     for (std::string &w : words) argv.push_back(&w[0]);
     argv.push_back(nullptr);
     pid_t pid = -1;
-    const int failed = ::access(program.c_str(), X_OK) != 0 ? ENOENT : posix_spawn(&pid, program.c_str(), &actions, nullptr, argv.data(), environ);
+    const int failed = ::access(program.c_str(), X_OK) != 0 ? ENOENT : spawn_program(&pid, program.c_str(), &actions, argv.data());
     posix_spawn_file_actions_destroy(&actions);
     ::close(commands[0]);
     ::close(answers[1]);
