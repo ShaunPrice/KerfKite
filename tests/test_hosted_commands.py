@@ -5,6 +5,7 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -30,6 +31,17 @@ class PasswordPromptTests(unittest.TestCase):
                         os.dup2(terminal, standard)
                     os.execv(WEB, [str(WEB), "--data-dir", data, "create-user", "ann"])  # noqa: S606
 
+                # As a terminal does, or a Mac holds the program back until what it wrote has been read.
+                def show(keyboard=keyboard):
+                    try:
+                        while os.read(keyboard, 256):
+                            pass
+                    except OSError:
+                        pass
+
+                shown = threading.Thread(target=show, daemon=True)
+                shown.start()
+
                 def echo(terminal=terminal):
                     return bool(termios.tcgetattr(terminal)[3] & termios.ECHO)
 
@@ -44,8 +56,9 @@ class PasswordPromptTests(unittest.TestCase):
                 status = os.waitpid(child, 0)[1]
                 self.assertTrue(os.WIFSIGNALED(status), "it goes on after " + str(ending))
                 self.assertTrue(echo(), "the terminal shows nothing that is typed after " + str(ending))
-                os.close(keyboard)
                 os.close(terminal)
+                shown.join(5)
+                os.close(keyboard)
 
 
 if __name__ == "__main__":

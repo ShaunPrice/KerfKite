@@ -1452,6 +1452,7 @@ private:
     bool pause() {
         if (options_.wait) {
             if (options_.wait()) return true;
+            stand_aside(waiting_);
         } else if (simulated_) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         } else {
@@ -2125,6 +2126,7 @@ private:
     bool pause() {
         if (options_.wait) {
             if (options_.wait()) return true;
+            stand_aside(waiting_);
         } else if (simulated_) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         } else {

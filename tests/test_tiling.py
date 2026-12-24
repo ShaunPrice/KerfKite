@@ -171,7 +171,12 @@ class TilingTests(unittest.TestCase):
         # Two layers with plunge feeds of their own: the second came down at the first one's.
         settings = dict(mode='router', width=600, height=300, feed=900, power=12000, safe=5, depth=1.5, step=1.5)
         for feeds in ((500, 60), (60, 500)):
-            job = generate({**settings, 'operations': [dict(plunge=f, paths=[[[20, 50 + f / 10], [520, 50 + f / 10]]]) for f in feeds]})
+            job = generate(
+                {
+                    **settings,
+                    'operations': [dict(plunge=f, paths=[[[20, 50 + f / 10], [520, 50 + f / 10]]]) for f in feeds],
+                }
+            )
             tile = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})['tiles'][1]
             down = [line for line in tile['lines'] if line.startswith('G1 Z')]
             self.assertEqual(down, [f'G1 Z-1.500 F{f}.0' for f in feeds])
@@ -188,7 +193,9 @@ class TilingTests(unittest.TestCase):
         job = generate({**settings, 'operations': [dict(operation='line', paths=[[[20, 20], [80, 20]]]), drill]})
         for lines, count in ((job['lines'], 1), (generate({**settings, **drill})['lines'], 0)):
             answer = call('tile', {'lines': lines, 'tile_width': 200, 'tile_height': 150})
-            self.assertEqual([(t['column'], t['row'], t['holes']) for t in answer['tiles']], [(0, 0, 1), (1, 0, 1), (2, 1, 1)])
+            self.assertEqual(
+                [(t['column'], t['row'], t['holes']) for t in answer['tiles']], [(0, 0, 1), (1, 0, 1), (2, 1, 1)]
+            )
             self.assertEqual([round(t['cut_length']) for t in answer['tiles']], [60 * count, 0, 0])
             for tile, (x, y) in zip(answer['tiles'], holes):
                 ox, oy = tile['origin']
@@ -338,11 +345,18 @@ class OtherHeadsTests(unittest.TestCase):
         # A fill with upright rows every 0.5 mm has one at X200, where both tiles burnt it. So with a contour's side on
         # an edge, and a hole drilled on a corner, which four tiles have in common.
         settings = dict(paths=[[[150, 20], [250, 20], [250, 140], [150, 140], [150, 20]]], interval=0.5, hatch_angle=90)
-        for changes in (dict(operation='fill', **settings), dict(paths=[[[20, 20], [200, 20], [200, 150], [20, 150], [20, 20]], [[300, 100], [500, 280]]])):
+        for changes in (
+            dict(operation='fill', **settings),
+            dict(paths=[[[20, 20], [200, 20], [200, 150], [20, 150], [20, 20]], [[300, 100], [500, 280]]]),
+        ):
             job = generate(self.project('laser', **changes))
             answer = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})
             self.assertAlmostEqual(sum(tile['cut_length'] for tile in answer['tiles']), job['cut_length'], delta=0.05)
-        job = generate(self.project('router', operation='drill', tool_diameter=3, paths=[[[200, 150], [200, 150]], [[400, 200], [400, 200]]]))
+        job = generate(
+            self.project(
+                'router', operation='drill', tool_diameter=3, paths=[[[200, 150], [200, 150]], [[400, 200], [400, 200]]]
+            )
+        )
         answer = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})
         self.assertEqual([(t['column'], t['row'], t['holes']) for t in answer['tiles']], [(0, 0, 1), (1, 1, 1)])
 

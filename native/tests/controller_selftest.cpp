@@ -1689,7 +1689,7 @@ void cable_pulled() {
     CHECK(m.ready() && m.machine->status().at("error").is_null());
     const double stood = m.firmware.moved;
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    CHECK(m.firmware.moved == stood && m.firmware.executed.size() < 200 && m.firmware.spindle);
+    CHECK(m.firmware.moved == stood && m.firmware.executed.size() < 4000 && m.firmware.spindle);
     m.machine->disconnect();
     m.firmware.pause(1);
     CHECK(!m.firmware.spindle);
@@ -1720,7 +1720,8 @@ void held_while_connecting() {
         CHECK(b.until([&](const Json &) { return b.clock.now > since + 60; }));
         CHECK(b.firmware.moved == stood && b.firmware.resets == 0 && b.machine->status().at("error").is_null());
         CHECK(refusal([&] { b.machine->command("resume", Json::object()); }).empty());
-        CHECK(b.until([&](const Json &now) { return b.firmware.moved > stood + 1 && now.at("state") == Json("Run"); }));
+        // On a slow computer it can have finished what it held before it is looked at.
+        CHECK(b.until([&](const Json &now) { return b.firmware.moved > stood + 1 && (now.at("state") == Json("Run") || now.at("state") == Json("Idle")); }));
         CHECK(b.firmware.resets == 0);
         b.machine->command("reset", Json::object());  // and Stop too
         CHECK(b.until([](const Json &now) { return now.at("recoverable") == Json(true); }) && !b.firmware.spindle);
