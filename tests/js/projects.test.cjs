@@ -47,6 +47,12 @@ test('a project saved again as it was keeps its earlier saves',async()=>{
  let [row]=records.values();assert.deepEqual(row.revisions.map(r=>r.document.objects[0].name),['First']);
  c.objects[0].name='Third';await c.CNCProjects.save();[row]=records.values();assert.deepEqual(row.revisions.map(r=>r.document.objects[0].name),['Second','First']);
 });
+test('Ctrl+S takes what was typed into the field that has the keyboard',async()=>{
+ const {context:c,records,listeners}=harness();await settle();
+ const calls=[];c.document.activeElement={blur(){calls.push('blur');c.objects[0].name='Typed';c.invalidate();},focus(){calls.push('focus');}};
+ listeners.get('document keydown')({ctrlKey:true,key:'s',preventDefault(){}});await settle();
+ assert.deepEqual(calls,['blur','focus']);assert.equal([...records.values()][0].document.objects[0].name,'Typed');
+});
 test('declining replacement preserves unsaved design and imports still enforce size limit',async()=>{
  const {context:c,$}=harness();await settle();$('projectName').value='Unsaved';c.confirm=()=>false;
  await c.loadFile(new File([JSON.stringify({format:'pi-cnc-studio/1',objects:[],settings:{}})],'empty.json'),'project');assert.equal(c.objects.length,1);
