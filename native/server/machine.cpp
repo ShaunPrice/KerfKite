@@ -627,22 +627,27 @@ public:
         Turn hold(m_, waiting_);
         if (!connected_) throw RuntimeError("Connect first");
         if (action == "reset") {
-            if (simulated_) write("\x18");
-            else soft_reset();
+            // Nothing more is sent, whether or not the port takes the reset.
             clear();
             ready_ = simulated_;
             state_ = simulated_ ? "Idle" : "Stopped";
             if (simulated_) {
                 error_.reset();
-            } else {
-                error_ = "Stopped. Check the machine, then use Unlock or Home before going on.";
+                return;
+            }
+            error_ = "Stopped. Check the machine, then use Unlock or Home before going on.";
+            log_.append(*error_);
+            forget_readback();
+            try {
+                soft_reset();
+            } catch (const std::exception &e) {
+                error_ = std::string("The stop could not be sent (") + e.what() + "). Use the machine's own emergency stop";
                 log_.append(*error_);
-                forget_readback();
+                throw RuntimeError(*error_);
             }
             return;
         }
         if (action == "hold") {
-            write("!");
             if (simulated_) {
                 if (active_) {
                     paused_ = true;
@@ -655,6 +660,12 @@ public:
                 resume_requested_at_.reset();
                 paused_ = true;
                 state_ = "Hold requested";
+            }
+            try {
+                write("!");
+            } catch (const std::exception &e) {
+                fault(std::string("The feed hold could not be sent (") + e.what() + "); job aborted");
+                throw RuntimeError(*error_);
             }
             return;
         }

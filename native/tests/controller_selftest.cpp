@@ -1144,6 +1144,47 @@ void marlin_homes() {
     CHECK(m.finished(5) && m.status().at("position_lost") == Json(false));
 }
 
+// A link that does not take what is written to it, for as long as it is stuck.
+class StuckLink : public emulated::EmulatedLink {
+public:
+    StuckLink(emulated::Firmware &firmware, std::atomic<bool> &stuck) : EmulatedLink(firmware, 0.01), stuck_(stuck) {}
+    void write(const std::string &bytes) override {
+        if (stuck_ && (bytes == "\x18" || bytes == "!" || bytes == "M112\n")) throw std::runtime_error("Write timeout");
+        EmulatedLink::write(bytes);
+    }
+
+private:
+    std::atomic<bool> &stuck_;
+};
+
+void stop_that_cannot_be_written() {
+    // The port does not take the stop: nothing more is sent all the same, and the stop is sent again.
+    for (const char *action : {"reset", "hold"}) {
+        emulated::Clock clock;
+        emulated::Grbl firmware(clock, emulated::GrblSetup());
+        Gate gate(firmware, clock);
+        std::atomic<bool> stuck{false};
+        MachineOptions options = gate.options(true);
+        options.open = [&](const std::string &) { return std::make_unique<StuckLink>(firmware, stuck); };
+        const std::unique_ptr<Machine> machine = grbl_machine(options, {"$I"});
+        machine->connect("FAKE");
+        CHECK(gate.until([&] { return machine->status().at("ready") == Json(true); }, 10));
+        machine->start(circle(3000, 0.2, 1500));
+        gate.until([] { return false; }, 2);
+        stuck = true;
+        refusal([&] { machine->command(action, Json::object()); });
+        const size_t sent = firmware.executed.size();
+        gate.until([] { return false; }, 0.5);
+        stuck = false;
+        gate.until([] { return false; }, 20);
+        CHECK(firmware.executed.size() < sent + 40);
+        CHECK(machine->status().at("active") == Json(false) && !machine->status().at("error").is_null());
+        CHECK(firmware.resets == 1 && firmware.state() != "Run");
+        gate.open();
+        machine->disconnect();
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1173,6 +1214,7 @@ int main() {
     inches();
     temporary_zero();
     marlin_homes();
+    stop_that_cannot_be_written();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
