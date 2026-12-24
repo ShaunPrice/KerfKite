@@ -429,9 +429,10 @@ Macros::Macros(Editor &editor) : editor_(editor), library_(machine::starter_macr
                          [this] {
                              const std::string name = text(list_->currentText());
                              if (name.empty() || !editor_.ask_yes("Delete the macro " + list_->currentText() + "?")) return;
-                             Json next = library_;
+                             Json next = stored();
+                             const Json all = next.at("macros");
                              next["macros"] = Json::array();
-                             for (const Json &each : library_.at("macros"))
+                             for (const Json &each : all)
                                  if (string_of(each, "name") != name) next["macros"].push_back(each);
                              store(std::move(next));
                              show_macros();
@@ -465,6 +466,16 @@ void Macros::show_macros(const QString &name) {
     text_->setPlainText(text(string_of(current, "text")));
 }
 
+// What is kept now: another window of the program may have added to it since this one read it.
+Json Macros::stored() const {
+    try {
+        const Json saved = editor_.store().read(kMacroStore);
+        if (!saved.is_null()) return machine::macro_library(saved);
+    } catch (const std::exception &) {
+    }
+    return library_;
+}
+
 void Macros::store(Json library) {
     library_ = std::move(library);
     try {
@@ -478,7 +489,7 @@ void Macros::save() {
     try {
         const Json made = machine::macro(Json{{"name", text(name_->text())}, {"text", text(text_->toPlainText())}});
         const QString name = text(string_of(made, "name"));
-        Json next = library_;
+        Json next = stored();
         Json *same = nullptr;
         for (Json &each : next["macros"])
             if (text(string_of(each, "name")).toLower() == name.toLower()) same = &each;

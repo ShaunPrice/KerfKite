@@ -223,6 +223,54 @@ void damaged_stores() {
     window.document().mark_saved();
 }
 
+// The program open twice on one computer: what one window adds to a library stays when the other adds to it as well.
+void two_windows() {
+    QTemporaryDir folder;
+    Workstation one(false), two(false);
+    MainWindow first(one, folder.path()), second(two, folder.path());
+    MainWindow *windows[] = {&first, &second};
+    QTimer yes;
+    QObject::connect(&yes, &QTimer::timeout, [] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) box->button(QMessageBox::Yes)->click();
+    });
+    yes.start(5);
+    const auto press = [](MainWindow &window, const char *name) { window.findChild<QPushButton *>(name)->click(); };
+    for (int i = 0; i < 2; ++i) {
+        MainWindow &window = *windows[i];
+        const QString name = i ? "Second" : "First";
+        window.show();
+        window.findChild<QLineEdit *>("toolLibraryName")->setText(name);
+        press(window, "toolLibrarySave");
+        window.findChild<QLineEdit *>("setupMacroName")->setText(name);
+        press(window, "setupMacroSave");
+        window.findChild<QLineEdit *>("machine-name")->setText(name);
+        press(window, "machine-save");
+        press(window, "rectangle");
+        window.findChild<QAction *>("save_template")->trigger();
+        window.findChild<QLineEdit *>("templateName")->setText(name);
+        press(window, "confirmTemplate");
+    }
+    first.findChild<QDoubleSpinBox *>("toolLibraryMaxRpm")->setValue(20000);  // written with the tools, too
+    Store store(folder.path());
+    const auto names = [&](const char *file, const char *list) {
+        const Json all = store.read(file);
+        QStringList out;
+        for (const Json &each : list ? all.at(list) : all) out << text(string_of(each, "name"));
+        return out;
+    };
+    for (const auto &[file, list] : {std::pair<const char *, const char *>{"tool-library", "tools"}, {"sender-macros", "macros"}, {"machines", nullptr}, {"template-library", "custom"}}) {
+        const QStringList all = names(file, list);
+        if (!all.contains("First") || !all.contains("Second")) check(false, qPrintable(QString(file) + ": " + all.join(", ")), __LINE__);
+    }
+    // And what one takes out, the other does not bring back.
+    auto *tools = second.findChild<QComboBox *>("toolLibraryTool");
+    tools->setCurrentIndex(tools->findData("First"));
+    press(second, "toolLibraryDelete");
+    press(first, "toolLibrarySave");
+    CHECK(names("tool-library", "tools").contains("Second"));
+    for (MainWindow *window : windows) window->document().mark_saved();
+}
+
 // A name in any script, with spaces and quotes, in every place a file is read or written.
 void any_file_name() {
     Bench b(false);
@@ -629,6 +677,7 @@ void test_whole() {
     numbers_typed();
     drafts();
     damaged_stores();
+    two_windows();
     any_file_name();
     in_any_order();
 }

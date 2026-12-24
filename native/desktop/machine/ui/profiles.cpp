@@ -84,16 +84,8 @@ Profiles::Profiles(Editor &editor) : editor_(editor) {
     info_->setObjectName("machine-info");
 
     try {
-        const Json saved = editor_.store().read(kLibrary);
-        if (!saved.is_null()) {
-            if (!saved.is_array() || saved.size() > 64) throw ValueError("");
-            for (const Json &each : saved) {
-                if (!machine::own_id(string_of(each, "id"))) throw ValueError("");
-                profiles_.push_back(with_id(string_of(each, "id"), machine::profile(each)));
-            }
-        }
+        profiles_ = stored();
     } catch (const std::exception &) {
-        profiles_.clear();
         info_->setText("The machine library on this computer could not be read.");
     }
     editor_.workstation().ask("GET", "/api/profiles", Json(), [this](const Json &answer) {
@@ -186,6 +178,27 @@ Json Profiles::read() const {
     return machine::profile(raw);
 }
 
+// What is kept now: another window of the program may have added to it since this one read it.
+std::vector<Json> Profiles::stored() const {
+    std::vector<Json> out;
+    const Json saved = editor_.store().read(kLibrary);
+    if (saved.is_null()) return out;
+    if (!saved.is_array() || saved.size() > 64) throw ValueError("The machine library on this computer could not be read.");
+    for (const Json &each : saved) {
+        if (!machine::own_id(string_of(each, "id"))) throw ValueError("The machine library on this computer could not be read.");
+        out.push_back(with_id(string_of(each, "id"), machine::profile(each)));
+    }
+    return out;
+}
+
+std::vector<Json> Profiles::latest() const {
+    try {
+        return stored();
+    } catch (const std::exception &) {
+        return profiles_;
+    }
+}
+
 void Profiles::store(std::vector<Json> profiles) {
     if (profiles.size() > 64) throw ValueError("The library holds up to 64 profiles.");
     editor_.store().write(kLibrary, Json(profiles));
@@ -248,7 +261,7 @@ void Profiles::save(bool update) {
         const Json profile = read();
         check_bed(profile);
         const std::string id = update ? current() : new_id();
-        std::vector<Json> next = profiles_;
+        std::vector<Json> next = latest();
         const auto at = std::find_if(next.begin(), next.end(), [&](const Json &each) { return string_of(each, "id") == id; });
         if (!update) next.push_back(with_id(id, profile));
         else if (at == next.end()) throw ValueError("Select a local profile to update.");
@@ -266,8 +279,8 @@ void Profiles::forget() {
     editor_.act([&] {
         const Json profile = *chosen;
         std::vector<Json> next;
-        for (const Json &each : profiles_)
-            if (each != profile) next.push_back(each);
+        for (const Json &each : latest())
+            if (string_of(each, "id") != string_of(profile, "id")) next.push_back(each);
         store(std::move(next));
         restore();
     });
@@ -342,7 +355,7 @@ void Profiles::take_up(const Json &description, const Json &profile, bool use) {
     const bool here = string_of(editor_.document().extra("machineProfile"), "id") == string_of(given, "id");
     if (use && !here) check_bed(given);
     if (!known) {
-        std::vector<Json> next = profiles_;
+        std::vector<Json> next = latest();
         next.push_back(given);
         store(std::move(next));
     }
