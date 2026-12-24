@@ -261,13 +261,17 @@ public:
     void letters(const std::string &names) { letters_ = names; }
 
     // The controller does not know where it stands on X, Y and Z.
-    void lose() { lost_ = 7; }
+    void lose() {
+        lost_ = 7;
+        homed_ = false;
+    }
 
     // Homed: it knows again, but may count from another place than before.
     void homed() {
         lost_ = 0;
-        moved_ |= homing_;
-        homing_ = 0;
+        moved_ |= homing_ | unhomed_;
+        homing_ = unhomed_ = 0;
+        homed_ = true;
     }
 
     // Marlin has homed: on the axes it did, G92 is forgotten and the zero is where the machine homed to.
@@ -320,6 +324,7 @@ public:
                 if (word.first == 'Z') zero_with_tool_ = tool_length_;
                 lost_ &= ~axis;
                 moved_ &= ~axis;
+                unhomed_ = homed_ ? unhomed_ & ~axis : unhomed_ | (axis & 7);
                 continue;
             }
             const std::string key = lower(std::string("m92 ") + word.first), value = fixed(word.second, 6);
@@ -427,6 +432,8 @@ private:
     int lost_ = 0;    // the controller itself does not know: homing answers for it
     int moved_ = 0;   // it knows, and work zero is elsewhere: only setting it again answers for it
     int homing_ = 0;  // the same from the next homing on
+    bool homed_ = true;  // since the controller last lost its position, or it has not said that it did
+    int unhomed_ = 0;    // zero was set when it had: it counted from anywhere then, and homing makes it count from elsewhere
     int temporary_ = 0;  // set with G92: Grbl forgets it when it is reset
     bool tool_length_ = false, zero_with_tool_ = false;  // the same of G43.1
     std::map<std::string, std::string> known_;  // the settings, by their names in lower case

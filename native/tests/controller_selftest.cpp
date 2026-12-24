@@ -1204,6 +1204,31 @@ void switched_off() {
     }
 }
 
+void homed_after_zero() {
+    // Unlocked instead of homed, and work zero set: homing then makes the controller count from elsewhere, and the zero moves.
+    emulated::GrblSetup setup;
+    setup.homing = true;
+    setup.homing_seconds = 2;
+    GrblBench b(setup);
+    const auto does = [&](const char *name) {
+        b.command(name);
+        CHECK(b.finished(10) && b.state("Idle", 2));
+        return b.status().at("position_lost") == Json(true);
+    };
+    CHECK(b.state("Alarm") && b.ready());
+    CHECK(does("unlock") && !does("zero"));
+    const double origin = b.firmware.offset[2], stood = b.firmware.where(2);
+    CHECK(does("home"));
+    CHECK(b.firmware.offset[2] == origin && b.firmware.where(2) != stood);
+    // Set on a machine that has homed it stays, through a stop in a move too, once homed again.
+    CHECK(!does("zero") && !does("home"));
+    b.machine->start({"G0 X50", "G1 X100 F500"});
+    b.pass(2);
+    b.command("reset");
+    CHECK(b.until([&] { return b.status().at("recoverable") == Json(true); }, 5) && b.status().at("position_lost") == Json(true));
+    CHECK(!does("home"));
+}
+
 void tool_length() {
     // Z zero set while a macro's G43.1 was in use: a reset, or G49, takes the length away and Z zero is elsewhere.
     for (const bool stop : {true, false}) {
@@ -1931,6 +1956,7 @@ int main(int argc, char **argv) {
     temporary_zero();
     marlin_touch_plate();
     switched_off();
+    homed_after_zero();
     tool_length();
     marlin_homes();
     stop_that_cannot_be_written();
