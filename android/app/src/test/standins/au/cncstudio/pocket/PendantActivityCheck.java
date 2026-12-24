@@ -2,6 +2,13 @@ package au.cncstudio.pocket;
 
 import android.os.Looper;
 import android.widget.EditText;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.KeyStore;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 
 /**
  * Runs the pendant screen itself against a receiver on the loopback interface, with stand-ins for the parts of
@@ -123,8 +130,32 @@ public final class PendantActivityCheck {
         }
     }
 
+    /** After pairing is switched off and on in Studio, the phone says that it needs the new link. */
+    private static void anotherCertificate() throws Exception {
+        Path store = Files.createTempDirectory("pocket").resolve("receiver.p12");
+        new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair", "-keyalg", "EC", "-alias", "receiver",
+                "-dname", "CN=receiver", "-storetype", "PKCS12", "-storepass", "receiver", "-keystore", store.toString())
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor();
+        KeyStore keys = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(store)) { keys.load(in, "receiver".toCharArray()); }
+        KeyManagerFactory managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        managers.init(keys, "receiver".toCharArray());
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(managers.getKeyManagers(), null, null);
+        try (Receiver receiver = new Receiver(context.getServerSocketFactory())) {
+            Pendant screen = new Pendant();
+            Looper.run(() -> {
+                Screen.find(screen.activity.content, EditText.class).get(0).setText(receiver.link().replace("http:", "https:") + "&fp=" + "0".repeat(64));
+                return screen.button("Pair").tap();
+            });
+            Screen.until(() -> screen.says("Status unavailable"), 5000, "a receiver with another certificate");
+            Screen.check(Looper.run(() -> screen.says("Copy a fresh link from Studio")), "the phone did not say that it needs the new link");
+            screen.leave();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Screen.run("pendant screen checks", PendantActivityCheck::stopAgainAfterNoAnswer, PendantActivityCheck::stopWhileLeaving,
-                PendantActivityCheck::stopWarningStays, PendantActivityCheck::oldStatusIsNotShown);
+                PendantActivityCheck::stopWarningStays, PendantActivityCheck::oldStatusIsNotShown, PendantActivityCheck::anotherCertificate);
     }
 }

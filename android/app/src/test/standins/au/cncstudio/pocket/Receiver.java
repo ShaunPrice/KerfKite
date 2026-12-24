@@ -8,12 +8,13 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import javax.net.ServerSocketFactory;
 import org.json.JSONObject;
 
 /** A Studio phone listener for the checks: it gives the status it is told to, and records what the phone sends. */
 final class Receiver implements AutoCloseable {
     static final String TOKEN = "abcdefghijklmnopqrstuvwxyzABCDEF_-0123456789";
-    private final ServerSocket socket = new ServerSocket(0, 64, InetAddress.getLoopbackAddress());
+    private final ServerSocket socket;
     /** The actions that arrived, in order. */
     final List<String> actions = new CopyOnWriteArrayList<>();
     /** While true every request is read and none is answered, as on a link that has died. */
@@ -23,7 +24,9 @@ final class Receiver implements AutoCloseable {
     volatile boolean active;
     volatile int statuses;
 
-    Receiver() throws IOException {
+    Receiver() throws IOException { this(ServerSocketFactory.getDefault()); }
+    Receiver(ServerSocketFactory sockets) throws IOException {
+        socket = sockets.createServerSocket(0, 64, InetAddress.getLoopbackAddress());
         Thread thread = new Thread(() -> {
             while (true) {
                 try {

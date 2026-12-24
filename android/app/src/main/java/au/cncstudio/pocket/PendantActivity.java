@@ -276,6 +276,8 @@ public final class PendantActivity extends Activity {
     }
     private static String readable(Exception e){
         if(e instanceof org.json.JSONException)return "The monitor returned an unreadable response.";
+        // Pocket's own answer about the certificate of the pairing link, which TLS wraps in one of its errors.
+        for(Throwable cause=e;cause!=null;cause=cause.getCause())if(cause instanceof PinnedTls.Refused)return cause.getMessage();
         if(e instanceof javax.net.ssl.SSLException)return "Check the monitor certificate, trusted CA and server name.";
         if(e instanceof java.net.SocketTimeoutException)return "The receiver timed out.";
         if(e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException)return "Check the monitor address and network connection.";
