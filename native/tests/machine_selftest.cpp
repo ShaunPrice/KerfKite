@@ -1524,6 +1524,22 @@ void simulated_macros() {
     after({"G2 X10 Y0 I5 J0 F500", "G4 P0"}, 10, 0, 25.4);
     after({"G53 G0 X0"}, -15, 0, 25.4);
     c->disconnect();
+
+    const std::unique_ptr<Machine> m = marlin_machine(MachineOptions());
+    m->connect("simulator");
+    const auto stands = [&](const std::vector<std::string> &lines, double x, double y, double z) {
+        m->start(lines);
+        CHECK(wait_until([&] { return m->status().at("active") == Json(false); }));
+        const Json at = m->setup_report().at("position");
+        CHECK(at.at(0) == Json(x) && at.at(1) == Json(y) && at.at(2) == Json(z));
+    };
+    stands({"G0X5Y2"}, 5, 2, 0);
+    stands({"G01 X10 F500", "G02 X12 Y6 I1 J2"}, 12, 6, 0);
+    stands({"G91", "G0Z3", "G90"}, 12, 6, 3);
+    stands({"G91 G0 X5"}, 12, 6, 3);  // Marlin reads one command on a line
+    stands({"G90", "G28 X"}, 0, 6, 3);
+    stands({"G28"}, 0, 0, 0);
+    m->disconnect();
 }
 
 }  // namespace

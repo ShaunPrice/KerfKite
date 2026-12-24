@@ -1753,27 +1753,23 @@ private:
 
     // The replies of the simulated firmware to one line, before its ok; an "Error:" reply stands in place of the ok.
     std::vector<std::string> simulate(const std::string &line) {
-        const std::vector<std::string> parts = split_space(line);
-        if (parts.empty()) return {};
-        const std::string &code = parts[0];
-        double value[3] = {0, 0, 0}, feed = 0;
+        // As Marlin reads it: the line's first word is the command, however it is spaced, and what follows belongs to it.
+        const std::vector<std::pair<char, double>> words = words_of(upper(line));
+        if (words.empty()) return {};
+        char code_text[40];
+        std::snprintf(code_text, sizeof code_text, "%c%g", words[0].first, words[0].second);
+        const std::string code = code_text;
+        double value[3] = {0, 0, 0};
         bool has[3] = {false, false, false};
-        for (size_t i = 1; i < parts.size(); ++i) {
-            const std::string &word = parts[i];
-            const size_t k = std::string("XYZ").find(word[0]);
-            double parsed = 0;
-            if (word.size() < 2 || !python_float(word.substr(1), parsed)) continue;
-            if (k != std::string::npos) {
-                value[k] = parsed;
-                has[k] = true;
-            } else if (word[0] == 'F') {
-                feed = parsed;
-            }
+        for (size_t i = 1; i < words.size(); ++i) {
+            const size_t k = std::string("XYZ").find(words[i].first);
+            if (k == std::string::npos) continue;
+            value[k] = words[i].second;
+            has[k] = true;
         }
-        (void)feed;
         if (code == "G91" || code == "G90") {
             sim_.relative = code == "G91";
-        } else if (code == "G0" || code == "G1") {
+        } else if (code == "G0" || code == "G1" || code == "G2" || code == "G3") {
             for (int k = 0; k < 3; ++k)
                 if (has[k]) sim_.at[k] = sim_.relative ? sim_.at[k] + value[k] : value[k];
         } else if (code == "G92") {
@@ -1783,7 +1779,9 @@ private:
                     sim_.at[k] = value[k];
                 }
         } else if (code == "G28") {
-            for (int k = 0; k < 3; ++k) sim_.at[k] = 0, sim_.origin[k] = 0;
+            const bool all = line.find_first_of("XYZxyz") == std::string::npos;
+            for (int k = 0; k < 3; ++k)
+                if (all || line.find("XYZ"[k]) != std::string::npos) sim_.at[k] = 0, sim_.origin[k] = 0;
         } else if (code == "G38.2") {
             int probed = -1, count = 0;
             for (int k = 0; k < 3; ++k)
