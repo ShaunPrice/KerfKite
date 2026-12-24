@@ -1173,17 +1173,22 @@ void http_server_places() {
 // relay's input in another program, a pairing that ends would leave its relay running.
 void child_processes() {
 #ifdef __linux__
+    // How many descriptors a program has: the count when it is started alone, whatever this one was started with.
+    const auto descriptors = [](std::string &count) {
+        ChildProcess child("/bin/sh", {"-c", "ls /proc/self/fd | wc -l; exec cat > /dev/null"});
+        const bool told = child.readline(count, 20);
+        child.close_input();
+        return told && child.wait(20);
+    };
+    std::string alone;
+    CHECK(descriptors(alone) && !alone.empty());
     std::atomic<int> wrong{0};
     std::vector<std::thread> threads;
     for (int k = 0; k < 6; ++k)
         threads.emplace_back([&] {
             for (int i = 0; i < 40; ++i) {
-                ChildProcess child("/bin/sh", {"-c", "ls /proc/self/fd | wc -l; exec cat > /dev/null"});
-                std::string line;
-                // its three, and the listing's own
-                if (!child.readline(line, 20) || line != "4") ++wrong;
-                child.close_input();
-                if (!child.wait(20)) ++wrong;
+                std::string count;
+                if (!descriptors(count) || count != alone) ++wrong;
             }
         });
     for (std::thread &t : threads) t.join();
