@@ -60,11 +60,16 @@ Json lesson_check(const Json &lines, double clamp_y) {
     return out;
 }
 
-Json stock_request(const Json &preview, const Json &settings, const std::string &relief_tool) {
+Json stock_request(const Json &preview, const Json &project, const std::string &relief_tool) {
     if (preview.is_null()) refuse("Generate a preview first");
-    if (words(settings, "mode") != "router") refuse("Stock removal preview is for router jobs");
+    if (words(project, "mode") != "router") refuse("Stock removal preview is for router jobs");
+    // Every operation of a job has the one tool, which an object or a layer may bring: the CAM settings can stand at another.
+    Json cut = project;
+    if (const Json *operations = member(project, "operations"); operations && !operations->empty())
+        for (const auto &item : operations->at(0).items()) cut[item.key()] = item.value();
+    const std::string shape = words(cut, "operation") == "vcarve" ? std::string("v") : words(cut, "tool_shape", relief_tool);
     const Json *tool = member(preview, "simulation_tool");
-    const double given = tool ? number(*tool, "diameter") : 0, diameter = tool && given != 0 ? given : number(settings, "tool_diameter"), radius = diameter / 2;
+    const double given = tool ? number(*tool, "diameter") : 0, diameter = tool && given != 0 ? given : number(cut, "tool_diameter"), radius = diameter / 2;
     const Json &box = preview.at("bounds");
     const double x = std::max(0.0, box.at(0).get<double>() - radius), y = std::max(0.0, box.at(1).get<double>() - radius);
     Json out = Json::object();
@@ -74,9 +79,9 @@ Json stock_request(const Json &preview, const Json &settings, const std::string 
     out["width"] = box.at(2).get<double>() + radius - x;
     out["height"] = box.at(3).get<double>() + radius - y;
     out["tool_diameter"] = diameter;
-    out["tool_shape"] = tool && member(*tool, "shape") ? words(*tool, "shape") : words(settings, "operation") == "vcarve" ? std::string("v") : relief_tool;
-    out["v_angle"] = tool ? number(*tool, "angle", number(settings, "v_angle")) : number(settings, "v_angle");
-    out["stock_thickness"] = number(settings, "stock_thickness");
+    out["tool_shape"] = tool && member(*tool, "shape") ? words(*tool, "shape") : shape;
+    out["v_angle"] = tool && member(*tool, "angle") ? number(*tool, "angle") : number(cut, shape == "drill" ? "drill_point_angle" : "v_angle");
+    out["stock_thickness"] = number(project, "stock_thickness");
     out["resolution"] = 48;
     return out;
 }

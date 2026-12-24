@@ -310,11 +310,16 @@ test('tiles, clearance and the simulated stock',{skip:none},async()=>{
   }
   // The stock of a preview: the request the 3D preview's button makes.
   const advanced=source('advanced-editor.js'),a=advanced.indexOf("await api('simulate',")+"await api('simulate',".length,literal=advanced.slice(a,advanced.indexOf(');if(preview!==made)',a));
-  const setup=advanced.slice(advanced.indexOf('const tool=preview.simulation_tool'),advanced.indexOf('const stock=await'));
-  for(const change of [{},{operation:'vcarve',v_angle:90},{operation:'drill',tool_diameter:30}]){
-    const s={...settings,...change},preview=await post('generate',assemble(s,change.operation?[{name:'a',paths:[Array.from({length:65},(_,i)=>[40+15*Math.cos(i*Math.PI/32),40+15*Math.sin(i*Math.PI/32)]).map((p,i,all)=>i===64?all[0]:p)]}]:objects));
-    const want=vm.runInNewContext(`${setup};(${literal})`,{preview,$:id=>({value:id==='reliefTool'?'ball':s[id]})});
-    near(ask([['stock.request',[preview,s,'ball']]])[0].value,JSON.parse(JSON.stringify(want)));
+  const setup=advanced.slice(advanced.indexOf('const job=JSON.parse(previewProject)'),advanced.indexOf('const stock=await'));
+  const circle=[{name:'a',paths:[Array.from({length:65},(_,i)=>[40+15*Math.cos(i*Math.PI/32),40+15*Math.sin(i*Math.PI/32)]).map((p,i,all)=>i===64?all[0]:p)]}];
+  // The cutter is the job's own, also where an object or its layer brings it and the fields stand at another.
+  const own=(operationSettings,extra={})=>circle.map(o=>({...o,...extra,operationSettings})),layer=[{id:'default',name:'Default',color:'#176a9a',visible:true,output:true,settings:{tool_diameter:8}}];
+  for(const [change,made,layers,cutter] of [[{},objects,,[settings.tool_diameter,'ball',settings.v_angle]],[{operation:'vcarve',v_angle:90},circle,,[settings.tool_diameter,'v',90]],[{operation:'drill',tool_diameter:30},circle,,[30,'drill',118]],
+    [{},own({tool_diameter:6,tool_shape:'flat'}),,[6,'flat',settings.v_angle]],[{},own({operation:'vcarve',v_angle:45}),,[settings.tool_diameter,'v',45]],[{operation:'vcarve'},own({operation:'line',tool_diameter:2}),,[2,'ball',settings.v_angle]],[{},circle,layer,[8,'ball',settings.v_angle]]]){
+    const s={drill_point_angle:118,...settings,...change},project=JSON.parse(JSON.stringify(assemble(s,made,layers))),preview=await post('generate',project);
+    const want=vm.runInNewContext(`${setup};(${literal})`,{preview,previewProject:JSON.stringify(project),$:id=>({value:id==='reliefTool'?'ball':s[id]})});
+    assert.deepEqual([want.tool_diameter,want.tool_shape,want.v_angle],cutter);
+    near(ask([['stock.request',[preview,project,'ball']]])[0].value,JSON.parse(JSON.stringify(want)));
   }
   for(const [preview,s] of [[null,settings],[{bounds:[0,0,1,1],segments:[]},{...settings,mode:'laser'}]])assert.ok('error' in ask([['stock.request',[preview,s,'ball']]])[0]);
 });
