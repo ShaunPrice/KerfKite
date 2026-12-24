@@ -104,7 +104,7 @@ let shownError=null,shownNotices=0;
 function showMachineNotice(){
   const {text,level}=KerfKiteMachineStatus.notice(latest),box=$('machineNotice');
   box.hidden=!text;box.textContent=text;box.className=level==='error'?'error':'';
-  if(latest.error&&latest.error!==shownError)message(latest.error,true);
+  if(latest.error&&latest.error!==shownError&&!$('message').textContent.includes(latest.error))message(latest.error,true);  // an answer that names it says more
   shownError=latest.error||null;
   const notices=latest.notices||0;
   if(notices>shownNotices&&latest.notice)message(`The controller refused the command: ${latest.notice}`,true);

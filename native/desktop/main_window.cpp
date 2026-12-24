@@ -610,8 +610,11 @@ void MainWindow::show_status(const Json &status) {
                                                                                                                          : Json());
     // What stands in the way stays in the panel. The message line says it once, and is then free for the answers.
     const std::string error = string_of(status, "error");
-    if (!error.empty() && error != shown_error_) say(text(error), true);
-    else if (error.empty() && !shown_error_.empty() && statusBar()->currentMessage() == text(shown_error_)) say(QString());
+    if (!error.empty() && error != shown_error_) {
+        // An answer that already names it, "The macro stopped: ALARM:1 ...", says more and stays.
+        if (!statusBar()->currentMessage().contains(text(error))) say(text(error), true);
+    }
+    if (error.empty() && !shown_error_.empty() && statusBar()->currentMessage() == text(shown_error_)) say(QString());
     shown_error_ = error;
     const long long notices = static_cast<long long>(number_of(status, "notices"));
     if (notices > shown_notices_ && !string_of(status, "notice").empty()) say("The controller refused the command: " + text(string_of(status, "notice")), true);
