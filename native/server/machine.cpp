@@ -506,6 +506,7 @@ public:
         stopped_by_.reset();
         reset_at_.reset();
         partial_.clear();
+        inches_ = false;
         window_ = kWindow;
         simulated_ = port == "simulator";
         ready_ = simulated_;
@@ -764,6 +765,22 @@ private:
             values.push_back(x);
         }
         return values;
+    }
+
+    // The same in millimetres: a controller with $13=1 reports the axes that run straight in inches.
+    std::vector<double> millimetres(const std::string &part) const {
+        std::vector<double> values = numbers(part);
+        for (size_t k = 0; inches_ && k < values.size() && k < 3; ++k) values[k] *= 25.4;
+        return values;
+    }
+    // [PRB:x,y,z:1] in millimetres.
+    std::string contact(const std::string &line) const {
+        const std::vector<double> values = inches_ ? millimetres(line) : std::vector<double>();
+        const size_t flag = line.rfind(':');
+        if (values.size() < 3 || flag <= 5) return line;
+        std::string out = "[PRB:";
+        for (size_t k = 0; k < values.size(); ++k) out += (k ? "," : "") + fixed(values[k], 4);
+        return out + line.substr(flag);
     }
 
     void notice(const std::string &text) {
@@ -1108,7 +1125,7 @@ private:
                 const std::string &part = parts[i];
                 static const char *names = "xyzabcuvw";
                 if (starts(part, "MPos:") || starts(part, "WPos:")) {
-                    const std::vector<double> values = numbers(part);
+                    const std::vector<double> values = millimetres(part);
                     if (values.size() >= 3 && values.size() <= 9) {
                         position_count_ = axes_ = static_cast<int>(values.size());
                         json position = json::object();
@@ -1119,7 +1136,7 @@ private:
                         position_count_ = 0;
                     }
                 } else if (starts(part, "WCO:")) {
-                    const std::vector<double> values = numbers(part);
+                    const std::vector<double> values = millimetres(part);
                     if (values.size() >= 3 && values.size() <= 9) {
                         work_offset_ = json::object();
                         for (size_t k = 0; k < values.size(); ++k) work_offset_[std::string(1, names[k])] = values[k];
@@ -1167,6 +1184,10 @@ private:
                     return;
                 }
                 settings_[key] = parsed;
+                if (key == "13" && inches_ != (parsed != 0)) {
+                    inches_ = parsed != 0;
+                    position_ = work_offset_ = json();  // read in the other unit; the next reports give them again
+                }
                 zero_.reported(key, words[0], std::fabs(parsed) * 1e-6);
             } else {
                 zero_.reported(key, strip(value), 0);  // a pin or a list of axes
@@ -1174,7 +1195,7 @@ private:
         } else if (line == "ok") {
             if (!sent_.empty()) acknowledged(now);
         } else if (starts(line, "[PRB:")) {
-            if (active_ && probes_.size() < 1000) probes_.push_back(line);
+            if (active_ && probes_.size() < 1000) probes_.push_back(contact(line));
         } else if (starts(line, "error:")) {
             if (!sent_.empty() && !active_) {
                 // A controller busy with something else is asked again; a query it does not know is passed over.
@@ -1322,6 +1343,7 @@ private:
     json work_offset_;
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;
+    bool inches_ = false;  // $13=1
     std::unique_ptr<Link> link_;
     std::thread thread_;
     std::atomic<bool> stop_{false};

@@ -1076,6 +1076,29 @@ void held_at_the_machine() {
     CHECK(b.finished(10) && b.status().at("error").is_null() && b.firmware.resets == 0);
 }
 
+void inches() {
+    // A controller that reports in inches ($13=1): its positions and probe contacts are taken as what they are.
+    GrblBench b;
+    b.firmware.written[13] = 1;
+    CHECK(b.ready());
+    b.command("jog", jog("X", 10, 1000));
+    CHECK(b.finished(5));
+    b.command("zero");
+    CHECK(b.finished(5));
+    b.command("jog", jog("X", 5, 1000));
+    CHECK(b.finished(5));
+    b.pass(6);
+    const Json status = b.status();
+    CHECK(std::fabs(status.at("position").at("x").get<double>() - 15) < 0.002);
+    CHECK(std::fabs(status.at("work_position").at("x").get<double>() - 5) < 0.003);
+    b.firmware.surface = -3.0;
+    b.machine->start_checked({"G21", "G90", "G38.2 Z-15 F200"});
+    CHECK(b.finished(60) && b.machine->probe_reports().size() == 1);
+    double x = 0, y = 0, z = 0;
+    CHECK(std::sscanf(b.machine->probe_reports().at(0).c_str(), "[PRB:%lf,%lf,%lf:1]", &x, &y, &z) == 3);
+    CHECK(std::fabs(x - 15) < 0.002 && std::fabs(z + 3) < 0.002);
+}
+
 }  // namespace
 
 int main() {
@@ -1102,6 +1125,7 @@ int main() {
     lost_position();
     left_behind();
     held_at_the_machine();
+    inches();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
