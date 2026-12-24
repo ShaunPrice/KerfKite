@@ -363,6 +363,20 @@ void whole_files() {
     CHECK_TEXT(refused, "Cannot write ");
     CHECK(read_file(fs::u8path(path)) == "{\"shop\": 2}");
     CHECK(std::distance(fs::directory_iterator(folder.path), fs::directory_iterator()) == 1);  // nothing left beside it
+    // Room for a file and none for its record: the file is not kept where nobody could see or delete it.
+    Folder shop;
+    WebStore store(shop.str());
+    store.add_user("frank", "a password of fifteen", false);
+    store.put_file("frank", "kept.nc", "G0 X1\n", "web");
+    none.rlim_cur = 64;
+    std::signal(SIGXFSZ, SIG_IGN);
+    ::setrlimit(RLIMIT_FSIZE, &none);
+    const std::string unkept = refusal([&] { store.put_file("frank", "lost.nc", "G0 X2\n", "web"); });
+    ::setrlimit(RLIMIT_FSIZE, &usual);
+    std::signal(SIGXFSZ, signal);
+    CHECK_TEXT(unkept, "web-store.json");
+    CHECK(store.files("frank").size() == 1);
+    CHECK(std::distance(fs::directory_iterator(shop.path / "files"), fs::directory_iterator()) == 1);
 #endif
 }
 

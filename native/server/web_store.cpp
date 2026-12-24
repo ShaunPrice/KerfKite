@@ -577,18 +577,26 @@ Json WebStore::put_file(const std::string &user, const std::string &name, const 
     file.bytes = content.size();
     file.created = now();
     file.source = source;
-    transaction([&](Records &r) {
-        size_t count = 0, size = 0;
-        for (const WebFile &f : r.files)
-            if (f.user == user) {
-                ++count;
-                size += f.bytes;
-            }
-        if (count >= kMaxFiles || size + content.size() > kMaxBytes) throw ValueError("Account file quota reached; download and delete unused files");
-        write_file((fs::u8path(files_dir_) / file.id).u8string(), content);
-        r.files.push_back(file);
-        return true;
-    });
+    const std::string stored = (fs::u8path(files_dir_) / file.id).u8string();
+    try {
+        transaction([&](Records &r) {
+            size_t count = 0, size = 0;
+            for (const WebFile &f : r.files)
+                if (f.user == user) {
+                    ++count;
+                    size += f.bytes;
+                }
+            if (count >= kMaxFiles || size + content.size() > kMaxBytes) throw ValueError("Account file quota reached; download and delete unused files");
+            write_file(stored, content);
+            r.files.push_back(file);
+            return true;
+        });
+    } catch (...) {
+        // No record names it (a disk with room for the bytes and none for the records): nobody could see or delete it.
+        std::error_code error;
+        fs::remove(fs::u8path(stored), error);
+        throw;
+    }
     Json out = Json::object();
     out["id"] = file.id;
     out["name"] = name;
