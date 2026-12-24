@@ -122,6 +122,8 @@ private:
         data["project"] = project_;
         data["confirmed"] = true;
         data["tile"] = Json{{"width", plan_.at("tile_width")}, {"height", plan_.at("tile_height")}, {"column", tile.at("column")}, {"row", tile.at("row")}};
+        // A tile cannot follow a probed surface. It is asked for as it is ticked, so that the workstation says so instead of cutting it level.
+        if (const auto *follow = editor_.window()->findChild<QCheckBox *>("levelUse"); follow && follow->isChecked()) data["leveled"] = true;
         confirmed->setChecked(false);
         const QString name =
             QString("Tile column %1, row %2 submitted: ").arg(static_cast<int>(number(tile, "column")) + 1).arg(static_cast<int>(number(tile, "row")) + 1);

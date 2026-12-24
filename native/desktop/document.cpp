@@ -93,7 +93,7 @@ void read_numbers(Json &settings) {
     static const Json known = defaults();
     for (const auto &item : known.items()) {
         const Json *given = member(settings, item.key().c_str());
-        if (!given || !item.value().is_number() || (given->is_number() && std::isfinite(given->get<double>()))) continue;
+        if (!given || given->is_null() || !item.value().is_number() || (given->is_number() && std::isfinite(given->get<double>()))) continue;
         const double value = as_number(*given);
         if (!std::isfinite(value)) throw ValueError("This project's setting \"" + item.key() + "\" is not a number.");
         settings[item.key()] = number_json(value);
@@ -138,7 +138,8 @@ void Document::load(const std::string &text) {
     if (extras && !extras->is_object()) refuse("This project's settings cannot be read.");
     State next{*objects, defaults(), extras ? *extras : Json::object()};
     if (settings)
-        for (const auto &item : settings->items()) next.settings[item.key()] = item.value();
+        for (const auto &item : settings->items())
+            if (!item.value().is_null()) next.settings[item.key()] = item.value();  // none: the first value, as in the web editor
     read_numbers(next.settings);
     for (Json &object : next.objects)
         if (member(object, "operationSettings")) read_numbers(object["operationSettings"]);
@@ -349,7 +350,7 @@ Json Document::project() const {
             const Json *mode = member(operation, "mode"), *depths = member(object, "depths"), *powers = member(object, "powers");
             if (depths && *mode == Json("router")) operation["path_depths"] = *depths;
             if (powers && *mode == Json("laser")) {
-                const double full = operation.at("power").get<double>();
+                const double full = as_number(operation, "power");
                 Json scaled = Json::array();
                 for (const Json &path : *powers) {
                     Json line = Json::array();
@@ -472,6 +473,7 @@ void Document::place(size_t index, const Box &to) {
     // A gear is drawn from its module: stretched, it would no longer mesh as it says. A relief has its depths for its size.
     if (state_.objects.at(index).contains("gear")) refuse("Change the selected gear module in Properties to resize it.");
     if (state_.objects.at(index).contains("surface")) refuse("Use relief setup for this object.");
+    if (state_.objects.at(index).contains("depths")) refuse("This object has depths for its size. Make it again at the size you want.");
     edit([&](Parts &parts) { transform(parts.objects.at(index).at("paths"), by); });
 }
 

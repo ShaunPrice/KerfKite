@@ -295,6 +295,7 @@ private:
         revisions_->setAccessibleName(chosen ? "Saved revisions for " + text(string_of(*chosen, "name")) : QString("Saved revisions"));
     }
     void save(bool copy) {
+        emit editor_.settling();
         const Document &document = editor_.document();
         const std::string old = project_id(document.metadata()), id = copy || old.empty() ? new_ids("", 1).front() : old, name = current_name(), now = now_text();
         const auto held = std::make_shared<Document>(document.copy());

@@ -486,10 +486,12 @@ Change add_v_inlay(const Drawing &drawing, const InlayRequest &ask, const std::s
     // Fine sampling for both carves: the walls have to meet.
     const double resolution = std::max(.1, std::min(detail != 0 ? detail : .2, .2));
     const VInlay size = v_inlay(ask.angle, ask.v_diameter, ask.depth, ask.start, ask.above, resolution);
+    // Only a floor too narrow for the cutter is no floor.
     const auto left = [](const Paths &from, double distance) {
         try {
             return offset(from, distance);
-        } catch (const ValueError &) {
+        } catch (const ValueError &e) {
+            if (std::string(e.what()).find("empty geometry") == std::string::npos) throw;
             return Paths();
         }
     };
@@ -512,7 +514,7 @@ Change add_v_inlay(const Drawing &drawing, const InlayRequest &ask, const std::s
     // What is left flat: the pocket's floor inside the sloping walls, and the plug's surround outside them.
     const Paths floor = left(paths, -size.pocket_inset);
     const bool floor_fits = !floor.empty() && !left(floor, -tool / 2).empty();
-    Paths surround = left(mirrored, size.plug_outset);
+    Paths surround = offset(mirrored, size.plug_outset);  // without it the plug itself is cleared away
     ToolNumbers numbers(drawing.objects);
     const int v_number = numbers.next(), flat_number = numbers.next();
     const double given = number(drawing.settings, "step"), step = std::min(given != 0 ? given : 1, 10.0);

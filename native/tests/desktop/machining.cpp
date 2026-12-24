@@ -201,7 +201,7 @@ void holding_tabs() {
     b.press("assignHoldingTabs");
     CHECK(b.said().contains("cut depth must reach the stock bottom"));
     b.number("stock_thickness", 6);
-    b.number("tabStockThickness", 6);
+    CHECK(b.find<QDoubleSpinBox>("tabStockThickness")->value() == 6);  // the job's, not the one the project was opened with
     b.number("depth", 6);
     b.number("step", 2);
     b.choose("operation", "outside");

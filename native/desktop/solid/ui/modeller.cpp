@@ -79,6 +79,7 @@ Modeller::Modeller(Editor &editor) : QObject(&editor), editor_(editor), model_(e
         const Document &d = editor_.document();
         if (shown_ || (!lesson_ && any_stale(d.objects(), d.extra("solidRevision")))) rebuild();
     });
+    connect(&editor, &Editor::settling, this, [this] { commit(); });
     connect(&editor, &Editor::changed, this, [this] { follow(); });
     connect(&editor, &Editor::document_replaced, this, [this] { load(true); });
 }
