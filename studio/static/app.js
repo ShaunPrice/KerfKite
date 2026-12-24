@@ -75,7 +75,9 @@ function bounds(paths){
 }
 $('move').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[x,y]=shape(),[bx,by]=bounds(objects[selected].paths);objects=CNCLayout.apply(objects,[{index:selected,dx:x-bx,dy:y-by}]);invalidate();draw();});
 // A gear is drawn from its module, and depths are right only at the size they were worked out for: stretched, a relief is gouged.
-function checkResize(o){if(o.gear)throw Error('Change the selected gear module in Properties to resize it');if(o.surface||o.depths)throw Error('This object has depths for its size. Make it again at the size you want.');}
+// Lettering has depths too, but the same one everywhere unless it is tilted.
+function hasDepthsForItsSize(o){const level=o.depths?.[0]?.[0];return !!o.surface||!!o.depths&&!(o.textOptions&&o.depths.every(path=>path.every(z=>z===level)));}
+function checkResize(o){if(o.gear)throw Error('Change the selected gear module in Properties to resize it');if(hasDepthsForItsSize(o))throw Error('This object has depths for its size. Make it again at the size you want.');}
 $('scale').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[,,w,h]=shape(),o=objects[selected];checkResize(o);const[x,y,mx,my]=bounds(o.paths);o.paths=o.paths.map(p=>p.map(([px,py])=>[x+(px-x)*w/(mx-x||1),y+(py-y)*h/(my-y||1)]));invalidate();draw();});
 $('remove').onclick=()=>{if(selected>=0)objects.splice(selected,1);selected=-1;invalidate();draw();};
 function download(name,text,type='text/plain'){const u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}

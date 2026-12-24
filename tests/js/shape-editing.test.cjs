@@ -104,3 +104,14 @@ test('what the server works out for one project is not added to the one opened m
   await assert.rejects(made,/meanwhile/,button);assert.deepEqual(page.names(),[],button);
  }
 });
+test('lettering is resized; what has depths for its size is not, by any way',async()=>{
+ const page=await editor([{name:'Text',paths:[square(20,40)],depths:[[-1,-1,-1,-1,-1]],textOptions:{}},{name:'Tilted',paths:[square(20,40)],depths:[[-1,-2,-2,-1,-1]],textOptions:{}},{name:'Roughing',paths:[square(20,40)],depths:[[-1,-1,-1,-1,-1]]}]);
+ page.load('object-properties.js');
+ const width=i=>page.json(`(b=>b[2]-b[0])(bounds(objects[${i}].paths))`);page.set({shapeX:20,shapeY:20,shapeW:80,shapeH:40});
+ for(const [i,free] of [[0,true],[1,false],[2,false]]){
+  page.get(`selected=${i};draw()`);assert.equal(page.$('propertyWidth').disabled,!free);
+  if(free)await page.press('scale');else await assert.rejects(page.press('scale'),/depths for its size/);
+  assert.equal(width(i),free?80:40);
+  page.$('propertyWidth').value='60';await page.$('propertyWidth').onchange();assert.equal(width(i),free?60:40);
+ }
+});
