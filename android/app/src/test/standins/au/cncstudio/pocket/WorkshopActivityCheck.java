@@ -97,8 +97,20 @@ public final class WorkshopActivityCheck {
         screen.leave();
     }
 
+    /** A name the workstation allows does not keep its project out: it is cut, as the web editor cuts it. */
+    private static void longNames() throws Exception {
+        for (String name : new String[]{"\"" + "Sign for the workshop door ".repeat(5) + "\"", "\"Two\\nlines\"", "null"}) {
+            Workshop screen = new Workshop();
+            screen.open("{\"format\":\"pi-cnc-studio/1\",\"metadata\":{\"name\":" + name + "},\"settings\":{\"width\":100,\"height\":50,\"mode\":\"laser\"},"
+                    + "\"objects\":[{\"name\":\"a\",\"paths\":[[[0,0],[9,9]]]}]}");
+            Screen.check(String.valueOf(Screen.dialog().title).startsWith("Open “"), "refused for its name: " + Screen.dialog().message);
+            Screen.check(!name.equals("null") || String.valueOf(Screen.dialog().title).contains("Imported project"), "a project without a name was called null");
+            screen.leave();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Screen.run("drawing screen checks", WorkshopActivityCheck::decimalComma, WorkshopActivityCheck::deletingOneShape,
-                WorkshopActivityCheck::deletingBesideADamagedProject);
+                WorkshopActivityCheck::deletingBesideADamagedProject, WorkshopActivityCheck::longNames);
     }
 }

@@ -270,9 +270,8 @@ public final class WorkshopActivity extends Activity {
                 }
                 String source=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString();
                 JSONObject doc=ProjectFile.parse(source);
-                JSONObject metadata=doc.optJSONObject("metadata");String name=metadata==null?"Imported project":metadata.optString("name","Imported project").trim();
-                if(name.isEmpty())name="Imported project";
-                final String projectName=DraftLibrary.clean(name);
+                JSONObject metadata=doc.optJSONObject("metadata");
+                final String projectName=DraftLibrary.imported(metadata==null?null:metadata.opt("name"));
                 Design imported=Design.importProject(source,doc,projectName);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;
