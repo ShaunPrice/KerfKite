@@ -706,6 +706,7 @@ using Ring = std::vector<Point>;
 
 struct Document {
     long long units = 0;
+    bool complete = false;  // the file has its end mark
     std::vector<Record> model;
     std::map<std::string, std::vector<Record>> blocks;  // by folded name
     std::map<std::string, Vec3> bases;
@@ -968,7 +969,10 @@ Document read_document(const std::string &text) {
     Document doc;
     size_t i = 0;
     while (i < tags.size()) {
-        if (tags[i].code == 0 && trimmed(tags[i].value) == "EOF") break;
+        if (tags[i].code == 0 && trimmed(tags[i].value) == "EOF") {
+            doc.complete = true;
+            break;
+        }
         if (tags[i].code != 0 || trimmed(tags[i].value) != "SECTION" || i + 1 >= tags.size() || tags[i + 1].code != 2) unreadable();
         const std::string name = trimmed(tags[i + 1].value);
         size_t end = i + 2;
@@ -1195,6 +1199,7 @@ Json dxf_drawing(const std::string &text, double default_scale) {
     } else if (!unit_scale(doc.units, scale)) {
         throw ValueError("Unrecognised DXF drawing units");
     }
+    if (!doc.complete) drawing.warnings.push_back("The DXF stops before its end mark (EOF), so part of the drawing may be missing. Export or copy it again.");
     Reader reader(doc, drawing);
     const Affine units = scaling(scale);
     for (const Record &record : doc.model) reader.read(record, units, "0", {}, nullptr);

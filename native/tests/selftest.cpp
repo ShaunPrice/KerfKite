@@ -1424,6 +1424,9 @@ static void dxf_details() {
     for (const char *vertex : {"0|20|0|70|16", "5|20|10|70|16", "10|20|0|70|16", "0|20|0|70|8", "5|20|5|70|8", "10|20|0|70|8"}) fitted += "0|VERTEX|8|Cut|10|" + std::string(vertex) + "|";
     expect(dxf_read(dxf_of(fitted + "0|SEQEND|")).at("objects").at(0).at("paths") == json::parse("[[[0.0, 0.0], [5.0, 5.0], [10.0, 0.0]]]"),
            "the control frame of a DXF polyline fitted to a spline is not drawn");
+    const std::string line = "0|LINE|8|Cut|10|0|20|0|11|5|21|0|";
+    expect(dxf_read(dxf_of(line)).at("warnings").size() == 1 && dxf_read(dxf_of(line, "", false)).at("warnings").at(0).get<std::string>().find("may be missing") != std::string::npos,
+           "a DXF that was cut short says that part of it may be missing");
 }
 
 // A one-page PDF written by hand, with what a file that departs from the usual form may hold, for the core's own
