@@ -79,6 +79,13 @@ final class DraftLibrary {
         commit(index.edit().remove(PREFIX+entry.id).putString(ACTIVE,replacement.id));
         file(entry.id).delete();
     }
+    /** Takes out a project that cannot be opened. */
+    void discard(Entry entry) throws IOException{
+        SharedPreferences.Editor change=index.edit().remove(PREFIX+entry.id);
+        if(entry.id.equals(index.getString(ACTIVE,null)))change.remove(ACTIVE);
+        commit(change);
+        file(entry.id).delete();
+    }
     private static void commit(SharedPreferences.Editor editor) throws IOException{
         if(!editor.commit())throw new IOException("The phone could not save the project index.");
     }
