@@ -1273,6 +1273,47 @@ void back_from_a_stop() {
     }
 }
 
+void hold_of_a_locked_machine() {
+    for (const bool during : {false, true}) {
+        // Hold, pressed before or while the machine homes, neither stops the homing nor is taken for a hold that failed.
+        emulated::GrblSetup setup;
+        setup.homing = true;
+        GrblBench b(setup);
+        CHECK(b.state("Alarm") && b.ready());
+        if (!during) b.command("hold");
+        b.pass(1);
+        b.command("home");
+        b.pass(1);
+        if (during) b.command("hold");
+        b.pass(30);
+        CHECK(b.status().at("error").is_null() && b.firmware.resets == 0);
+        CHECK(text(b.status().at("state")) == (during ? "Hold" : "Idle"));
+        if (during) b.command("resume");
+        CHECK(b.finished(5) && b.state("Idle", 2));
+        b.machine->start({"G90", "G1 X10 F600", "M5"});
+        CHECK(b.finished(10) && b.status().at("error").is_null());
+    }
+}
+
+void unheard_hold() {
+    // Hold, sent while the controller writes a work zero and hears nothing, is sent again until it is confirmed.
+    emulated::GrblSetup setup;
+    setup.write_seconds = 1.5;
+    GrblBench b(setup);
+    CHECK(b.ready());
+    b.gate.between = [&b, sent = false]() mutable {
+        if (!sent && b.firmware.deaf()) sent = true, b.command("hold");
+    };
+    const std::vector<std::string> lines = {"G90", "G10 L20 P1 Z0", "G1 X20 F600", "M5"};
+    b.machine->start(lines);
+    CHECK(b.state("Hold", 5));
+    b.pass(20);
+    CHECK(b.status().at("error").is_null() && b.firmware.moved == 0);
+    b.command("resume");
+    CHECK(b.finished(10) && b.status().at("error").is_null() && b.firmware.resets == 0);
+    carried_out(b.firmware, lines);
+}
+
 }  // namespace
 
 int main() {
@@ -1307,6 +1348,8 @@ int main() {
     marlin_dwell();
     first_reason();
     back_from_a_stop();
+    hold_of_a_locked_machine();
+    unheard_hold();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

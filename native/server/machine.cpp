@@ -667,7 +667,7 @@ public:
                 return;
             }
             if (!paused_ || resume_requested_at_) {
-                hold_requested_at_ = options_.clock();
+                hold_requested_at_ = hold_sent_at_ = options_.clock();
                 resume_requested_at_.reset();
                 paused_ = true;
                 state_ = "Hold requested";
@@ -748,6 +748,10 @@ private:
     void launch(const std::string &line) {
         // One that holds reads no line. After its reset there is nothing it could go on with.
         if (reported_ == "Hold" || reported_ == "Door:0") write("~");
+        paused_ = false;
+        hold_requested_at_.reset();
+        held_since_.reset();
+        resume_requested_at_.reset();
         queue_.assign(1, line);
         probes_.clear();
         total_ = 1;
@@ -898,6 +902,14 @@ private:
             log_.append("The controller did not confirm the reset; use the machine's own emergency stop if it still moves");
             ask_at_ = now + 2;
         }
+    }
+
+    // The same for a feed hold: a controller that still says it runs, or stands idle in the middle of a job, has missed it.
+    void repeat_hold(double now) {
+        if (!hold_requested_at_ || held_since_ || resume_requested_at_ || now - hold_sent_at_ < 1 || last_status_ - hold_sent_at_ < 0.5) return;
+        if (reported_ != "Run" && reported_ != "Idle") return;
+        hold_sent_at_ = now;
+        write("!");
     }
 
     void end_confirmed_hold(double now) {
@@ -1126,6 +1138,7 @@ private:
         sent_.pop_front();
         in_flight_ -= std::min(in_flight_, answered.size() + 1);
         sent_at_ = now;
+        if (answered == "$H" && hold_requested_at_) hold_requested_at_ = now;  // it looks at it only now
         if (answered == "$H") zero_.homed();
         else zero_.answered(answered);
         if (active_ && (answered == "$H" || answered == "$X") && recovering()) {
@@ -1340,6 +1353,7 @@ private:
                     continue;
                 }
                 repeat_reset(now);
+                repeat_hold(now);
                 if (ask_at_ && now > *ask_at_) {
                     ask_at_.reset();
                     send("$$", now);
@@ -1404,6 +1418,7 @@ private:
     std::deque<std::string> queue_;
     double sent_at_ = 0, last_status_ = 0, drain_after_ = 0, progress_ = 0;
     long total_ = 0, acked_ = 0, receive_sequence_ = 0, drain_sequence_ = 0;
+    double hold_sent_at_ = 0;
     std::optional<double> hold_requested_at_, held_since_, resume_requested_at_;
     std::vector<std::string> probes_;
     double offset_[3] = {0, 0, 0};
