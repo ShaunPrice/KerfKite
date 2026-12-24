@@ -100,7 +100,7 @@ test('what the server works out for one project is not added to the one opened m
  for(const button of ['offsetObject','makeRelief','makeRoughing','inlayMake']){
   page.context.__leaf={name:'Leaf',paths:[square(20)]};page.get('objects=[__leaf];selected=0;invalidate()');
   answer=null;const made=page.press(button);made.catch(()=>{});await page.settle();assert.ok(answer,button);
-  page.get('CNCProjects.newProject()');for(let i=0;i<4&&answer;i++){const now=answer;answer=null;now();await page.settle();}
+  page.get('CNCProjects.newProject()');for(let i=0;i<6&&answer;i++){const now=answer;answer=null;now();await page.settle();}
   await assert.rejects(made,/meanwhile/,button);assert.deepEqual(page.names(),[],button);
  }
 });

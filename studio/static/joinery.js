@@ -247,7 +247,10 @@ $('dogboneApply').onclick=task(()=>{
  const o=selectedObject(),radius=Number($('dogboneRadius').value);
  if(radius<toolRadius()-1e-9)throw Error(`The relief radius must be at least the cutter's radius, ${toolRadius().toFixed(3)} mm`);
  let corners=0,skipped=0;
- const paths=o.paths.map(path=>{if(!closed(path))return path;const r=dogbone(path,radius,{side:$('dogboneSide').value});corners+=r.corners;skipped+=r.skipped;return r.path;});
+ // The cutter that goes round a part runs inside its holes, and the one that clears a pocket goes round its islands.
+ const within=(p,path)=>path.slice(1).reduce((inside,b,k)=>{const a=path[k];return (a[1]>p[1])!==(b[1]>p[1])&&p[0]<a[0]+(p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])?!inside:inside;},false);
+ const paths=o.paths.map(path=>{if(!closed(path))return path;const hole=o.paths.filter(other=>other!==path&&closed(other)&&within(path[0],other)).length%2===1;
+   const r=dogbone(path,radius,{side:($('dogboneSide').value==='inside')!==hole?'inside':'outside'});corners+=r.corners;skipped+=r.skipped;return r.path;});
  if(!corners)throw Error(skipped?'The edges at the corners are too short for a relief of this radius':'No corner of this outline needs a dog-bone for a cutter on that side');
  // The outline is now drawn geometry: parameters that would regenerate the plain shape are dropped.
  const {shape:_shape,gear:_gear,...rest}=o;
@@ -299,20 +302,25 @@ $('inlayMake').onclick=task(async()=>{
  }
  requireEntered(['inlayClearance']);const clearance=Number($('inlayClearance').value);
  if(!(clearance>=0&&clearance<=2))throw Error('Clearance must be between 0 and 2 mm');
+ // The cutter that goes round the plug leaves a radius where the shape turns in, and cannot part two walls nearer than
+ // itself: the pocket has to give way there, or the plug does not go in.
+ const offset=(paths,distance)=>api('geometry',{action:'offset',objects:[{paths}],distance}),size=paths=>Math.abs(paths.reduce((sum,path)=>sum+area(path),0));
+ const filled=(await offset((await offset(o.paths,tool/2)).paths,-tool/2)).paths;
+ const gives=size(filled)-size((await offset(o.paths,0)).paths)>.002*tool*tool/4,shape=gives?filled:o.paths;
  // What the cutter can reach inside the shape, then smaller by the clearance: the plug that fits the pocket.
- const reach=await api('geometry',{action:'offset',objects:[{paths:o.paths}],distance:-tool/2});
+ const reach=await offset(shape,-tool/2);
  const grown=tool/2-clearance;
- const plug=grown>1e-9?await api('geometry',{action:'offset',objects:[{paths:reach.paths}],distance:grown}):reach;
+ const plug=grown>1e-9?await offset(reach.paths,grown):reach;
  same();
  const shift=b[2]-b[0]+tool*2+4;
  const moved=plug.paths.map(path=>path.map(([x,y])=>[x+shift,y]));
  const pb=bounds(moved);
  if(pb[2]>Number($('width').value))throw Error('There is no room beside the shape for the plug; move the shape left or widen the work area');
  objects=[...objects,
-   {...base,name:`Inlay pocket · ${o.name}`,paths:structuredClone(o.paths),operationSettings:{...settings,mode:'router',operation:'pocket',tool_diameter:tool}},
+   {...base,name:`Inlay pocket · ${o.name}`,paths:structuredClone(shape),operationSettings:{...settings,mode:'router',operation:'pocket',tool_diameter:tool}},
    {...base,name:`Inlay plug · ${o.name}`,paths:moved,operationSettings:{...settings,mode:'router',operation:'outside',tool_diameter:tool}}];
  selected=objects.length-1;invalidate();draw();
- message('Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is unchanged: turn its output off if it should not be cut.');
+ message('Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is unchanged: turn its output off if it should not be cut.'+(gives?' Where the shape turns in, the pocket is rounded to the cutter as the plug will be.':''));
 });
 $('nestApply').onclick=task(()=>{
  requireEntered(['nestGap','nestMargin']);const gap=Number($('nestGap').value),margin=Number($('nestMargin').value);
@@ -320,6 +328,8 @@ $('nestApply').onclick=task(()=>{
  const indices=objects.map((o,i)=>o.output===false?-1:i).filter(i=>i>=0);
  if(!indices.length)throw Error('There are no objects with output on to nest');
  const width=Number($('width').value),height=Number($('height').value),turns=$('nestTurns').value;
+ // The widest cutter that goes round the outside of a part.
+ const base=editorSettings(),cutter=Math.max(0,...indices.map(i=>objects[i].operationSettings||base).map(s=>s.mode==='router'&&s.operation==='outside'?s.tool_diameter||3.175:0));
  // A relief or a path with its own depths keeps its direction: its rows are tied to the surface they follow.
  const parts=indices.map(i=>({paths:objects[i].paths,fixed:!!(objects[i].surface||objects[i].depths||objects[i].powers)}));
  const result=nestShapes(parts,width-2*margin,height-2*margin,gap,{turns:turns==='none'||turns==='quarter'?turns:Number(turns)});
@@ -333,6 +343,6 @@ $('nestApply').onclick=task(()=>{
  }
  objects=next;
  invalidate();draw();
- message(`${indices.length} parts nested in ${(result.used[0]+2*margin).toFixed(1)} × ${(result.used[1]+2*margin).toFixed(1)} mm of the sheet${turned?`, ${turned} of them turned`:''}. Generate a new preview.`);
+ message(`${indices.length} parts nested in ${(result.used[0]+2*margin).toFixed(1)} × ${(result.used[1]+2*margin).toFixed(1)} mm of the sheet${turned?`, ${turned} of them turned`:''}. Generate a new preview.${indices.length>1&&gap<cutter-1e-9?` The cutter of ${cutter} mm that goes round one part cuts into the next: nest again with a gap of at least ${cutter} mm.`:''}`);
 });
 })(typeof window!=='undefined'?window:globalThis);

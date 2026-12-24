@@ -100,20 +100,21 @@ Dividers dividers(const DividerRequest &ask) {
     if (columns < 2 && rows < 2) refuse("One compartment needs no dividers");
     const double slot = thickness + fit;
     const auto strip = [&](double length, int count, bool from_top) {
-        const double pitch = length / (count + 1);
+        // The strips stand between equal compartments, so those at the ends are not half a thickness wider.
+        const double pitch = (length + thickness) / (count + 1);
         if (count && pitch < slot + 1) refuse("The compartments are too small for this material");
         Path points;
         if (from_top) {
             points = {{0, 0}, {length, 0}, {length, height}};
             for (int i = count; i > 0; --i) {
-                const double x = pitch * i;
+                const double x = pitch * i - thickness / 2;
                 points.insert(points.end(), {{x + slot / 2, height}, {x + slot / 2, height / 2}, {x - slot / 2, height / 2}, {x - slot / 2, height}});
             }
             points.push_back({0, height});
         } else {
             points = {{0, height}, {0, 0}};
             for (int i = 1; i <= count; ++i) {
-                const double x = pitch * i;
+                const double x = pitch * i - thickness / 2;
                 points.insert(points.end(), {{x - slot / 2, 0}, {x - slot / 2, height / 2}, {x + slot / 2, height / 2}, {x + slot / 2, 0}});
             }
             points.push_back({length, 0});
@@ -160,8 +161,12 @@ Sign sign(const SignRequest &ask) {
 }
 
 Change add_project(const Drawing &drawing, const WizardRequest &ask) {
-    constexpr double margin = 2;
-    const double gap = check(ask.gap, "Gap between parts", 0, 100);
+    const Json own = own_settings(drawing.settings);
+    const bool router = words(own, "mode") == "router";
+    const double given = number(drawing.settings, "tool_diameter"), tool = given != 0 ? given : 3.175;
+    // A cutter that goes round the parts takes its own width between two of them, and half of it past the sheet's edge.
+    const double margin = router ? std::max(2.0, tool / 2) : 2;
+    const double gap = std::max(check(ask.gap, "Gap between parts", 0, 100), router ? tool : 0);
     const double width = number(drawing.settings, "width"), height = number(drawing.settings, "height");
     struct Piece {
         std::string name;
@@ -171,31 +176,35 @@ Change add_project(const Drawing &drawing, const WizardRequest &ask) {
     std::vector<Piece> pieces;
     Paths holes;  // of a sign: they stay on their blank
     std::string note;
-    if (ask.kind == "box") {
-        const Box3 made = box(ask.box);
-        int relieved = 0, tight = 0;
+    int relieved = 0, tight = 0;
+    const auto add_part = [&](const std::string &name, const Path &path, bool dogbones) {
         DogboneOptions options;
         options.side = "outside";
-        for (const WizardPart &part : made.parts) {
-            Path path = part.path;
-            if (ask.dogbones) {
-                const double tool = number(drawing.settings, "tool_diameter");
-                Dogbones relief = dogbone(path, (tool != 0 ? tool : 3.175) / 2 + .05, options);
-                relieved += relief.corners;
-                tight += relief.skipped;
-                path = std::move(relief.path);
-            }
-            pieces.push_back({"Box · " + part.name, {path}, "outside"});
-        }
+        Dogbones relief;
+        if (dogbones) relief = dogbone(path, tool / 2 + .05, options);
+        relieved += relief.corners;
+        tight += relief.skipped;
+        pieces.push_back({name, {dogbones ? relief.path : path}, "outside"});
+    };
+    const auto cut_with = [&](double slot, const char *wider) {
+        if (router && tool >= slot - 1e-9)
+            return " The slots are " + fixed(slot, 2) + " mm wide and will not be cut with a cutter of " + plain(tool) + " mm: use a smaller one.";
+        return tight ? " " + std::to_string(tight) + " corners are too tight for a dog-bone with this cutter: use a smaller cutter" + wider + "." : std::string();
+    };
+    if (ask.kind == "box") {
+        const Box3 made = box(ask.box);
+        for (const WizardPart &part : made.parts) add_part("Box · " + part.name, part.path, ask.dogbones);
+        const double slot = std::min({ask.box.width / made.fingers[0], ask.box.depth / made.fingers[1], ask.box.height / made.fingers[2]}) + ask.box.fit;
         note = "Box added: " + std::to_string(pieces.size()) + " panels, " + std::to_string(made.fingers[0]) + " × " + std::to_string(made.fingers[1]) + " × " +
                std::to_string(made.fingers[2]) + " fingers, inside " + fixed(made.inside[0], 1) + " × " + fixed(made.inside[1], 1) + " × " +
                fixed(made.inside[2], 1) + " mm" + (relieved ? ", " + std::to_string(relieved) + " dog-bones" : "") + "." +
-               (tight ? " " + std::to_string(tight) + " corners are too tight for a dog-bone with this cutter: use a smaller cutter or wider fingers." : "");
+               cut_with(slot, " or wider fingers");
     } else if (ask.kind == "dividers") {
         const Dividers made = dividers(ask.dividers);
-        for (const WizardPart &part : made.parts) pieces.push_back({part.name, {part.path}, "outside"});
+        // Two strips only close on each other when the bottoms of their slots are square.
+        for (const WizardPart &part : made.parts) add_part(part.name, part.path, router);
         note = std::to_string(pieces.size()) + " dividers added; each compartment is " + fixed(made.compartment[0], 1) + " × " + fixed(made.compartment[1], 1) +
-               " mm.";
+               " mm." + cut_with(ask.dividers.thickness + ask.dividers.fit, "");
     } else {
         Sign made = sign(ask.sign);
         pieces.push_back({"Sign blank", {std::move(made.outline)}, "outside"});
@@ -216,8 +225,6 @@ Change add_project(const Drawing &drawing, const WizardRequest &ask) {
         pieces.insert(pieces.begin(), {"Sign hanging holes", std::move(holes), "inside"});
         shifts.insert(shifts.begin(), Point(shifts.front()));
     }
-    const Json own = own_settings(drawing.settings);
-    const bool router = words(own, "mode") == "router";
     Change out{drawing.objects, -1, "", note, Json::object()};
     for (size_t i = 0; i < pieces.size(); ++i) {
         for (Path &path : pieces[i].paths)
