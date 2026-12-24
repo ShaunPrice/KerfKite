@@ -597,7 +597,7 @@ void MainWindow::poll() {
 void MainWindow::show_status(const Json &status) {
     // The operator's word is for the machine as it was: not for one that was connected since, or lost its work zero.
     const auto gone = [](const Json &now, const Json &before) {
-        return (bool_of(before, "connected") && !bool_of(now, "connected")) || (bool_of(now, "position_lost") && !bool_of(before, "position_lost"));
+        return bool_of(before, "connected") != bool_of(now, "connected") || (bool_of(now, "position_lost") && !bool_of(before, "position_lost"));
     };
     if (gone(status, status_)) withdraw();
     status_ = status;

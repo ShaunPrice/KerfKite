@@ -283,7 +283,11 @@ void the_word_is_for_this_job() {
     confirmed(b)->setChecked(true);
     b.press("connect");
     CHECK(b.until([&] { return b.state() == "Not connected"; }) && !confirmed(b)->isChecked());
-    ready(b);
+    confirmed(b)->setChecked(true);  // before there is a machine to speak of
+    connect_port(b, "FAKE");
+    CHECK(idle(b) && !confirmed(b)->isChecked() && !b.button("run")->isEnabled());
+    b.press("zero");
+    CHECK(idle(b));
     confirmed(b)->setChecked(true);
     CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
     CHECK(asked(b, "POST", "/api/setup/setting", Json{{"confirmed", true}, {"key", "100"}, {"value", 90}}).contains("ok"));
