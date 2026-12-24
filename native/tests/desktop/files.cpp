@@ -11,6 +11,12 @@
 #include "../../desktop/files/ui/common.hpp"
 #include "bench.hpp"
 
+#ifndef _WIN32
+#include <sys/resource.h>
+
+#include <csignal>
+#endif
+
 using namespace bench;
 
 namespace {
@@ -528,6 +534,45 @@ void opening_and_uploading() {
     b.look("files-7-upload", "sendLocal");
 }
 
+// No room for the file: the save says so in the system's words, the old file stays, and the project is still to be saved.
+// A small file is written in one go and a large one in parts: neither may end cut short in the old one's place.
+void no_room() {
+#ifndef _WIN32
+    Desk b;
+    const QString file = b.files.filePath("part.cncstudio.json"), code = b.files.filePath("part.nc");
+    struct rlimit before;
+    getrlimit(RLIMIT_FSIZE, &before);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    const auto room = [&](rlim_t bytes) {
+        struct rlimit now = before;
+        now.rlim_cur = bytes;
+        setrlimit(RLIMIT_FSIZE, &now);
+    };
+    b.press("rectangle");
+    b.press("preview");
+    CHECK(b.says("Preview ready") && b.window.save_to(file) && b.window.export_to(code));
+    const std::string project = read_file(file), program = read_file(code);
+    for (const char *shape : {"rectangle", "ellipse"}) {
+        b.press(shape);
+        b.press("preview");
+        CHECK(b.says("Preview ready"));
+        for (const rlim_t bytes : {rlim_t(0), rlim_t(200)}) {
+            room(bytes);
+            CHECK(!b.window.save_to(file) && b.said().startsWith("The file could not be saved: ") && !b.said().contains("Unknown error"));
+            CHECK(!b.window.export_to(code));
+            room(before.rlim_cur);
+            CHECK(read_file(file) == project && read_file(code) == program && b.window.isWindowModified());
+        }
+    }
+    room(200);
+    b.press("projectSaveLibrary");
+    CHECK(b.shows("projectLibraryStatus", "Storage on this computer is unavailable") && !b.find<QLabel>("projectLibraryStatus")->text().contains("Unknown error"));
+    room(before.rlim_cur);
+    std::signal(SIGXFSZ, handler);
+    CHECK(b.window.save_to(file) && !b.window.isWindowModified());
+#endif
+}
+
 }  // namespace
 
 void test_files() {
@@ -538,4 +583,5 @@ void test_files() {
     library();
     recovery();
     opening_and_uploading();
+    no_room();
 }

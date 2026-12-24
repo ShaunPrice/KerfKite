@@ -74,7 +74,7 @@ std::string read_file(const QString &name, qint64 limit) {
 
 void write_file(const QString &name, const std::string &bytes) {
     QSaveFile file(name);  // the old file stays until the new one is whole
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes.data(), static_cast<qint64>(bytes.size())) != static_cast<qint64>(bytes.size()) || !file.commit())
+    if (!write_whole(file, bytes))
         throw ValueError("The file could not be saved: " + text(file.errorString()));
 }
 
