@@ -1277,6 +1277,12 @@ void assistant_calls() {
     CHECK(after < before + 200);
 }
 
+void ports_as_given() {
+    int port = -1;
+    CHECK(http::parse_port("0", port) && port == 0 && http::parse_port("8765", port) && port == 8765 && http::parse_port("65535", port) && port == 65535);
+    for (const char *wrong : {"", "65536", "70000", "8x", "-1", " 80", "+80", "99999999999", "http"}) CHECK(!http::parse_port(wrong, port));
+}
+
 void http_server() {
     Studio studio(options());
     http::Server server("127.0.0.1", 0);
@@ -1524,6 +1530,7 @@ int main(int argc, char **argv) {
     key_order_reading();
     pendant_tls();
     http_server();
+    ports_as_given();
     child_processes();
     assistant_calls();
     http_server_lifetime();

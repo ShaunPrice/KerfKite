@@ -253,7 +253,9 @@ int main(int argc, char **argv) {
             options.relay = relay;
             const bool behind = a.flags.count("--behind-proxy") > 0;
             const std::string host = a.values.count("--host") ? a.values.at("--host") : behind ? "127.0.0.1" : "0.0.0.0";
-            const int port = a.values.count("--port") ? std::atoi(a.values.at("--port").c_str()) : 8443;
+            int port = 8443;
+            if (a.values.count("--port") && !kerfkite::http::parse_port(a.values.at("--port"), port))
+                throw kerfkite::ValueError("--port takes a port from 0 to 65535, not \"" + a.values.at("--port") + "\"");
             std::string cert, key;
             if (!behind) {
                 cert = need("--cert");

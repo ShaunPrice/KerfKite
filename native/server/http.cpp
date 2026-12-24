@@ -315,6 +315,12 @@ const char *reason(int status) {
     }
 }
 
+bool parse_port(const std::string &text, int &port) {
+    if (text.empty() || text.size() > 5 || !std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
+    port = std::stoi(text);
+    return port <= 65535;
+}
+
 bool percent_decode(std::string_view text, std::string &out) {
     out.clear();
     for (size_t i = 0; i < text.size(); ++i) {

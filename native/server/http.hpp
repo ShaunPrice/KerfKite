@@ -91,6 +91,9 @@ private:
 // The reason phrase of a status code.
 const char *reason(int status);
 
+// A port as a command line gives it: decimal digits, 0 (any free port) to 65535; false for anything else.
+bool parse_port(const std::string &text, int &port);
+
 // Percent-decoding of a path ("%2F" and the like); false for a malformed escape.
 bool percent_decode(std::string_view text, std::string &out);
 
