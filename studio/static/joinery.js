@@ -247,7 +247,10 @@ $('dogboneApply').onclick=task(()=>{
  const o=selectedObject(),radius=Number($('dogboneRadius').value);
  if(radius<toolRadius()-1e-9)throw Error(`The relief radius must be at least the cutter's radius, ${toolRadius().toFixed(3)} mm`);
  let corners=0,skipped=0;
- const paths=o.paths.map(path=>{if(!closed(path))return path;const r=dogbone(path,radius,{side:$('dogboneSide').value});corners+=r.corners;skipped+=r.skipped;return r.path;});
+ // The cutter that goes round a part runs inside its holes, and the one that clears a pocket goes round its islands.
+ const within=(p,path)=>path.slice(1).reduce((inside,b,k)=>{const a=path[k];return (a[1]>p[1])!==(b[1]>p[1])&&p[0]<a[0]+(p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])?!inside:inside;},false);
+ const paths=o.paths.map(path=>{if(!closed(path))return path;const hole=o.paths.filter(other=>other!==path&&closed(other)&&within(path[0],other)).length%2===1;
+   const r=dogbone(path,radius,{side:($('dogboneSide').value==='inside')!==hole?'inside':'outside'});corners+=r.corners;skipped+=r.skipped;return r.path;});
  if(!corners)throw Error(skipped?'The edges at the corners are too short for a relief of this radius':'No corner of this outline needs a dog-bone for a cutter on that side');
  // The outline is now drawn geometry: parameters that would regenerate the plain shape are dropped.
  const {shape:_shape,gear:_gear,...rest}=o;
@@ -325,6 +328,8 @@ $('nestApply').onclick=task(()=>{
  const indices=objects.map((o,i)=>o.output===false?-1:i).filter(i=>i>=0);
  if(!indices.length)throw Error('There are no objects with output on to nest');
  const width=Number($('width').value),height=Number($('height').value),turns=$('nestTurns').value;
+ // The widest cutter that goes round the outside of a part.
+ const base=editorSettings(),cutter=Math.max(0,...indices.map(i=>objects[i].operationSettings||base).map(s=>s.mode==='router'&&s.operation==='outside'?s.tool_diameter||3.175:0));
  // A relief or a path with its own depths keeps its direction: its rows are tied to the surface they follow.
  const parts=indices.map(i=>({paths:objects[i].paths,fixed:!!(objects[i].surface||objects[i].depths||objects[i].powers)}));
  const result=nestShapes(parts,width-2*margin,height-2*margin,gap,{turns:turns==='none'||turns==='quarter'?turns:Number(turns)});
@@ -338,6 +343,6 @@ $('nestApply').onclick=task(()=>{
  }
  objects=next;
  invalidate();draw();
- message(`${indices.length} parts nested in ${(result.used[0]+2*margin).toFixed(1)} × ${(result.used[1]+2*margin).toFixed(1)} mm of the sheet${turned?`, ${turned} of them turned`:''}. Generate a new preview.`);
+ message(`${indices.length} parts nested in ${(result.used[0]+2*margin).toFixed(1)} × ${(result.used[1]+2*margin).toFixed(1)} mm of the sheet${turned?`, ${turned} of them turned`:''}. Generate a new preview.${indices.length>1&&gap<cutter-1e-9?` The cutter of ${cutter} mm that goes round one part cuts into the next: nest again with a gap of at least ${cutter} mm.`:''}`);
 });
 })(typeof window!=='undefined'?window:globalThis);

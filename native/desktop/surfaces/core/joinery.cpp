@@ -21,6 +21,15 @@ bool closed(const Path &path) {
     return path.size() > 3 && std::fabs(path.front()[0] - path.back()[0]) < 1e-6 && std::fabs(path.front()[1] - path.back()[1]) < 1e-6;
 }
 
+bool within(const Point &p, const Path &path) {
+    bool in = false;
+    for (size_t k = 0; k + 1 < path.size(); ++k) {
+        const Point &a = path[k], &b = path[k + 1];
+        if ((a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])) in = !in;
+    }
+    return in;
+}
+
 // The corners of a closed outline: without the closing point, and without repeated points, which have no direction.
 Path ring(const Path &path) {
     if (path.size() < 4) refuse("A closed outline needs at least three corners");
@@ -439,11 +448,18 @@ Change add_dogbones(const Drawing &drawing, const std::string &side, double radi
     if (radius < tool_radius(drawing.settings) - 1e-9)
         refuse("The relief radius must be at least the cutter's radius, " + fixed(tool_radius(drawing.settings), 3) + " mm");
     int corners = 0, skipped = 0;
-    DogboneOptions options;
-    options.side = side;
-    Paths paths = paths_of(object.at("paths"));
-    for (Path &path : paths) {
+    if (side != "inside" && side != "outside") refuse("Choose whether the cutter is inside or outside the outline");
+    const Paths drawn = paths_of(object.at("paths"));
+    Paths paths = drawn;
+    for (size_t i = 0; i < paths.size(); ++i) {
+        Path &path = paths[i];
         if (!closed(path)) continue;
+        // The cutter that goes round a part runs inside its holes, and the one that clears a pocket goes round its islands.
+        bool hole = false;
+        for (size_t k = 0; k < drawn.size(); ++k)
+            if (k != i && closed(drawn[k]) && within(path[0], drawn[k])) hole = !hole;
+        DogboneOptions options;
+        options.side = (side == "inside") != hole ? "inside" : "outside";
         Dogbones made = dogbone(path, radius, options);
         corners += made.corners;
         skipped += made.skipped;
@@ -612,11 +628,15 @@ Change nest_objects(const Drawing &drawing, double gap, double margin, double st
     if (!(margin >= 0 && margin <= 100)) refuse("The margin must be between 0 and 100 mm");
     std::vector<size_t> indexes;
     std::vector<Part> parts;
+    double cutter = 0;  // the widest that goes round the outside of a part
     for (size_t i = 0; i < drawing.objects.size(); ++i) {
         const Json &object = drawing.objects.at(i);
         const Json *output = member(object, "output");
         if (output && output->is_boolean() && !output->get<bool>()) continue;
         indexes.push_back(i);
+        const Json *own = member(object, "operationSettings");
+        const Json &settings = own && own->is_object() ? *own : drawing.settings;
+        if (words(settings, "mode") == "router" && words(settings, "operation") == "outside") cutter = std::max(cutter, 2 * tool_radius(settings));
         // A relief or a path with its own depths keeps its direction: its rows are tied to the surface they follow.
         const auto has = [&object](const char *name) {
             const Json *found = member(object, name);
@@ -644,7 +664,11 @@ Change nest_objects(const Drawing &drawing, double gap, double margin, double st
         ++turned;
     }
     out.message = std::to_string(indexes.size()) + " parts nested in " + fixed(nested.used[0] + 2 * margin, 1) + " × " + fixed(nested.used[1] + 2 * margin, 1) +
-                  " mm of the sheet" + (turned ? ", " + std::to_string(turned) + " of them turned" : "") + ". Generate a new preview.";
+                  " mm of the sheet" + (turned ? ", " + std::to_string(turned) + " of them turned" : "") + ". Generate a new preview." +
+                  (indexes.size() > 1 && gap < cutter - 1e-9
+                       ? " The cutter of " + plain(cutter) + " mm that goes round one part cuts into the next: nest again with a gap of at least " +
+                             plain(cutter) + " mm."
+                       : "");
     return out;
 }
 

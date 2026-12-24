@@ -143,7 +143,7 @@ test('the wizards’ boxes, dividers and signs',{skip:none},()=>{
 test('the joinery panel’s buttons',{skip:none},async()=>{
   const files=['joinery.js'];
   for(let i=0;i<40;i++){
-    const objects=[{name:'Keep',designLayerId:'default',paths:[rectangle(0,0,5,5)]},{name:pick(['Slot','Slot · dog-bones']),shape:{kind:'rectangle'},gear:null,paths:[outline(),...(random()<.3?[[[0,0],[9,9]]]:[])]}];
+    const objects=[{name:'Keep',designLayerId:'default',paths:[rectangle(0,0,5,5)]},{name:pick(['Slot','Slot · dog-bones']),shape:{kind:'rectangle'},gear:null,paths:[outline(),...(random()<.3?[[[0,0],[9,9]]]:[]),...(random()<.4?[rectangle(75,75,8,6)]:[])]}];
     const given={objects,settings:{tool_diameter:pick([3.175,6,1.5])},fields:{dogboneSide:pick(['inside','outside']),dogboneRadius:pick([.8,1.64,3.05,6])}};
     agree(await press(files,'dogboneApply',given),'joinery.dogboneApply',[drawing(given),given.fields],given);
   }
@@ -155,7 +155,7 @@ test('the joinery panel’s buttons',{skip:none},async()=>{
   }
   for(let i=0;i<16;i++){
     const objects=Array.from({length:whole(1,8)},(_,k)=>({name:'Part '+k,paths:[outline()],...(random()<.2?{output:false}:{}),...(random()<.2?{gear:{x:3,y:'a',teeth:9}}:{}),...(random()<.2?{surface:{x:1,y:2.5}}:{}),...(random()<.3?{shape:{kind:'r'},rotationPivot:[1,2]}:{})}));
-    const given={objects,settings:{width:pick([300,420]),height:pick([200,300])},fields:{nestGap:pick([0,4,5.5]),nestMargin:pick([0,2,3.25,101]),nestTurns:pick(['quarter','none','45','15'])}};
+    const given={objects,settings:{width:pick([300,420]),height:pick([200,300]),operation:pick(['line','outside']),tool_diameter:pick([3,5])},fields:{nestGap:pick([0,4,5.5]),nestMargin:pick([0,2,3.25,101]),nestTurns:pick(['quarter','none','45','15'])}};
     agree(await press(files,'nestApply',given),'joinery.nestApply',[drawing(given),given.fields],given);
   }
   for(const button of ['dogboneApply','inlayMake','nestApply']){
@@ -163,6 +163,26 @@ test('the joinery panel’s buttons',{skip:none},async()=>{
     agree(await press(files,button,given),'joinery.'+button,[drawing(given),given.fields],given);
   }
   for(const tool of [3.175,6,0,1.234])assert.equal(ask([['joinery.reliefRadius',[{tool_diameter:tool}]]])[0].value,Math.ceil(((tool/2||1.5875)+.05)*100-1e-9)/100);
+});
+test('the holes of a part are relieved for the cutter that runs inside them',{skip:none},async()=>{
+  // A part with a mortise and a notch, cut round the outside; and the same outlines as a pocket with an island.
+  const part=[[[10,10],[90,10],[90,60],[60,60],[60,40],[40,40],[40,60],[10,60],[10,10]],rectangle(20,20,20,10)];
+  for(const [side,corners] of [['outside',6],['inside',6]]){
+    const given={objects:[{name:'Part',paths:part}],fields:{dogboneSide:side,dogboneRadius:1.64}},run=await press(['joinery.js'],'dogboneApply',given);
+    agree(run,'joinery.dogboneApply',[drawing(given),given.fields],given);
+    const hole=run.objects[0].paths[1],box=layout.extent({paths:[hole]});
+    assert.match(run.said.at(-1)[0],new RegExp(`^${corners} dog-bone corners`));
+    // The mortise grows at its corners; an island, with no corner that turns in, stays as it is.
+    if(side==='outside')assert.ok(box[0]<20&&box[1]<20&&box[2]>40&&box[3]>30,`${box}`);else assert.deepEqual(hole,part[1]);
+  }
+});
+test('nesting says when the cutter is wider than the gap',{skip:none},async()=>{
+  for(const [own,gap,said] of [[undefined,4,true],[undefined,6,false],[{mode:'router',operation:'line',tool_diameter:6},4,false],[{mode:'router',operation:'outside',tool_diameter:3},4,false]]){
+    const objects=[0,1].map(k=>({name:'Part '+k,paths:[rectangle(0,0,40,20)],...(own?{operationSettings:own}:{})}));
+    const given={objects,settings:{operation:'outside',tool_diameter:6},fields:{nestGap:gap,nestMargin:3,nestTurns:'none'}},run=await press(['joinery.js'],'nestApply',given);
+    agree(run,'joinery.nestApply',[drawing(given),given.fields],given);
+    assert.equal(/nest again with a gap of at least 6 mm/.test(run.said.at(-1)[0]),said);
+  }
 });
 test('a straight inlay goes together where the shape turns in',{skip:none},async()=>{
   const size=paths=>Math.abs(paths.reduce((sum,path)=>sum+path.slice(1).reduce((s,b,i)=>s+path[i][0]*b[1]-b[0]*path[i][1],0)/2,0)),geometry=async(action,distance,...shapes)=>
