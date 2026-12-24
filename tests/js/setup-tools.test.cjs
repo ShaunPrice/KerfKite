@@ -62,3 +62,17 @@ test('the steps settings are the ones Grbl uses',()=>{
   assert.deepEqual(tools.STEPS,{X:'100',Y:'101',Z:'102'});
   assert.equal(tools.SETTING_NAMES[100],'X steps per mm');assert.equal(tools.SETTING_NAMES[32],'Laser mode');
 });
+test('a setting being typed stays when another one is written, and goes when they are read anew',()=>{
+  const source=require('fs').readFileSync(require('path').join(__dirname,'../../studio/static/setup-tools.js'),'utf8');
+  const shown=source.match(/\nfunction showSettings\([\s\S]*?\n}\n/)[0];
+  const element=()=>({dataset:{},value:'',children:[],append(...more){this.children.push(...more);},replaceChildren(){this.children=[];},setAttribute(){},
+    querySelectorAll(){return this.children;},querySelector(){return this.children[0].children[0];}});
+  const list=element(),store={},latest={settings:{100:80,101:81}};
+  const show=Function('$','document','marlin','setup','latest','present','SETTING_NAMES','task','writeSetting','MARLIN_SETTINGS',shown+'return showSettings;')(
+    id=>id==='setupSettingsList'?list:store,{createElement:element},()=>false,{},latest,key=>String(latest.settings[key]),{},f=>f,()=>{},{});
+  const field=key=>list.children.find(row=>row.dataset.setting===key).querySelector('input');
+  show();field('100').value='82.5';field('101').value='90';
+  latest.settings[101]=90;show('101');
+  assert.equal(field('100').value,'82.5');assert.equal(field('101').value,'90');
+  show(true);assert.equal(field('100').value,'80');
+});

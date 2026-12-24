@@ -153,6 +153,17 @@ void setup_tools_on_the_simulator() {
     CHECK(b.until([&] { return b.button("write_30")->isEnabled(); }));
     b.press("write_30");
     CHECK(b.says("$30 is now 24000"));
+    CHECK(b.find<QLineEdit>("setting_30")->text() == "24000");
+    // What is being typed stays through another setting's write, and goes when the settings are asked for.
+    b.find<QLineEdit>("setting_100")->setText("81.");
+    b.find<QLineEdit>("setting_30")->setText("23000");
+    b.press("write_30");
+    CHECK(b.says("$30 is now 23000") && b.find<QLineEdit>("setting_100")->text() == "81.");
+    b.press("setupSettingsRefresh");
+    CHECK(b.until([&] { return b.find<QLineEdit>("setting_100")->text() == "80"; }));
+    b.find<QLineEdit>("setting_30")->setText("24000");
+    b.press("write_30");
+    CHECK(b.says("$30 is now 24000"));
     b.find<QLineEdit>("setting_30")->setText("fast");
     b.press("write_30");
     CHECK(b.said() == "Enter a number for the setting");

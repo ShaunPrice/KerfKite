@@ -96,7 +96,10 @@ ControllerSettings::ControllerSettings(Editor &editor) : QObject(&editor), edito
                            "wrongly."));
     auto *buttons = new QHBoxLayout;
     column->addLayout(buttons);
-    buttons->addWidget(push("setupSettingsRefresh", "Show settings", &editor, [this] { refresh(); }));
+    buttons->addWidget(push("setupSettingsRefresh", "Show settings", &editor, [this] {
+        forget_typed();
+        refresh();
+    }));
     buttons->addWidget(push("setupSettingsExport", "Export settings…", &editor, [this] {
         const QString file = QFileDialog::getSaveFileName(settings_, "Export settings", "controller-settings.json", "JSON (*.json)");
         if (!file.isEmpty()) export_settings(file);
@@ -141,6 +144,7 @@ ControllerSettings::ControllerSettings(Editor &editor) : QObject(&editor), edito
         write_steps_->setEnabled(may);
         if (ready != was_ready_) {  // another controller, or none: what was shown is not its
             was_ready_ = ready;
+            forget_typed();
             refresh([this] { sync_calibration(); });
         }
     });
@@ -170,7 +174,23 @@ void ControllerSettings::refresh(const std::function<void()> &done) {
     });
 }
 
+void ControllerSettings::forget_typed(const std::string &key) {
+    for (auto *field : settings_->findChildren<QLineEdit *>())
+        if (key.empty() || field->property("setting").toString() == text(key)) field->setProperty("shown", field->text());
+}
+
 void ControllerSettings::show_settings() {
+    // What is being typed stays when the settings are read again: Write would send the controller's old value back to it.
+    struct Typed {
+        QString value;
+        int cursor;
+        bool focus;
+    };
+    std::map<QString, Typed> typed;
+    for (auto *field : settings_->findChildren<QLineEdit *>()) {
+        const bool changed = field->property("shown").isValid() && field->text() != field->property("shown").toString();
+        if (changed || field->hasFocus()) typed[field->property("setting").toString()] = {changed ? field->text() : QString(), field->cursorPosition(), field->hasFocus()};
+    }
     while (QLayoutItem *item = rows_->takeAt(0)) {
         if (QWidget *widget = item->widget()) widget->hide(), widget->setObjectName(QString()), widget->deleteLater();
         delete item;
@@ -210,12 +230,20 @@ void ControllerSettings::show_settings() {
         auto *value = new QLineEdit(text(machine::words(present(key).get<double>())));
         value->setObjectName("setting_" + name);
         value->setAccessibleName("Setting " + text(key));
+        value->setProperty("setting", text(key));
+        value->setProperty("shown", value->text());
         auto *button = push(("write_" + name).toUtf8().constData(), "Write", this, [this, key, value] { write(key, value->text()); });
         button->setAccessibleName("Write setting " + text(key));
         button->setEnabled(ready_to_move(editor_));
         rows_->addWidget(label, at, 0, 1, 2);
         rows_->addWidget(value, at + 1, 0);
         rows_->addWidget(button, at + 1, 1);
+        const auto kept = typed.find(text(key));
+        if (kept != typed.end()) {
+            if (!kept->second.value.isNull()) value->setText(kept->second.value);
+            value->setCursorPosition(kept->second.cursor);
+            if (kept->second.focus) value->setFocus();
+        }
         at += 2;
     }
     rows_->setRowStretch(at, 1);
@@ -236,6 +264,7 @@ void ControllerSettings::write(const std::string &key, const QString &value, con
         when_idle(editor_, this, [this, key, other, done](const Json &status) {
             const std::string why = cut_short(status);
             if (!why.empty()) return editor_.say("The controller refused the setting: " + text(why), true);
+            forget_typed(key);
             refresh([this, key, other, done] {
                 sync_calibration();
                 const QString now = text(present(key).dump());

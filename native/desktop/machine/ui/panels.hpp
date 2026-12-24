@@ -239,6 +239,7 @@ private:
     std::string steps_key() const;
     void refresh(const std::function<void()> &done = nullptr);
     void show_settings();
+    void forget_typed(const std::string &key = std::string());  // one setting's field, or every one
     void store();
     void calibration_changed();
     void sync_calibration();

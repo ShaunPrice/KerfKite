@@ -24,6 +24,7 @@ None of this has been run on a physical machine. The machine driver was checked 
 - The confirmation before a run is taken back when the job, the connection or the work zero changes.
 - The pendant's reset asks nothing while the machine moves.
 - A serial port that one KerfKite uses is refused to another. A job that the computer slept through ends as lost and is not carried on.
+- A controller setting that is being typed stays when the settings are read again after another one was written.
 - An open safety door holds the job, and **Resume** continues it once the door is closed.
 - Alarms and errors are given in words as well as by number, the position is shown in work coordinates, and the machine panel says what is needed next and offers only what can be done.
 
