@@ -26,6 +26,32 @@ def go(*args, **env):
     )
 
 
+@unittest.skipIf(os.name == "nt", "a shell script")
+class SourceInstallTests(unittest.TestCase):
+    def test_a_failing_self_test_stops_the_install_with_the_oldest_cmake(self):
+        # CMake 3.16's ctest does not know --test-dir: it takes no notice of it and finds no tests where it is run.
+        with tempfile.TemporaryDirectory() as folder:
+            tools = {
+                "cmake": 'mkdir -p "$TREE"',
+                "ctest": '[ "$PWD" = "$TREE" ] && echo "a self-test failed" && exit 8; echo "No tests were found!!!"',
+            }
+            root = Path(folder).resolve() / "checkout"
+            shutil.copytree(ROOT / "scripts", root / "scripts")
+            for name, script in tools.items():
+                tool = Path(folder) / "bin" / name
+                tool.parent.mkdir(exist_ok=True)
+                tool.write_text("#!/bin/sh\n" + script + "\n")
+                tool.chmod(0o755)
+            path = f"{folder}/bin{os.pathsep}{os.environ['PATH']}"
+            done = subprocess.run(
+                ["sh", str(root / "scripts/install.sh")],
+                env={**os.environ, "PATH": path, "TREE": str(root / "build/native")},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(done.returncode, 8, done.stdout + done.stderr)
+
+
 class WindowsInstallerTests(unittest.TestCase):
     script = (DESKTOP / "windows.nsi").read_text()
 

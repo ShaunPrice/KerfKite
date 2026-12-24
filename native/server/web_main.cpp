@@ -60,6 +60,16 @@ const char *const kUsage =
     std::exit(2);
 }
 
+#ifndef _WIN32
+termios shown{};  // the terminal as it was, for a prompt that is interrupted
+
+void show_again(int number) {
+    tcsetattr(STDIN_FILENO, TCSAFLUSH, &shown);
+    std::signal(number, SIG_DFL);
+    ::raise(number);
+}
+#endif
+
 // getpass: a line from the terminal without echo, or from standard input when it is not a terminal.
 std::string secret(const char *prompt) {
     std::fputs(prompt, stderr);
@@ -89,13 +99,14 @@ std::string secret(const char *prompt) {
         return line;
     }
 #else
-    termios saved{};
-    if (isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &saved) == 0) {
-        termios quiet = saved;
+    if (isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &shown) == 0) {
+        termios quiet = shown;
         quiet.c_lflag &= static_cast<tcflag_t>(~ECHO);
+        for (const int number : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) std::signal(number, show_again);
         tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet);
         std::getline(std::cin, line);
-        tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved);
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &shown);
+        for (const int number : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) std::signal(number, SIG_DFL);
         std::fputs("\n", stderr);
         if (!line.empty() && line.back() == '\r') line.pop_back();
         return line;

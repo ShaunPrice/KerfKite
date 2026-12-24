@@ -271,16 +271,19 @@ func TestAnsweredConnectionsMakeRoom(t *testing.T) {
 			t.Fatalf("reply %q", reply)
 		}
 	}
-	for until := time.Now().Add(leaveTime + 5*time.Second); ; time.Sleep(100 * time.Millisecond) {
-		conn, err := pinned(address, pin)
-		if err == nil {
-			if reply := get(t, conn); strings.HasSuffix(reply, "ok") {
-				return
-			}
-		}
-		if time.Now().After(until) {
-			t.Fatal("a request was refused because of connections that had been answered")
-		}
+	waiting, err := pinned(address, pin) // its request is not sent yet
+	if err != nil {
+		t.Fatalf("a connection was refused because of others that had been answered: %v", err)
+	}
+	conn, err := pinned(address, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply := get(t, conn); !strings.HasSuffix(reply, "ok") {
+		t.Fatalf("reply %q", reply)
+	}
+	if reply := get(t, waiting); !strings.HasSuffix(reply, "ok") {
+		t.Fatal("a connection with a request to make was closed instead of one that had its answer")
 	}
 }
 

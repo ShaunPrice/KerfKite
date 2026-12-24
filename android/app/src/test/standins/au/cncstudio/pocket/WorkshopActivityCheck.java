@@ -97,6 +97,29 @@ public final class WorkshopActivityCheck {
         screen.leave();
     }
 
+    /** A project that cannot be opened can be deleted, and does not come back. */
+    private static void deletingADamagedProject() throws Exception {
+        Workshop screen = new Workshop();
+        File damaged = new File(Context.files, "projects").listFiles()[0];
+        Files.write(damaged.toPath(), new byte[]{'{'});
+        screen.leave();
+        Screen again = new Screen(new WorkshopActivity());
+        for (int answer : new int[]{-2, -1}) {
+            Looper.run(() -> {
+                again.button("My projects").tap();
+                Screen.button(Screen.dialog().view, "Untitled").tap();
+                return null;
+            });
+            Screen.check(String.valueOf(Screen.dialog().title).contains("“Untitled” could not be opened"), "a damaged project was opened");
+            Looper.run(() -> { Screen.dialog().getButton(answer).tap(); return null; });
+            Screen.check(damaged.exists() == (answer == -2) && AlertDialog.SHOWN.isEmpty(), "Keep keeps the damaged project and Delete deletes it");
+        }
+        again.leave();
+        Screen last = new Screen(new WorkshopActivity());
+        Screen.check(Looper.run(() -> last.says("Untitled") && !last.says("could not be opened")), "the next start still looks for the deleted project");
+        last.leave();
+    }
+
     /** A name the workstation allows does not keep its project out: it is cut, as the web editor cuts it. */
     private static void longNames() throws Exception {
         for (String name : new String[]{"\"" + "Sign for the workshop door ".repeat(5) + "\"", "\"Two\\nlines\"", "null"}) {
@@ -111,6 +134,6 @@ public final class WorkshopActivityCheck {
 
     public static void main(String[] args) throws Exception {
         Screen.run("drawing screen checks", WorkshopActivityCheck::decimalComma, WorkshopActivityCheck::deletingOneShape,
-                WorkshopActivityCheck::deletingBesideADamagedProject, WorkshopActivityCheck::longNames);
+                WorkshopActivityCheck::deletingBesideADamagedProject, WorkshopActivityCheck::deletingADamagedProject, WorkshopActivityCheck::longNames);
     }
 }

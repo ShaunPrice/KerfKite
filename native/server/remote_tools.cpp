@@ -1000,6 +1000,11 @@ Json PendantClient::action(mcp::Exchange &exchange, const std::string &action, c
             return out;
         }
     }
+    if (!prompt.empty()) {
+        // The workstation does nothing that moves the machine for a request that the network held up on its way.
+        const Json state = request("/api/status", nullptr);
+        if (const Json *as_of = member(state, "as_of")) payload["as_of"] = *as_of;
+    }
     const std::string endpoint = action == "jog" || action == "home" || action == "zero" ? "/api/pendant" : "/api/action";
     const Json result = request(endpoint, &payload);
     const Json *ok = member(result, "ok");

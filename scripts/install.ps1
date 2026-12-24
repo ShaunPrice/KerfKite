@@ -5,7 +5,7 @@ param([switch]$Web, [switch]$Mcp)  # the hosted editor and the assistant server 
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
-    throw 'CMake was not found. Run this from a Developer PowerShell for Visual Studio 2022, or install CMake 3.16 or newer.'
+    throw 'CMake was not found. Run this from a Developer PowerShell for Visual Studio 2022, or install CMake 3.21 or newer.'
 }
 cmake -S native -B build\native -A x64
 if ($LASTEXITCODE -ne 0) { throw 'Configuring the build failed.' }

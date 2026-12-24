@@ -171,7 +171,7 @@ public final class PendantActivity extends Activity {
         if(s==null)return r;
         r.connected=s.optBoolean("connected");r.active=s.optBoolean("active");r.armed=s.optBoolean("armed");
         r.pendant=s.optBoolean("pendant");r.controls=s.optBoolean("controls");r.recoverable=s.optBoolean("recoverable");
-        r.positionLost=s.optBoolean("position_lost");r.epoch=!controlEpoch().isEmpty();r.state=s.optString("state");
+        r.positionLost=s.optBoolean("position_lost");r.marlin="marlin".equals(s.optString("protocol"));r.epoch=!controlEpoch().isEmpty();r.state=s.optString("state");
         r.error=s.isNull("error")?"":s.optString("error");return r;
     }
     private void attend(String message){
@@ -289,6 +289,7 @@ public final class PendantActivity extends Activity {
             feedback.setText("Wait for a fresh, permitted receiver state.");return;
         }
         final String epoch=controlEpoch();
+        final Object asOf=snapshot==null?null:snapshot.opt("as_of");
         final long statusTime=updated;
         final int ticket=sent=++generation;
         final PendantClient session=client;
@@ -306,7 +307,7 @@ public final class PendantActivity extends Activity {
             if(!stop && SystemClock.elapsedRealtime()-statusTime>=FRESH_MS)
                 message="Status expired before sending. Check the current machine state.";
             else try{
-                session.command(action,axis,distance,rate,epoch);
+                session.command(action,axis,distance,rate,epoch,asOf);
                 message="Receiver acknowledged "+action+".";
             }catch(Exception e){
                 failed=true;

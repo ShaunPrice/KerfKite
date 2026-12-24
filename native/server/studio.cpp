@@ -4,10 +4,12 @@
 
 #include <cstdlib>
 
+#include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <csignal>
 #include <cstring>
+#include <ctime>
 #include <set>
 #include <stdexcept>
 #include <thread>
@@ -277,6 +279,21 @@ BOOL WINAPI told(DWORD) {
 }
 #else
 int told[2] = {-1, -1};
+std::atomic<std::time_t> first_told{0};
+
+// Told again, it ends at once, but only when it has had time to stop the machine: at a log-out the system and the
+// launcher tell it within a moment of one another.
+void tell(int number) {
+    const std::time_t now = std::time(nullptr), first = first_told;
+    if (!first) {
+        first_told = now;
+        const char byte = 1;
+        if (::write(told[1], &byte, 1) != 1) std::_Exit(1);
+    } else if (now - first >= 3 || now < first) {
+        std::signal(number, SIG_DFL);
+        ::raise(number);
+    }
+}
 #endif
 
 }  // namespace
@@ -287,6 +304,7 @@ void serve_until_told(Studio &studio, http::Server &server) {
 #ifdef _WIN32
     SetConsoleCtrlHandler(told, TRUE);
 #else
+    first_told = 0;
     if (::pipe(told) != 0) throw std::runtime_error("Out of file descriptors");
     std::thread waiting([] {
         char byte = 0;
@@ -295,11 +313,7 @@ void serve_until_told(Studio &studio, http::Server &server) {
         if (byte) end_now();
     });
     for (const int signal : {SIGTERM, SIGINT, SIGHUP}) {
-        const auto before = std::signal(signal, [](int number) {
-            std::signal(number, SIG_DFL);  // told twice, it ends at once
-            const char byte = 1;
-            if (::write(told[1], &byte, 1) != 1) std::_Exit(1);
-        });
+        const auto before = std::signal(signal, tell);
         if (before == SIG_IGN) std::signal(signal, SIG_IGN);  // started to outlast its terminal, as nohup does
     }
 #endif

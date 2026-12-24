@@ -215,7 +215,10 @@ public final class WorkshopActivity extends Activity {
         menu.addView(label("Open a saved project",16));
         for(DraftLibrary.Entry entry:library.list()){
             Button item=button(entry.name,()->{
-                try{Design loaded=library.load(entry);library.choose(entry);activate(entry,loaded);dialog.dismiss();}
+                Design loaded;
+                try{loaded=library.load(entry);}
+                catch(Exception damaged){dialog.dismiss();offerDiscard(entry,damaged);return;}
+                try{library.choose(entry);activate(entry,loaded);dialog.dismiss();}
                 catch(Exception failure){showError(failure);}
             });
             if(active!=null && entry.id.equals(active.id))item.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
@@ -250,6 +253,13 @@ public final class WorkshopActivity extends Activity {
                 if(replacement==null){loaded=new Design();replacement=library.create("Untitled",loaded);}
                 library.delete(old,replacement);activate(replacement,loaded);
             }catch(Exception failure){showError(failure);}
+        }).show();
+    }
+    private void offerDiscard(DraftLibrary.Entry entry,Exception damaged){
+        new AlertDialog.Builder(this).setTitle("“"+entry.name+"” could not be opened")
+                .setMessage(damaged.getMessage()+"\n\nIts copy in Pocket may be damaged. Delete it? Exported files stay in their original locations.")
+                .setNegativeButton("Keep",null).setPositiveButton("Delete",(d,w)->{
+            try{library.discard(entry);}catch(Exception failure){showError(failure);}
         }).show();
     }
     private void showError(Exception e){new AlertDialog.Builder(this).setTitle("Project could not be opened")
