@@ -576,6 +576,7 @@ private:
                 std::snprintf(text, sizeof text, "$%d=%.3f", row.first, row.second);
                 reply(text);
             }
+            for (const std::string &row : by_name) reply(row);
             reply("ok");
         } else if (line == "$I") {
             if (state_ != "Idle" && state_ != "Alarm") {
@@ -688,6 +689,7 @@ private:
 public:
     std::optional<double> surface;  // machine Z at which a probe touches
     double laser = 0;               // $32
+    std::vector<std::string> by_name;  // settings it reports by a name, after the numbered ones
     bool named = false;             // takes settings by a name, as FluidNC and Grbl_ESP32 do
     std::map<int, double> written;  // the other settings written to it
 

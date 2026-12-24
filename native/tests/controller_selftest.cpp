@@ -738,6 +738,20 @@ void settings_changed_elsewhere() {
         }
     }
     {
+        // Those whose value is no number, changed by another program.
+        GrblBench b;
+        b.firmware.by_name = {"$Stepper/DirInvert=X", "$Sta/SSID=workshop"};
+        CHECK(b.ready());
+        b.command("zero");
+        CHECK(b.finished(5));
+        b.firmware.by_name = {"$Stepper/DirInvert=X", "$Sta/SSID=home"};
+        b.machine->start({"$$"});
+        CHECK(b.finished(5) && !lost(b));
+        b.firmware.by_name = {"$Stepper/DirInvert=XY", "$Sta/SSID=home"};
+        b.machine->start({"$$"});
+        CHECK(b.finished(5) && lost(b));
+    }
+    {
         // A rotary axis: "Set work zero" takes it too when its zero has moved, and leaves it alone otherwise.
         emulated::GrblSetup setup;
         setup.rotary = true;

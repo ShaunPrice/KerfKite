@@ -1167,6 +1167,8 @@ private:
                 }
                 settings_[key] = parsed;
                 zero_.reported(key, words[0], std::fabs(parsed) * 1e-6);
+            } else {
+                zero_.reported(key, strip(value), 0);  // a pin or a list of axes
             }
         } else if (line == "ok") {
             if (!sent_.empty()) acknowledged(now);
