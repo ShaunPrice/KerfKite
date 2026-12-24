@@ -112,7 +112,8 @@ void Phone::change(const char *action) {
         QString chosen = host_->currentText();
         const QSignalBlocker quiet(host_);
         host_->clear();
-        for (const Json &host : state_.at("hosts")) host_->addItem(text(host.get<std::string>()));
+        if (state_.contains("hosts"))  // an assistant's window has none
+            for (const Json &host : state_.at("hosts")) host_->addItem(text(host.get<std::string>()));
         host_->setCurrentText(chosen.isEmpty() && host_->count() ? host_->itemText(0) : chosen);
         display();
     });
