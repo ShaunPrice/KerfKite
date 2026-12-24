@@ -1102,7 +1102,12 @@ private:
                 resume_requested_at_.reset();
                 paused_ = false;
             } else if (motion == "Hold" || motion == "Door") {
-                return "Resuming";
+                // What it said before it heard the resume, or that it restores its spindle first (Door:3). Any other word
+                // of the door is a new hold: it was opened before the machine ran.
+                const bool opened = status == "Door:1" || status == "Door:2" || (status == "Door:0" && now - *resume_requested_at_ >= 1);
+                if (!opened) return "Resuming";
+                resume_requested_at_.reset();
+                hold_requested_at_ = now;
             }
         }
         if (!active_ && motion == "Idle") {
