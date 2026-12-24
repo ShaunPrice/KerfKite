@@ -77,6 +77,12 @@ class ProbePlanTests(unittest.TestCase):
         self.assertEqual(zeroed['lines'][:11], plain['lines'][:9] + ['G10 L20 P1 Z0.000', 'G0 Z2.000'])
         self.assertEqual(zeroed['lines'][11:], plain['lines'][10:])  # only the first point sets zero
         self.assertEqual(plate['lines'][9], 'G10 L20 P1 Z1.500')
+        # After that contact the tool is at the plate's thickness: a lower clearance would drive it into the plate.
+        thick = leveling.probe_plan({**REQUEST, 'zero': True, 'plate': 12, 'clearance': 12.5})
+        self.assertEqual(thick['lines'][9:11], ['G10 L20 P1 Z12.000', 'G0 Z12.500'])
+        for clearance in (2, 12, 12.4):
+            with self.assertRaisesRegex(ValueError, 'more than the touch plate'):
+                leveling.probe_plan({**REQUEST, 'zero': True, 'plate': 12, 'clearance': clearance})
         for key in ('points', 'order', 'grid'):
             self.assertEqual(zeroed[key], plain[key])
 

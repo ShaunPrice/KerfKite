@@ -168,6 +168,10 @@ json probe_plan(const json &request) {
     const bool zero = zero_value && zero_value->get<bool>();
     const double plate = option(request, "plate", 0, "Touch plate thickness", 0, 50);
     if (plate != 0 && !zero) throw ValueError("A touch plate thickness applies only when work zero is set from the first probe");
+    // Heights are measured from the stock once the first contact has set zero, on top of the plate: a clearance below
+    // the plate's top would be a rapid down into it.
+    if (plate != 0 && clearance < plate + 0.5)
+        throw ValueError("Probe clearance Z must be at least 0.5 mm more than the touch plate's thickness");
 
     // The probed area is the cutting bounds plus a margin, kept inside the work area and at least 1 mm
     // each way so that a single line still has a surface on both sides.
