@@ -55,9 +55,13 @@ $('bezierObject').onclick=task(()=>{const[x,y,w,h]=shape();addGenerated('Bézier
 let nodeMode=false,nodeDrag=null;
 $('editNodes').onclick=task(()=>{const o=selectedObject();if(o.gear)throw Error('Regenerate gears using their parameters');if(o.paths.flat().length>500)throw Error('This object exceeds 500 editable vertices');nodeMode=!nodeMode;draw();});
 const nodeSelection=renderSelection;renderSelection=function(){nodeSelection();if(!nodeMode||!objects[selected])return;objects[selected].paths.forEach((p,pi)=>p.forEach(([x,y],vi)=>{if(vi&&vi===p.length-1&&p[0][0]===x&&p[0][1]===y)return;const n=svgNode('circle',{cx:x,cy:Number($('height').value)-y,r:1.2,fill:'#b63170','data-node':`${pi},${vi}`});$('selection').append(n);}));};
-$('canvas').addEventListener('pointerdown',e=>{if(!e.target.dataset.node)return;e.stopImmediatePropagation();const[pi,vi]=e.target.dataset.node.split(',').map(Number);nodeDrag={id:e.pointerId,pi,vi};$('canvas').setPointerCapture(e.pointerId);},true);
-$('canvas').addEventListener('pointermove',e=>{if(!nodeDrag)return;e.stopImmediatePropagation();const p=objects[selected].paths[nodeDrag.pi],wasClosed=p.length>2&&p[0][0]===p.at(-1)[0]&&p[0][1]===p.at(-1)[1],[x,y]=canvasPoint(e);p[nodeDrag.vi]=[Math.max(0,Math.min(Number($('width').value),x)),Math.max(0,Math.min(Number($('height').value),y))];if(wasClosed&&nodeDrag.vi===0)p[p.length-1]=[...p[0]];delete objects[selected].textOptions;repaintActiveObject();},true);
-$('canvas').addEventListener('pointerup',e=>{if(!nodeDrag)return;e.stopImmediatePropagation();nodeDrag=null;invalidate();draw();},true);
+$('canvas').addEventListener('pointerdown',e=>{if(!e.target.dataset.node)return;e.stopImmediatePropagation();const[pi,vi]=e.target.dataset.node.split(',').map(Number);nodeDrag={id:e.pointerId,pi,vi,index:selected,object:objects[selected],before:structuredClone(objects[selected])};$('canvas').setPointerCapture(e.pointerId);},true);
+$('canvas').addEventListener('pointermove',e=>{if(!nodeDrag||e.pointerId!==nodeDrag.id)return;e.stopImmediatePropagation();const p=objects[selected].paths[nodeDrag.pi],wasClosed=p.length>2&&p[0][0]===p.at(-1)[0]&&p[0][1]===p.at(-1)[1],[x,y]=canvasPoint(e);p[nodeDrag.vi]=[Math.max(0,Math.min(Number($('width').value),x)),Math.max(0,Math.min(Number($('height').value),y))];if(wasClosed&&nodeDrag.vi===0)p[p.length-1]=[...p[0]];delete objects[selected].textOptions;repaintActiveObject();},true);
+$('canvas').addEventListener('pointerup',e=>{if(e.pointerId!==nodeDrag?.id)return;e.stopImmediatePropagation();nodeDrag=null;invalidate();draw();},true);
+// A drag that is broken off puts the node back, and lets go of it: it would follow the pointer about otherwise.
+function dropNode(){if(!nodeDrag)return;const {index,object,before}=nodeDrag;nodeDrag=null;if(objects[index]===object)objects[index]=before;draw();}
+for(const type of ['pointercancel','lostpointercapture'])$('canvas').addEventListener(type,e=>{if(e.pointerId===nodeDrag?.id)dropNode();});
+window.addEventListener('keydown',e=>{if(e.key==='Escape')dropNode();});window.addEventListener('blur',dropNode);
 async function reliefRequest(){
   const file=$('reliefFile').files[0];
   if(!file) throw Error('Choose a grayscale image or STL');

@@ -70,3 +70,16 @@ test('a relief is moved with its surface, and never stretched or turned under it
  const answers=['2','1','5'];page.context.prompt=()=>answers.shift();await page.press('arrayObject');assert.equal(page.json('objects.at(-1).surface.x'),95);page.$('undo').onclick();page.context.prompt=()=>'90';
  page.get('selected=1');await assert.rejects(page.press('rotateObject'),/exceeds the work area/);assert.deepEqual(page.json('objects'),before);
 });
+test('a node whose drag is broken off goes back and lets go of the pointer',async()=>{
+ const page=await editor([{name:'A',paths:[square(20)]}]),canvas=page.$('canvas');page.get('canvasPoint=e=>e.at;');page.context.repaintActiveObject=()=>{};
+ // The later script listens on the way down, so ahead of the first, and stops what it has taken.
+ const send=(type,event)=>{let stopped=false;for(const run of [...canvas.listeners[type]??[]].reverse())if(!stopped)run({pointerId:1,button:0,target:{dataset:{}},stopImmediatePropagation(){stopped=true;},preventDefault(){},...event});};
+ const before=page.json('objects');
+ const breaks={touch:()=>send('pointercancel'),escape:()=>page.context.dispatchEvent({type:'keydown',key:'Escape'}),focus:()=>page.context.dispatchEvent({type:'blur'})};
+ for(const [how,stop] of Object.entries(breaks)){
+  send('pointerdown',{target:{dataset:{node:'0,2'}}});send('pointermove',{at:[90,90]});assert.deepEqual(page.json('objects[0].paths[0][2]'),[90,90]);
+  stop();send('pointermove',{at:[120,120]});assert.deepEqual(page.json('objects'),before,how);
+ }
+ send('pointerdown',{target:{dataset:{node:'0,2'}}});send('pointermove',{at:[90,90]});send('pointermove',{at:[5,5],pointerId:2});send('pointerup');
+ assert.deepEqual(page.json('objects[0].paths[0][2]'),[90,90]);page.$('undo').onclick();assert.deepEqual(page.json('objects'),before);
+});
