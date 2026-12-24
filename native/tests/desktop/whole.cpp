@@ -276,33 +276,39 @@ void changed_on_disk() {
     Bench b(false), other(false);
     QTemporaryDir folder;
     const QString file = folder.filePath("part.cncstudio.json");
-    int asked = 0;
-    auto answer = QMessageBox::Cancel;
-    QTimer timer;
-    QObject::connect(&timer, &QTimer::timeout, [&] {
-        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) ++asked, box->button(answer)->click();
-    });
-    timer.start(1);
+    // Answered as soon as it is asked: the bench would say Yes a moment later.
+    struct Answer : QObject {
+        bool eventFilter(QObject *watched, QEvent *event) override {
+            if (auto *box = qobject_cast<QMessageBox *>(watched); box && event->type() == QEvent::Show) {
+                ++asked;
+                QMetaObject::invokeMethod(box, [box, with = with] { box->button(with)->click(); }, Qt::QueuedConnection);
+            }
+            return false;
+        }
+        int asked = 0;
+        QMessageBox::StandardButton with = QMessageBox::Cancel;
+    } answer;
+    qApp->installEventFilter(&answer);
     b.press("rectangle");
     CHECK(b.window.save_to(file) && other.window.open(file));
     b.press("ellipse");
     b.act("save");
     b.press("ellipse");
     b.act("save");
-    CHECK(asked == 0 && !b.window.isWindowModified());
+    CHECK(answer.asked == 0 && !b.window.isWindowModified());
     const std::string theirs = read_file(file);
     other.press("line");
     other.act("save");
-    CHECK(asked == 1 && read_file(file) == theirs && other.window.isWindowModified());
-    answer = QMessageBox::Yes;
+    CHECK(answer.asked == 1 && read_file(file) == theirs && other.window.isWindowModified());
+    answer.with = QMessageBox::Yes;
     other.act("save");
-    CHECK(asked == 2 && read_file(file) != theirs && !other.window.isWindowModified());
+    CHECK(answer.asked == 2 && read_file(file) != theirs && !other.window.isWindowModified());
     other.press("line");
     other.act("save");
-    CHECK(asked == 2 && QFile::remove(file));
+    CHECK(answer.asked == 2 && QFile::remove(file));
     other.press("line");
     other.act("save");  // there is nothing to lose
-    CHECK(asked == 2 && QFile::exists(file));
+    CHECK(answer.asked == 2 && QFile::exists(file));
 }
 
 // A name in any script, with spaces and quotes, in every place a file is read or written.
