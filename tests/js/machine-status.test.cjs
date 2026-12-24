@@ -130,3 +130,17 @@ test('a jog button never moves the other way',async()=>{
   page.$('jogDistance').value='5';await press('X,1');await press('Z,-1');
   assert.deepEqual(page.of('command'),[{action:'jog',axis:'X',distance:5,feed:300},{action:'jog',axis:'Z',distance:-5,feed:300}]);
 });
+test('a tile is not cut level while the probed surface is to be followed',async()=>{
+  const page=connected();await previewed(page);
+  page.load('tiling.js');
+  page.answer=path=>{
+    if(path==='tile')return {tile_width:300,tile_height:200,columns:1,rows:1,bounds:[0,0,1,1],tiles:[{column:0,row:0,origin:[0,0],cut_length:1,lines:['M5']}]};
+    return {lines:1};
+  };
+  await page.press('tilePlan');
+  const run=page.$('tileList').children[0].children.at(-1);assert.equal(run.textContent,'Run this tile');
+  page.context.KerfKiteLeveling={runOptions:()=>({leveled:true})};
+  page.$('confirmed').checked=true;await run.onclick();
+  assert.equal(page.of('run')[0].leveled,true);assert.deepEqual(page.of('run')[0].tile,{width:300,height:200,column:0,row:0});  // which the server refuses
+  assert.equal(page.$('confirmed').checked,false);
+});
