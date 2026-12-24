@@ -61,9 +61,9 @@ Require ((Get-Item $program).LastWriteTimeUtc -eq $before) 'Setup replaced the p
 Write-Output '== Setup again, then out'
 Run $Setup '/S' 0
 Run (Join-Path $installed 'Uninstall.exe') '/S' 0
-# The uninstaller goes on from a copy of itself.
-for ($i = 0; (Test-Path $installed) -and $i -lt 60; $i++) { Start-Sleep -Seconds 1 }
-Require (-not (Test-Path $installed)) "Left behind: $(Get-ChildItem -Recurse -Name $installed)"
+# The uninstaller goes on from a copy of itself. Its last act is to take its entry out of Installed apps.
+for ($i = 0; ((Test-Path $installed) -or (Test-Path $uninstallKey)) -and $i -lt 60; $i++) { Start-Sleep -Seconds 1 }
+if (Test-Path $installed) { throw "Left behind: $(Get-ChildItem -Recurse -Name $installed)" }
 foreach ($folder in $start, $desktop) { Require (-not (Get-ChildItem $folder -Filter 'KerfKite*')) "A shortcut is left in $folder" }
 foreach ($key in $uninstallKey, $openWith) { Require (-not (Test-Path $key)) "$key is left behind" }
 Require-Kept
