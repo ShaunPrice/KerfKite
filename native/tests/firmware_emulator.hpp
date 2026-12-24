@@ -748,6 +748,7 @@ private:
 struct MarlinSetup {
     double homing_seconds = 40, latency = 0.001, keepalive = 2, line_seconds = 0.0005;
     size_t blocks = 16;
+    double boot_seconds = 0;  // its bootloader, before it says "start"; what is sent to it until then is lost
     int noise = 0;  // of so many characters sent to it, one arrives wrong or not at all
 };
 
@@ -763,6 +764,16 @@ private:
     void step(double now) override {
         if (killed) return;
         char c;
+        if (setup_.boot_seconds > 0) {
+            if (!boots_until_) boots_until_ = now + setup_.boot_seconds;
+            if (now < *boots_until_) {
+                while (in_.take(now, c)) {
+                }
+                return;
+            }
+            setup_.boot_seconds = 0;
+            reply("start");
+        }
         while (in_.take(now, c)) {
             if (setup_.noise && random_() % static_cast<unsigned>(setup_.noise) == 0) {
                 if (random_() % 2) continue;
@@ -898,6 +909,7 @@ private:
     std::string line_, current_;
     std::deque<std::string> queue_;
     int busy_ = 0;
+    std::optional<double> boots_until_;
     long last_ = 0;  // the number of the last line it took
     bool relative_ = false;
     std::mt19937 random_{7};

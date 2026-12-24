@@ -1413,6 +1413,19 @@ void told_to_end() {
 }
 #endif
 
+void slow_start() {
+    // A board whose bootloader takes longer than the driver waits: its "start" is its start, not an unexpected one.
+    for (const double seconds : {1.0, 2.5, 6.0}) {
+        emulated::MarlinSetup setup;
+        setup.boot_seconds = seconds;
+        MarlinBench m(setup);
+        CHECK(m.until([&] { return m.status().at("ready") == Json(true); }, 20));
+        CHECK(m.status().at("error").is_null() && !m.firmware.killed);
+        m.machine->start({"G90", "G1 X10 F600"});
+        CHECK(m.finished(20) && m.status().at("error").is_null() && std::fabs(m.firmware.at[0] - 10) < 1e-6);
+    }
+}
+
 // Marlin on a line that spoils what is sent to it: a job is carried out line for line or given up, and a stop arrives.
 void noisy_line() {
     int finished = 0;
@@ -1627,6 +1640,7 @@ int main(int argc, char **argv) {
     told_to_end();
 #endif
     left_turning();
+    slow_start();
     noisy_line();
     for (unsigned seed = 1; seed <= 25; ++seed) any_order(seed);
     std::printf("%d checks, %d failed\n", checks, failures);

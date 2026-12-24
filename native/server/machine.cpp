@@ -1547,6 +1547,8 @@ public:
             }
         }
         connected_ = true;
+        initialized_ = simulated_;
+        since_ = options_.clock();
         stop_ = false;
         thread_ = std::thread([this] { loop(); });
     }
@@ -1920,6 +1922,15 @@ private:
         }
         if (low == "start") {
             stops_left_ = 0;
+            if (!ready_ && !error_ && (!pending_ || pending_->kind == "init" || pending_->kind == "query")) {
+                // It has only now left its bootloader, and has not heard what was sent to it: nothing but questions.
+                pending_.reset();
+                resend_handshake_ = initialized_ = false;
+                queries_ = {"M115", "M211", "M503"};
+                number_ = 0;
+                since_ = options_.clock();
+                return;
+            }
             if (ready_ || pending_) fault("Unexpected firmware restart");
             return;
         }
@@ -1982,8 +1993,6 @@ private:
     }
 
     void loop() {
-        const double started = options_.clock();
-        bool initialized = simulated_;
         try {
             for (;;) {
                 if (pause()) return;
@@ -2001,9 +2010,9 @@ private:
                         receive(strip(ascii(receive_buffer_)));
                         receive_buffer_.clear();
                     }
-                    if (!initialized && !error_ && now - started >= boot_delay_) {
+                    if (!initialized_ && !error_ && now - since_ >= boot_delay_) {
                         send("M110 N0", "init");
-                        initialized = true;
+                        initialized_ = true;
                     }
                 } else if (pending_) {
                     bool refused = false;
@@ -2060,6 +2069,8 @@ private:
     double progress_ = 0, sent_at_ = 0;
     int resends_ = 0, stops_left_ = 0;
     bool turning_ = false;  // the spindle or laser may be on
+    bool initialized_ = false;  // the line numbers were begun, boot_delay_ after since_: the connection, or its "start"
+    double since_ = 0;
     double stopped_at_ = 0;  // when M112 was last sent
     std::string receive_buffer_;
 };
