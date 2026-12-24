@@ -217,7 +217,7 @@ $('setupSurfaceAdd').onclick=task(()=>{
  const width=Number($('setupSurfaceWidth').value),height=Number($('setupSurfaceHeight').value),tool=Number($('setupSurfaceTool').value),depth=number($('setupSurfaceDepth').value,'Depth to remove',.05,5);
  if(width>Number($('width').value)||height>Number($('height').value))throw Error('The area is larger than the work area');
  const made=surfacing(width,height,tool,Number($('setupSurfaceStep').value));
- const settings=editorSettings();
+ const settings=enteredSettings();
  objects=[...objects,{designLayerId:window.CNCDesignLayers?.activeId?.()||'default',name:'Spoilboard surfacing',paths:[made.path],operationSettings:{...settings,mode:'router',operation:'line',tool_diameter:tool,depth,step:depth}}];
  selected=objects.length-1;invalidate();draw();
  message(`Surfacing job added: ${made.passes} passes ${made.pitch} mm apart, ${depth} mm deep. It uses the CAM feed and spindle speed; preview it before running.`);

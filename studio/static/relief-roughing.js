@@ -26,7 +26,7 @@ $('makeRoughing').onclick=task(async()=>{
  if($('reliefFile').files[0]!==file)throw Error('The relief source changed. Add the roughing passes again.');
  const [bx,by,mx,my]=bounds(result.paths);
  if(bx<0||by<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('The roughing passes exceed the work area.');
- const settings=editorSettings();
+ const settings=enteredSettings();
  // The passes carry their own levels, so the job takes each in one go: its step down is the whole depth.
  // Roughing and finishing use different cutters, so each is a stage of its own: both carry a tool identity
  // for Manual tool changes. A finishing relief that already has one keeps it.

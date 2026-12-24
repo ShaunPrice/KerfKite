@@ -149,7 +149,7 @@ $('wizardAdd').onclick=task(()=>{
  const placed=joinery.nest(boxes.map(b=>({w:b[2]-b[0],h:b[3]-b[1]})),width-2*margin,height-2*margin,gap);
  const shift=new Map(placed.placements.map(p=>[loose[p.index],[margin+p.x-boxes[p.index][0],margin+p.y-boxes[p.index][1]]]));
  const sheetShift=shift.get(loose[0]);
- const settings=editorSettings(),router=settings.mode==='router',layer=window.CNCDesignLayers?.activeId?.()||'default';
+ const settings=enteredSettings(),router=settings.mode==='router',layer=window.CNCDesignLayers?.activeId?.()||'default';
  const added=parts.map(p=>{
    const [dx,dy]=shift.get(p)||sheetShift;
    const object={designLayerId:layer,name:p.name,paths:p.paths.map(path=>path.map(([x,y])=>[x+dx,y+dy]))};

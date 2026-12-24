@@ -21,8 +21,16 @@ if(path==='status'&&Number.isInteger(result.stops))api.stops=Math.max(result.sto
 if(!r.ok)throw Error(result.error||'Request failed');return result;}
 function task(fn){return async()=>{try{await fn();}catch(e){message(e.message,true);}};}
 function editorSettings(){const p={};for(const k of fields)p[k]=['mode','protocol','operation','dwell_units','lead_shape','laser_pattern','router_entry','pen_lift'].includes(k)?$(k).value:Number($(k).value);return p;}
+// An emptied field reads as 0, which is a setting of its own: no peck, no kerf, no pause. A job is made only of what was entered.
+function requireEntered(){
+ for(const k of fields){
+  const field=$(k);if(field.value!==''||field.type!=='number'||field.closest('.tool-panel [hidden]'))continue;  // a field of another mode is not in use
+  throw Error(`Enter a number for "${field.closest('label')?.firstChild.textContent.trim()||k}"`);
+ }
+}
+function enteredSettings(){requireEntered();return editorSettings();}
 function project(){const p=editorSettings();p.paths=objects.flatMap(o=>o.paths);if(p.mode==='laser'&&objects.some(o=>o.powers))p.path_powers=objects.flatMap(o=>o.paths.map((path,i)=>o.powers?.[i]?.map(v=>v*p.power)||path.map(()=>p.power)));if(p.mode==='router'&&objects.some(o=>o.depths))p.path_depths=objects.flatMap(o=>o.paths.map((path,i)=>o.depths?.[i]||path.map(()=>-p.depth)));return p;}
-function machiningProject(){window.CNCSolidLinks?.requireCurrent();return project();}
+function machiningProject(){window.CNCSolidLinks?.requireCurrent();requireEntered();return project();}
 /* Another panel's field that takes a setting's value until something else is typed there: run() sets it whenever the setting has
  * changed, by a project, undo, a preset or the tool library as well, which set the value without an event. */
 const followed=[];

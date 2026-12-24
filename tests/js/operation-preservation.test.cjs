@@ -20,8 +20,8 @@ function setup(){
   Option:function(label,value){this.label=label;this.value=value;},
   api:async(route,payload)=>{calls.push({route,payload});return {manual_only:true,stages:[],tool_changes:0};}
  });
- // The editor's own way to read its fields.
- vm.runInContext(fs.readFileSync(path.join(__dirname,'../../studio/static/app.js'),'utf8').match(/^function editorSettings.*$/m)[0],context);
+ // The editor's own ways to read its fields.
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../../studio/static/app.js'),'utf8').match(/^function editorSettings[^]*?(?=^function project)/m)[0],context);
  for(const file of ['layers.js','tool-changes.js','holding-tabs.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../../studio/static',file),'utf8'),context,{filename:file});
  return {$,obj,context,calls,project:()=>JSON.parse(vm.runInContext('JSON.stringify(project())',context))};
 }
@@ -82,4 +82,11 @@ test('assigning holding tabs keeps a stock thickness that was changed since',asy
  page.set({stock_thickness:18});page.get('invalidate()');assert.equal(page.$('tabStockThickness').value,'18');
  page.set({tabWidth:4,tabHeight:2,tabCount:4,tabPlacement:'count'});await page.press('assignHoldingTabs');
  assert.equal(page.json('machiningProject().stock_thickness'),18);assert.equal(page.json('objects[0].operationSettings.stock_thickness'),18);
+});
+test('an emptied number is asked for, not taken as 0',async()=>{
+ const page=new (require('./web-page.cjs').Page)({server:()=>undefined});await page.settle();page.set({mode:'router',operation:'drill',width:100,height:100,drill_peck:''});page.get("add('Hole',[[[10,10],[10,10]]])");
+ for(const id of ['preview','assignOperation','assignManualTool'])await assert.rejects(page.press(id),/Enter a number for/,id);
+ assert.throws(()=>page.get("CNCDesignLayers.captureSettings('default')"),/Enter a number for/);assert.equal(page.json('objects[0].operationSettings'),null);
+ page.$('drill_peck').closest=query=>query==='.tool-panel [hidden]'?{}:null;assert.equal(page.json('machiningProject().drill_peck'),0);  // not in use in this mode
+ delete page.$('drill_peck').closest;page.set({drill_peck:3});await page.press('assignOperation');assert.equal(page.json('objects[0].operationSettings.drill_peck'),3);
 });

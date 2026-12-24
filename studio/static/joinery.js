@@ -261,7 +261,7 @@ $('inlayMake').onclick=task(async()=>{
  const o=selectedObject(),tool=Number($('inlayTool').value);
  if(!(tool>=.1&&tool<=50))throw Error('Cutter diameter must be between 0.1 and 50 mm');
  if(!o.paths.every(closed))throw Error('An inlay needs closed outlines');
- const settings=editorSettings(),layer=window.CNCDesignLayers?.activeId?.()||'default',base={designLayerId:layer};
+ const settings=enteredSettings(),layer=window.CNCDesignLayers?.activeId?.()||'default',base={designLayerId:layer};
  const b=bounds(o.paths);
  if($('inlayKind').value==='v'){
    const angle=Number($('inlayAngle').value),vDiameter=Number($('inlayVDiameter').value),depth=Number($('inlayDepth').value),start=Number($('inlayStart').value),above=Number($('inlayAbove').value);

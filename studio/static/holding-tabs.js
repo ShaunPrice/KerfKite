@@ -28,7 +28,7 @@
    const tabs=configuration();
    window.recordHistory?.();
    $('stock_thickness').value=$('tabStockThickness').value;
-   obj.operationSettings={...obj.operationSettings,...editorSettings(),tabs};
+   obj.operationSettings={...obj.operationSettings,...enteredSettings(),tabs};
    invalidate();draw();message('Holding tabs assigned to the selected object. Generate a new preview; placement overlaps and cutter-path geometry are validated during CAM.');
  });
  $('removeHoldingTabs').onclick=task(()=>{const obj=selectedObject();window.recordHistory?.();if(obj.operationSettings)delete obj.operationSettings.tabs;invalidate();draw();message('Holding tabs removed from selected object. Generate a new preview before running.');});
