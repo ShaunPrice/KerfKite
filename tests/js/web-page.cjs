@@ -4,7 +4,7 @@ const web=path.join(__dirname,'..','..','studio','static'),read=name=>fs.readFil
 
 class Element{
   constructor(page,tag,attributes={}){this.page=page;this.localName=tag;this.attributes=attributes;this.children=[];this.style={};this.dataset={};this.listeners={};this.hidden='hidden' in attributes;this.disabled='disabled' in attributes;
-    this.value=attributes.value??'';this.type=attributes.type??'';this.checked='checked' in attributes;this.textContent='';this.firstChild={textContent:''};this.isConnected=true;this.classList={add(){},remove(){}};}
+    this.value=attributes.value??'';this.type=attributes.type??'';this.checked='checked' in attributes;this.textContent='';this.firstChild={textContent:''};this.isConnected=true;this.classList={add(){},remove(){},toggle(){}};}
   get valueAsNumber(){return this.value===''?NaN:Number(this.value);}
   set innerHTML(html){this.page.parse(html);}
   append(...n){this.children.push(...n);if(this.localName==='select'&&this.value==='')this.value=n[0]?.value??'';} prepend(...n){this.children.unshift(...n);} before(){} after(){} replaceChildren(...n){this.children=n;} setAttribute(k,v){this.attributes[k]=v;} getAttribute(k){return this.attributes[k];} removeAttribute(){}
@@ -29,8 +29,9 @@ class Page{
         querySelectorAll:query=>this.elements.filter(element=>`data-${Object.keys(element.dataset)[0]}`===/^\[(data-[a-z]+)\]$/.exec(query)?.[1]),body:new Element(this,'body')}});
     this.get('globalThis.window=globalThis');
     for(const name of ['protocols.js','router-entry.js','drill-cam.js','offline-cam.js','machine-status.js','app.js','advanced-editor.js','layers.js','pen.js','tool-changes.js','tool-library.js','holding-tabs.js','design-layers.js',
-      'laser-order.js','drill-editor.js','tab-placement.js',...files])vm.runInContext(read(name),this.context,{filename:name});
+      'laser-order.js','drill-editor.js','tab-placement.js',...files])this.load(name);
   }
+  load(name){vm.runInContext(read(name),this.context,{filename:name});}
   // The elements with a name, with their first values; a label's words are its first child's.
   parse(html){
     let select=null,label=null;

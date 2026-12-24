@@ -110,3 +110,15 @@ test('a job is submitted once for one tick, however often Run is pressed',async(
   page.$('confirmed').checked=true;page.answer=()=>{throw Error('Controller must be idle');};
   await assert.rejects(page.press('run'),/Controller must be idle/);assert.equal(page.$('confirmed').checked,false);
 });
+test('the confirmations are not kept for a machine connected since, however quickly',async()=>{
+  const page=connected();page.context.MutationObserver=class{observe(){}};page.load('rotary-editor.js');
+  await previewed(page);
+  // The status is asked for every 700 ms: a new connection within that time is never seen as a gap.
+  for(const name of ['connect','disconnect']){
+    page.$('confirmed').checked=page.$('rotaryConfirmed').checked=true;
+    await page.press(name);assert.ok(!page.$('confirmed').checked&&!page.$('rotaryConfirmed').checked,name);
+  }
+  page.$('confirmed').checked=page.$('rotaryConfirmed').checked=true;
+  page.machine.position_lost=true;await page.run(700);
+  assert.ok(!page.$('confirmed').checked&&!page.$('rotaryConfirmed').checked);
+});
