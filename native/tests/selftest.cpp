@@ -1343,6 +1343,14 @@ static void program_imports() {
     expect(square.at("mode") == json("router") && cut.at("name") == json("Toolpath"), "posted G-code is a router drawing");
     expect(cut.at("paths").at(0).at(0) == json::array({0.0, 0.0}) && cut.at("depths").at(0).at(0) == json(-1.0), "a contour starts where the plunge ended");
     expect(square.at("presets").at(0).at("name") == json("Posted feed \xc2\xb7 300 mm/min"), "a posted feed is a preset, written as Python's {:g}");
+    // Where a laser is off it draws nothing, though it moves at a feed; a program that never states a power is drawn whole.
+    const json beam = read("part.nc", "G21 G90\nM4 S0\nG0 X0 Y0\nG1 X10 S500 F900\nG1 X20 S0\nG1 X30 S400\nM5\nG1 X40\nM4\nG1 X50\n");
+    expect(beam.at("objects").size() == 3 && beam.at("objects").at(0).at("paths").at(0) == json::parse("[[0.0, 0.0], [10.0, 0.0]]") &&
+               beam.at("objects").at(1).at("paths").at(0) == json::parse("[[20.0, 0.0], [30.0, 0.0]]") && beam.at("objects").at(2).at("paths").at(0) == json::parse("[[40.0, 0.0], [50.0, 0.0]]"),
+           "feed moves at S0 and after M5 are travel");
+    expect(read("part.nc", "G21 G90\nM3 S0\nG0 X0 Y0\nG1 X10 F900\nG1 X20\n").at("objects").at(0).at("paths").at(0).size() == 3, "a program at S0 throughout keeps its cuts");
+    expect(read("part.nc", "(T1; 3 mm)\nG21 G0 X0 Y0 ; to (the\nG1 X3 Y4 (a) F100 ; b\n").at("objects").at(0).at("paths").at(0) == json::parse("[[0.0, 0.0], [3.0, 4.0]]"),
+           "a semicolon within a comment in parentheses");
     const json inch = read("part.nc", "G0 X0 Y0\nG1 X1 Y0 F12.3456789", "in");
     expect(inch.at("objects").at(0).at("paths").at(0).at(1) == json::array({25.4, 0.0}), "motion before a units command takes the chosen unit");
     expect(inch.at("presets").at(0).at("settings").at("feed") == json(313.58024), "a feed is rounded to five places");
@@ -1425,6 +1433,54 @@ static void program_imports() {
     expect(std::fabs(pdf_objects.at(0).at("paths").at(0).at(1).at(0).get<double>() - 25.4) < 1e-12, "72 points are 25.4 mm");
     expect(page.at("pageCount") == json(1) && page.at("warnings").at(1) == json("1 \xc3\x97 text objects omitted; convert text to paths in the source."),
            "the page count and the text skipped");
+}
+
+// A DXF of these entities ("0|LINE|8|Cut|10|0|..."), after sections of its own if any; as it ends without its last marks
+// when `whole` is false.
+static std::string dxf_of(const std::string &entities, const std::string &sections = std::string(), bool whole = true) {
+    std::string text = "0|SECTION|2|HEADER|9|$INSUNITS|70|4|0|ENDSEC|" + sections + "0|SECTION|2|ENTITIES|" + entities + (whole ? "0|ENDSEC|0|EOF|" : "");
+    std::replace(text.begin(), text.end(), '|', '\n');
+    return text;
+}
+static json dxf_read(const std::string &text) {
+    return kerfkite::program_import_call("program-import", json{{"name", "a.dxf"}, {"text", text}});
+}
+
+static void dxf_details() {
+    // A whole turn is one however its angles were rounded.
+    for (const char *end : {"6.283185307179586", "6.28318530717959", "6.2831853072", "6.283185", "6.28319"}) {
+        const json path = dxf_read(dxf_of("0|ELLIPSE|8|Cut|10|0|20|0|11|20|21|0|40|0.5|41|0|42|" + std::string(end) + "|")).at("objects").at(0).at("paths").at(0);
+        expect(path.size() > 40 && path.at(0) == path.at(path.size() - 1), std::string("a whole DXF ellipse to ") + end + " is a closed curve");
+    }
+    for (const char *ends : {"50|0|51|360.0000000001|", "50|45.0000000001|51|405|", "50|0|51|359.9999|"}) {
+        const json path = dxf_read(dxf_of("0|ARC|8|Cut|10|0|20|0|40|10|" + std::string(ends))).at("objects").at(0).at("paths").at(0);
+        expect(path.size() > 40 && path.at(0) == path.at(path.size() - 1), std::string("a whole DXF arc is a closed curve: ") + ends);
+    }
+    const json most = dxf_read(dxf_of("0|ARC|8|Cut|10|0|20|0|40|10|50|0|51|359|")).at("objects").at(0).at("paths").at(0);
+    expect(most.at(0) != most.at(most.size() - 1) && most.at(1).at(1).get<double>() > 0, "a DXF arc one degree short of a turn stays open and counter-clockwise");
+    // What the drawing hides stays out, also in a block.
+    const std::string blocks = "0|SECTION|2|BLOCKS|0|BLOCK|2|Door|10|0|20|0|0|LINE|8|0|60|1|10|0|20|0|11|9|21|0|0|LINE|8|0|10|0|20|0|11|5|21|0|0|ENDBLK|0|ENDSEC|";
+    const json shown = dxf_read(dxf_of("0|INSERT|8|Cut|2|Door|10|1|20|1|0|CIRCLE|8|Cut|60|1|10|0|20|0|40|2|", blocks));
+    expect(shown.at("objects").size() == 1 && shown.at("objects").at(0).at("paths").at(0) == json::parse("[[1.0, 1.0], [6.0, 1.0]]") &&
+               shown.at("warnings").at(0) == json("Skipped DXF entities: invisible CIRCLE (1), invisible LINE (1)"),
+           "entities a DXF marks invisible are not imported, and are counted");
+    // A block on a frozen layer is hidden whole, whatever layers its parts are on; one on a layer switched off is not.
+    const std::string tables = "0|SECTION|2|TABLES|0|TABLE|2|LAYER|0|LAYER|2|Old|62|1|70|1|0|LAYER|2|Off|62|-1|70|0|0|LAYER|2|Cut|62|3|70|0|0|ENDTAB|0|ENDSEC|";
+    const std::string part = "0|SECTION|2|BLOCKS|0|BLOCK|2|Part|10|0|20|0|0|LINE|8|Cut|10|0|20|0|11|5|21|0|0|ENDBLK|0|ENDSEC|";
+    const json frozen = dxf_read(dxf_of("0|INSERT|8|old|2|Part|10|1|20|1|0|INSERT|8|Off|2|Part|10|1|20|9|", tables + part));
+    expect(frozen.at("objects").at(0).at("sourceLayer") == json("old") && frozen.at("layers").at(0).at("visible") == json(false) &&
+               frozen.at("objects").at(1).at("sourceLayer") == json("Cut") && frozen.at("layers").at(1).at("visible") == json(true),
+           "what a DXF block on a frozen layer holds is hidden with it");
+    // A polyline fitted to a spline keeps the frame it was fitted to beside the curve.
+    std::string fitted = "0|POLYLINE|8|Cut|66|1|70|4|75|6|10|0|20|0|";
+    for (const char *vertex : {"0|20|0|70|16", "5|20|10|70|16", "10|20|0|70|16", "0|20|0|70|8", "5|20|5|70|8", "10|20|0|70|8"}) fitted += "0|VERTEX|8|Cut|10|" + std::string(vertex) + "|";
+    expect(dxf_read(dxf_of(fitted + "0|SEQEND|")).at("objects").at(0).at("paths") == json::parse("[[[0.0, 0.0], [5.0, 5.0], [10.0, 0.0]]]"),
+           "the control frame of a DXF polyline fitted to a spline is not drawn");
+    const std::string line = "0|LINE|8|Cut|10|0|20|0|11|5|21|0|";
+    expect(dxf_read(dxf_of(line + "0|ARC|8|Cut|10|0|20|0|40|10|50|0|51|0|")).at("warnings").at(0) == json("Skipped DXF entities: ARC that ends where it starts (1)"),
+           "a DXF arc from an angle to itself is counted, not dropped in silence");
+    expect(dxf_read(dxf_of(line)).at("warnings").size() == 1 && dxf_read(dxf_of(line, "", false)).at("warnings").at(0).get<std::string>().find("may be missing") != std::string::npos,
+           "a DXF that was cut short says that part of it may be missing");
 }
 
 // A one-page PDF written by hand, with what a file that departs from the usual form may hold, for the core's own
@@ -1513,6 +1569,31 @@ static void pdf_own_rules() {
     PdfShape locked = plain;
     locked.trailer_extra = " /Encrypt << /Filter /Other /V 5 >>";
     expect(read(locked) == "refused: Export an unencrypted PDF for vector review", "an encrypted PDF of any kind is refused");
+    // Files made to exhaust the reader are refused: they took the memory, or the stack and with it the program.
+    const auto refused = [](const std::string &pdf) {
+        try {
+            kerfkite::program_import_call("pdf-import", json{{"content", base64_text(pdf)}});
+        } catch (const kerfkite::ValueError &error) {
+            return std::string(error.what()).find("Cannot read this PDF page") == 0;
+        }
+        return false;
+    };
+    expect(refused("%PDF-1.5\n1 0 obj\n<</Type/XRef/Size 9000000000000000000/W[0 0 0]/Root 1 0 R/Length 0>>stream\n\nendstream\nendobj\nstartxref\n9\n%%EOF\n"),
+           "a PDF cross-reference whose rows are empty");
+    std::string loop = "%PDF-1.5\n";
+    const std::string table = "xref\n0 1\n0000000000 65535 f \ntrailer\n<</Root 1 0 R/XRefStm ";
+    loop += table + std::to_string(9 + table.size() + 4 + 1) + ">>\n" + table + " 9>>\nstartxref\n9\n%%EOF\n";
+    expect(loop.compare(9 + table.size() + 4 + 1, 4, "xref") == 0 && refused(loop), "two PDF cross-reference tables that name each other as hidden");
+    std::string chain = "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n", places = "0000000009 00000 n \n";
+    for (int i = 2; i < 30000; ++i) {
+        char place[24];
+        std::snprintf(place, sizeof place, "%010zu 00000 n \n", chain.size());
+        places += place;
+        chain += std::to_string(i) + " 0 obj\n<</Length " + std::to_string(i + 1) + " 0 R>>stream\nx\nendstream\nendobj\n";
+    }
+    const std::string chained = std::to_string(chain.size());
+    expect(refused(chain + "xref\n0 30000\n0000000000 65535 f \n" + places + "trailer\n<</Size 30000/Root 1 0 R>>\nstartxref\n" + chained + "\n%%EOF\n"),
+           "PDF streams whose lengths wait for one another");
     kerfkite::set_reference_rules(true);
     const std::string declined = read(longer);
     kerfkite::set_reference_rules(false);
@@ -1915,6 +1996,7 @@ int main() {
     solid_histories();
     cad_scripts();
     program_imports();
+    dxf_details();
     pdf_own_rules();
     bundle_imports();
     surfaces();

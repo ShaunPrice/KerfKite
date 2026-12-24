@@ -64,12 +64,14 @@
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <Interface_Static.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
 #include <Message_PrinterOStream.hxx>
 #include <Poly_Triangulation.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_Version.hxx>
 #include <TColStd_Array1OfInteger.hxx>
@@ -160,6 +162,9 @@ TopoDS_Shape transformed(const TopoDS_Shape &shape, const gp_Trsf &t) { return B
 
 TopoDS_Shape read_shape(const std::string &raw) {
     STEPControl_Reader reader;
+    // Edges by their curves in space, which every program writes; by those on the surface, a sphere that another shape cut
+    // can come back as the part that was cut away.
+    Interface_Static::SetIVal("read.surfacecurve.mode", 3);
     std::istringstream stream(raw, std::ios::in | std::ios::binary);
     if (reader.ReadStream("studio.step", stream) != IFSelect_RetDone) throw Refusal("Open CASCADE could not read this STEP document");
     reader.SetSystemLengthUnit(1.0);  // translated geometry in millimetres
@@ -188,10 +193,12 @@ Json mesh_shape(const TopoDS_Shape &shape) {
     // np.linalg.norm of the diagonal, as NumPy's dot product (OpenBLAS) sums the squares: with fused multiply-adds.
     const double dx = box[3] - box[0], dy = box[4] - box[1], dz = box[5] - box[2];
     const double diagonal = std::sqrt(std::fma(dz, dz, std::fma(dy, dy, dx * dx)));
-    BRepMesh_IncrementalMesh mesher(shape, std::max(0.02, diagonal / 1500), Standard_False, 0.18, Standard_False);
+    const double deflection = std::max(0.02, diagonal / 1500);
+    BRepMesh_IncrementalMesh mesher(shape, deflection, Standard_False, 0.18, Standard_False);
     if (!mesher.IsDone()) throw Refusal("Could not tessellate this STEP shape");
     Json vertices = Json::array(), triangles = Json::array();
     size_t count = 0, triangle_count = 0;
+    Bnd_Box meshed;
     for (const TopoDS_Shape &sub : faces) {
         const TopoDS_Face face = TopoDS::Face(sub);
         TopLoc_Location location;
@@ -203,6 +210,7 @@ Json mesh_shape(const TopoDS_Shape &shape) {
         for (int i = 1; i <= mesh->NbNodes(); ++i) {
             const gp_Pnt p = mesh->Node(i).Transformed(trsf);
             vertices.push_back(Json::array({p.X(), p.Y(), p.Z()}));
+            meshed.Add(p);
             ++count;
         }
         const bool reversed = face.Orientation() == TopAbs_REVERSED;
@@ -214,6 +222,13 @@ Json mesh_shape(const TopoDS_Shape &shape) {
             ++triangle_count;
         }
     }
+    // Open CASCADE's bounds of a face that was cut can reach past it by a millimetre and more. The mesh is within the
+    // deflection of the shape: where they differ by more, the mesh is right. A relief is given these as its size.
+    meshed.SetGap(0);
+    double reach[6];
+    meshed.Get(reach[0], reach[1], reach[2], reach[3], reach[4], reach[5]);
+    for (int i = 0; i < 6; ++i)
+        if (std::fabs(box[i] - reach[i]) > 2 * deflection) box[i] = reach[i];
     const std::vector<TopoDS_Shape> solids = components(shape, TopAbs_SOLID);
     size_t solid_faces = 0;
     for (const TopoDS_Shape &solid : solids) solid_faces += components(solid, TopAbs_FACE).size();
@@ -442,8 +457,10 @@ TopoDS_Shape part_shape(const Json &features) {
     return result;
 }
 
-std::string write_step(const TopoDS_Shape &shape) {
+// surface_curves: whether each edge is also written as a curve on its surfaces, as Open CASCADE does by default.
+std::string written_step(const TopoDS_Shape &shape, bool surface_curves) {
     STEPControl_Writer writer;
+    Interface_Static::SetIVal("write.surfacecurve.mode", surface_curves ? 1 : 0);
     if (writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone) throw Refusal("Open CASCADE could not write the STEP document");
 #if OCC_VERSION_HEX >= 0x070700
     std::ostringstream stream(std::ios::out | std::ios::binary);
@@ -466,6 +483,35 @@ std::string write_step(const TopoDS_Shape &shape) {
 #else
 #error "kerfkite-step needs Open CASCADE 7.7 or later on Windows"
 #endif
+}
+
+// The shape as STEP that reads back as the same shape. A face that closes on itself, a sphere's, is ambiguous once another
+// shape has cut it: Open CASCADE reads the one it wrote as the opposite part of the sphere for some positions of the cut.
+std::string write_step(const TopoDS_Shape &shape) {
+    const auto measures = [](const TopoDS_Shape &of) {
+        GProp_GProps surface, volume;
+        BRepGProp::SurfaceProperties(of, surface);
+        BRepGProp::VolumeProperties(of, volume, Standard_True);
+        return std::make_pair(surface.Mass(), volume.Mass());
+    };
+    const std::pair<double, double> wanted = measures(shape);
+    const auto near = [](double a, double b) { return std::fabs(a - b) <= 1e-3 * std::max(std::fabs(b), 1e-3); };
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        TopoDS_Shape given = shape;
+        if (attempt == 2) {  // the faces that close on themselves in two parts
+            ShapeUpgrade_ShapeDivideClosed divide(shape);
+            divide.Perform();
+            given = divide.Result();
+        }
+        const std::string bytes = written_step(given, attempt == 0);
+        try {
+            const std::pair<double, double> read = measures(read_shape(bytes));
+            if (near(read.first, wanted.first) && near(read.second, wanted.second)) return bytes;
+        } catch (const Refusal &) {
+        } catch (const Standard_Failure &) {
+        }
+    }
+    throw Refusal("Open CASCADE cannot write this shape to STEP without changing it. Turn or move one of its spheres or cylinders a little, or export STL");
 }
 
 Json answer(const Json &request) {

@@ -104,6 +104,14 @@ test('SVG shapes, curves, transforms and page sizes give the web editor\'s outli
   const refused=sameSvg(cases);assert.ok(refused>5&&refused<cases.length*.6,`${refused} of ${cases.length} refused`);
 });
 
+test('an SVG shape that is only filled is closed, and a stroke stays as it is drawn',{skip},()=>{
+  const ends=body=>{const at=[svg(body),place({physical:true})],lines=plain(page.KerfKiteSvg.parse(...at)),[own]=ask([['svg.parse',at]]);assert.ok(!('error' in own),own.error);
+    return [lines,own.value].map(list=>list.map(line=>line.length+(line[0].join()===line.at(-1).join()?' closed':' open')).join());};
+  for(const body of ['<path d="M1 1H9V9H1"/>','<polyline points="1,1 9,1 9,9 1,9" fill="red" stroke="none"/>','<path d="M1 1H9V9H1Z" fill="red" stroke="red"/>'])assert.deepEqual(ends(body),['5 closed','5 closed'],body);
+  for(const body of ['<path d="M1 1H9V9H1" fill="none" stroke="red"/>','<path d="M1 1H9V9H1" stroke="red"/>'])assert.deepEqual(ends(body),['4 open','4 open'],body);
+  assert.deepEqual(ends('<path d="M1 1H9"/>'),['2 open','2 open']);
+});
+
 test('SVG paths made at random are followed the same way',{skip},()=>{
   const r=random(7),cases=[],n=(a=0,b=60)=>+(a+(b-a)*r()).toFixed(3),pick=list=>list[Math.floor(r()*list.length)];
   const args={M:2,L:2,H:1,V:1,C:6,S:4,Q:4,T:2,Z:0};

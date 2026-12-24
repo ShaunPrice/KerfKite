@@ -1561,6 +1561,30 @@ void step_with_open_cascade() {
     const Json surface = Json::parse(R"({"surface": {"kind": "bspline", "poles": [[[0, 0, 0], [0, 10, 2], [0, 20, 0]], [[10, 0, 3], [10, 10, 5],
         [10, 20, 3]], [[20, 0, 0], [20, 10, 2], [20, 20, 0]]], "boundary": [[[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]],
         [[0.4, 0.4], [0.4, 0.6], [0.6, 0.6], [0.6, 0.4]]]}})");
+    // Spheres that other features cut keep the part that was left, however the cut lies.
+    const std::pair<const char *, double> cut[] = {
+        {R"([{"id": "a", "kind": "sphere", "radius": 8}, {"id": "b", "kind": "sphere", "radius": 8, "origin": [6, 0, 0]}])", 3294.5},
+        {R"([{"id": "a", "kind": "sphere", "radius": 8}, {"id": "b", "kind": "sphere", "op": "cut", "radius": 8, "origin": [6, 0, 0]}])", 1149.8},
+        {R"([{"id": "a", "kind": "sphere", "radius": 8}, {"id": "b", "kind": "cylinder", "op": "cut", "radius": 3, "height": 30, "origin": [3, 1, -10]}])", 1749.0},
+        {R"([{"id": "a", "kind": "cylinder", "radius": 5.51, "height": 19.77, "rotation": [90, 0, 90], "origin": [0.93, -4.83, -1.93]},
+             {"id": "b", "kind": "sphere", "radius": 6.18, "rotation": [90, 51.04, 0], "origin": [-0.73, 2.78, 0.71]}])", 2832.5}};
+    for (const auto &each : cut) {
+        Json ball = Json::parse(R"({"version": 1})");
+        ball["features"] = Json::parse(each.first);
+        const http::Response out = client.post("/api/solid-cad/step/export", with(Json::object(), "model", ball));
+        CHECK(out.status == 200);
+        const double volume = parsed(client.post("/api/solid-cad/step/import", with(Json::object(), "content", Json(base64_text(out.body))))).at("volume").get<double>();
+        const double meshed = parsed(client.post("/api/solid-cad", with(Json::object(), "model", ball))).at("volume").get<double>();
+        CHECK(std::fabs(volume - each.second) < 1 && std::fabs(volume - meshed) < 0.01 * meshed);
+    }
+    // The bounds are those of the shape that is left, not of the faces before they were cut.
+    const Json rest = with(Json::object(), "model", Json::parse(R"({"version": 1, "features": [
+        {"id": "a", "kind": "sphere", "radius": 9.6, "rotation": [0, 0, 128.16], "origin": [-5.48, 2.94, 2.46]},
+        {"id": "b", "kind": "sphere", "op": "cut", "radius": 6.97, "rotation": [90, 133.09, -144.1], "origin": [-5.82, -4.27, 4.45]},
+        {"id": "c", "kind": "box", "op": "cut", "size": [16.72, 8.98, 14.35], "rotation": [0, 126.64, 163.49], "origin": [4.47, -5.57, -5.18]}]})"));
+    const Json own = parsed(client.post("/api/solid-cad", rest)).at("bounds");
+    const Json exact = parsed(client.post("/api/solid-cad/step/import", with(Json::object(), "content", Json(base64_text(client.post("/api/solid-cad/step/export", rest).body))))).at("bounds");
+    for (size_t i = 0; i < 6; ++i) CHECK(std::fabs(own.at(i).get<double>() - exact.at(i).get<double>()) < 0.05);
     const http::Response sheet = client.post("/api/solid-cad/step/export", surface);
     CHECK(sheet.status == 200);
     const Json face = parsed(client.post("/api/solid-cad/step/import", with(Json::object(), "content", Json(base64_text(sheet.body)))));
