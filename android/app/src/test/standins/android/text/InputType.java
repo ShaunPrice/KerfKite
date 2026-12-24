@@ -1,0 +1,6 @@
+package android.text;
+
+public interface InputType {
+    int TYPE_CLASS_TEXT = 1, TYPE_CLASS_NUMBER = 2, TYPE_NUMBER_FLAG_DECIMAL = 0x2000,
+            TYPE_TEXT_VARIATION_PASSWORD = 0x80, TYPE_TEXT_FLAG_NO_SUGGESTIONS = 0x80000;
+}

@@ -31,8 +31,9 @@ public final class PendantActivity extends Activity {
     private static final long FRESH_MS=3500;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService network=Executors.newSingleThreadExecutor();
-    // A Stop travels independently of an ordinary motion POST still waiting for a reply.
-    private final ExecutorService priority=Executors.newSingleThreadExecutor();
+    // Each Stop has a thread of its own: it waits for no other request, not even for an earlier Stop or the
+    // status that is asked for after it, which take seconds to give up when the link has died.
+    private final ExecutorService priority=Executors.newCachedThreadPool();
     private final Map<Button,String> commands=new LinkedHashMap<>();
     private volatile int generation;
     private volatile boolean foreground;
@@ -287,7 +288,8 @@ public final class PendantActivity extends Activity {
         }else if(stop)feedback.setText("Stop sent. Waiting for the receiver.");
         updateControls();
         worker.execute(()->{
-            if(ticket!=generation || !foreground)return;
+            // A Stop that was tapped is sent, whatever happened since: another tap, a locked screen, a call.
+            if(!stop && (ticket!=generation || !foreground))return;
             String message;
             if(!stop && SystemClock.elapsedRealtime()-statusTime>=FRESH_MS)
                 message="Status expired before sending. Check the current machine state.";
@@ -314,5 +316,5 @@ public final class PendantActivity extends Activity {
         if(confirm!=null && confirm.isShowing())confirm.dismiss();
         updateControls();super.onPause();
     }
-    @Override protected void onDestroy(){client=null;network.shutdownNow();priority.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){client=null;network.shutdownNow();priority.shutdown();super.onDestroy();}
 }
