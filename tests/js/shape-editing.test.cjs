@@ -34,3 +34,12 @@ test('a relief made from artwork replaces that artwork and no other, or nothing'
  relief.paths=[[[20,20],[350,20]]];page.get('selected=0');made=page.press('raisedText');await page.settle();answered();
  await assert.rejects(made,/exceeds the work area/);assert.deepEqual(page.names(),['A','B','C']);
 });
+test('welded contours stay on the layer they share',async()=>{
+ const page=await editor([{name:'A',paths:[square(0)]},{name:'B',paths:[square(5)]}],path=>path==='geometry'?{paths:[square(0,15)]}:undefined);
+ const cut=page.get("CNCDesignLayers.create('Cut')");page.get("CNCDesignLayers.update('"+cut+"',{settings:{depth:9}});for(const o of objects)o.designLayerId='"+cut+"'");
+ await page.press('unionObjects');
+ assert.deepEqual(page.json('objects.map(o=>[o.name,o.designLayerId])'),[['union result',cut]]);assert.equal(page.json('machiningProject().operations[0].depth'),9);
+ page.get("objects=[{name:'A',designLayerId:'"+cut+"',paths:objects[0].paths},{name:'B',paths:objects[0].paths}];invalidate()");
+ await page.press('subtractObjects');assert.equal(page.json('objects[0].designLayerId'),'default');
+ const pending=page.press('unionObjects');page.get("add('C',[[[1,1],[5,5]]])");await assert.rejects(pending,/changed meanwhile/);assert.deepEqual(page.names(),['difference result','C']);
+});
