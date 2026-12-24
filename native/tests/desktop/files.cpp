@@ -368,6 +368,13 @@ void library() {
     CHECK(list->count() == 2 && name->text() == "Badge copy" && string_of(d.metadata(), "id") != "");
     b.picture("files-6-library");
 
+    // A quote written while the project is being saved is not in that save.
+    b.press("projectSaveLibrary");
+    b.editor().act([&] { b.document().keep_extra("business", Json::parse(R"({"quantity": 5})")); });
+    CHECK(b.shows("projectLibraryStatus", "Saved \xE2\x80\x9C" "Badge copy") && b.window.isWindowModified());
+    saved("projectSaveLibrary", "Badge copy");
+    CHECK(b.until([&] { return !b.window.isWindowModified(); }));
+
     // Found by name, opened, and an earlier save opened.
     b.press("projectNew");
     CHECK(d.objects().empty() && name->text().isEmpty());

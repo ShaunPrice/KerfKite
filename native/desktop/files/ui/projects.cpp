@@ -312,7 +312,7 @@ private:
                 out["summary"] = row_summary(row);
                 return out;
             },
-            [this, id, name, revision, project = project_](const Json &answer) {
+            [this, id, name, revision, held, project = project_](const Json &answer) {
                 if (answer.contains("error")) return failure(string_of(answer, "error"));
                 Json rows = without(id);
                 rows.push_back(answer.at("summary"));
@@ -322,7 +322,7 @@ private:
                 if (project != project_) return;  // another project is open by now
                 Document &document = editor_.document();
                 Json metadata = document.metadata();
-                const bool same = document.revision() == revision && current_name() == name;
+                const bool same = document.revision() == revision && current_name() == name && document.extras() == held->extras();
                 const std::string shown = current_name();
                 for (const auto &item : answer.at("metadata").items()) metadata[item.key()] = item.value();
                 if (shown != name) metadata["name"] = shown;
