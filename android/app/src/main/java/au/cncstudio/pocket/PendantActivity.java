@@ -171,7 +171,7 @@ public final class PendantActivity extends Activity {
         if(s==null)return r;
         r.connected=s.optBoolean("connected");r.active=s.optBoolean("active");r.armed=s.optBoolean("armed");
         r.pendant=s.optBoolean("pendant");r.controls=s.optBoolean("controls");r.recoverable=s.optBoolean("recoverable");
-        r.positionLost=s.optBoolean("position_lost");r.epoch=!controlEpoch().isEmpty();r.state=s.optString("state");
+        r.positionLost=s.optBoolean("position_lost");r.marlin="marlin".equals(s.optString("protocol"));r.epoch=!controlEpoch().isEmpty();r.state=s.optString("state");
         r.error=s.isNull("error")?"":s.optString("error");return r;
     }
     private void attend(String message){

@@ -27,6 +27,8 @@ public final class PendantRulesCheck {
         PendantRules r=idle();r.armed=true;only(r,"armed","jog","home","zero","start","stop");
         r.positionLost=true;only(r,"armed without a work zero","jog","home","zero","stop");
         check(r.guidance().startsWith("Work zero is not set"),"a lost work zero is explained");
+        check(!r.guidance().contains("homes"),"homing does not take the work zero of a Grbl controller");
+        r.marlin=true;check(r.guidance().contains("when it homes"),"homing takes Marlin's work zero");
         r=idle();r.armed=true;r.startUnresolved=true;only(r,"a start without an answer","jog","home","zero","stop");
 
         // Stop, in everything that used to take it away.

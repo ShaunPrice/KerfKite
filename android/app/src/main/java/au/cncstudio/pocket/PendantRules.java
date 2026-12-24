@@ -5,7 +5,7 @@ package au.cncstudio.pocket;
  * Android's, so the rules are checked on any JVM (PendantRulesCheck).
  */
 final class PendantRules {
-    boolean paired,fresh,connected,active,armed,pendant,controls,recoverable,positionLost,epoch,startUnresolved;
+    boolean paired,fresh,connected,active,armed,pendant,controls,recoverable,positionLost,epoch,startUnresolved,marlin;
     String state="",error="",pending;
 
     /**
@@ -43,7 +43,9 @@ final class PendantRules {
             return "The controller is locked, as many are after they start. Use Home here, or Unlock at the workstation.";
         if("Door open".equals(state))return "The safety door is open and the job is held. Close it, then use Resume.";
         if(positionLost && !active)
-            return "Work zero is not set: the controller has restarted, or was stopped while moving. Zero XYZ at the work origin before a job.";
+            return "Work zero is not set: "+(marlin?"Marlin forgets it when it restarts and when it homes, and it moves with a changed M92.":
+                    "the controller has restarted, was stopped while moving, or had a setting changed that moves it.")
+                    +" Zero XYZ at the work origin before a job.";
         return "";
     }
 }
