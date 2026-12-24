@@ -167,6 +167,15 @@ class TilingTests(unittest.TestCase):
         self.assertTrue(down)
         self.assertEqual({line.split()[-1] for line in down}, {'F200.0'})
 
+    def test_each_operation_re_enters_a_tile_at_its_own_plunge_feed(self):
+        # Two layers with plunge feeds of their own: the second came down at the first one's.
+        settings = dict(mode='router', width=600, height=300, feed=900, power=12000, safe=5, depth=1.5, step=1.5)
+        for feeds in ((500, 60), (60, 500)):
+            job = generate({**settings, 'operations': [dict(plunge=f, paths=[[[20, 50 + f / 10], [520, 50 + f / 10]]]) for f in feeds]})
+            tile = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})['tiles'][1]
+            down = [line for line in tile['lines'] if line.startswith('G1 Z')]
+            self.assertEqual(down, [f'G1 Z-1.500 F{f}.0' for f in feeds])
+
     def test_drilled_holes_are_in_their_tiles(self):
         # A contour in the first tile, and holes drilled by the same cutter there, further out than any contour, and
         # in two pecks. A hole is no length of cutting, and was left out with its tile.
