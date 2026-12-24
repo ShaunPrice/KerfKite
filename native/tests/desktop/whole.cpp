@@ -271,6 +271,40 @@ void two_windows() {
     for (MainWindow *window : windows) window->document().mark_saved();
 }
 
+// The project's file was changed by another window, or by a folder kept the same on two computers: a save asks first.
+void changed_on_disk() {
+    Bench b(false), other(false);
+    QTemporaryDir folder;
+    const QString file = folder.filePath("part.cncstudio.json");
+    int asked = 0;
+    auto answer = QMessageBox::Cancel;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, [&] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) ++asked, box->button(answer)->click();
+    });
+    timer.start(1);
+    b.press("rectangle");
+    CHECK(b.window.save_to(file) && other.window.open(file));
+    b.press("ellipse");
+    b.act("save");
+    b.press("ellipse");
+    b.act("save");
+    CHECK(asked == 0 && !b.window.isWindowModified());
+    const std::string theirs = read_file(file);
+    other.press("line");
+    other.act("save");
+    CHECK(asked == 1 && read_file(file) == theirs && other.window.isWindowModified());
+    answer = QMessageBox::Yes;
+    other.act("save");
+    CHECK(asked == 2 && read_file(file) != theirs && !other.window.isWindowModified());
+    other.press("line");
+    other.act("save");
+    CHECK(asked == 2 && QFile::remove(file));
+    other.press("line");
+    other.act("save");  // there is nothing to lose
+    CHECK(asked == 2 && QFile::exists(file));
+}
+
 // A name in any script, with spaces and quotes, in every place a file is read or written.
 void any_file_name() {
     Bench b(false);
@@ -678,6 +712,7 @@ void test_whole() {
     drafts();
     damaged_stores();
     two_windows();
+    changed_on_disk();
     any_file_name();
     in_any_order();
 }

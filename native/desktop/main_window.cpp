@@ -7,6 +7,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -76,6 +77,10 @@ void write_file(const QString &name, const std::string &bytes) {
     QSaveFile file(name);  // the old file stays until the new one is whole
     if (!write_whole(file, bytes))
         throw ValueError("The file could not be saved: " + text(file.errorString()));
+}
+
+static QByteArray fingerprint(const std::string &bytes) {
+    return QCryptographicHash::hash(QByteArray::fromRawData(bytes.data(), static_cast<qsizetype>(bytes.size())), QCryptographicHash::Sha256);
 }
 
 // The window as its parts see it.
@@ -368,7 +373,10 @@ void MainWindow::menus() {
         const QString chosen = QFileDialog::getSaveFileName(this, "Save project", file_.isEmpty() ? suggested_name() : file_, filter);
         return !chosen.isEmpty() && save_to(chosen);
     };
-    action("File", "save", "&Save", QKeySequence::Save, [this, save_as] { file_.isEmpty() ? save_as() : save_to(file_); });
+    action("File", "save", "&Save", QKeySequence::Save, [this, save_as] {
+        if (file_.isEmpty()) return void(save_as());
+        if (!changed_elsewhere() || editor_->ask_yes(QFileInfo(file_).fileName() + " was changed by another program since it was opened or saved here. Save over it?")) save_to(file_);
+    });
     action("File", "save_as", "Save &as…", QKeySequence::SaveAs, save_as);
     menu("File")->addSeparator();
     import_ = menu("File")->addMenu("&Import");
@@ -457,6 +465,12 @@ bool MainWindow::may_discard() {
                                  QMessageBox::Cancel) == QMessageBox::Discard;
 }
 
+// Another window, or a folder that is kept the same on two computers, may have put other work in the project's file.
+bool MainWindow::changed_elsewhere() const {
+    QFile file(file_);
+    return file.open(QIODevice::ReadOnly) && fingerprint(file.readAll().toStdString()) != on_disk_;
+}
+
 bool MainWindow::open(const QString &name) {
     try {
         return load(read_file(name), name, "Opened " + QFileInfo(name).fileName() + ".");
@@ -480,6 +494,7 @@ bool MainWindow::load(const std::string &project, const QString &name, const QSt
         return false;
     }
     file_ = name;
+    on_disk_ = fingerprint(project);
     canvas_->select(-1);
     changed();
     canvas_->fit();
@@ -499,6 +514,7 @@ bool MainWindow::save_to(const QString &name) {
         const std::string project = document_.save();
         if (project.size() > 4000000) throw ValueError("This project is larger than the 4 MB a project file may hold. Split the artwork into smaller projects.");
         write_file(name, project);
+        on_disk_ = fingerprint(project);
     } catch (const std::exception &e) {
         say(e.what(), true);
         return false;

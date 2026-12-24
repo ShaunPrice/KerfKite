@@ -77,6 +77,7 @@ private:
     void changed();
     void say(const QString &text, bool error = false);
     bool may_discard();
+    bool changed_elsewhere() const;  // the project's file, since it was read or written here
     QString suggested_name() const;
     bool load(const std::string &project, const QString &file, const QString &opened);
     bool preview_current() const { return !preview_.is_null() && previewed_ == document_.revision(); }
@@ -96,6 +97,7 @@ private:
     Document document_;
     Store store_;
     QString file_, program_ = "KerfKite";
+    QByteArray on_disk_;  // what the file held then
     Json status_ = Json::object(), preview_, request_;
     unsigned long long previewed_ = 0;
     bool polling_ = false, leaving_ = false, escaping_ = false, previewing_ = false, runnable_ = false, again_with_ports_ = false;
