@@ -1581,7 +1581,12 @@ void step_with_open_cascade() {
              {"id": "b", "kind": "sphere", "radius": 6.18, "rotation": [90, 51.04, 0], "origin": [-0.73, 2.78, 0.71]}])", 2832.5},
         // One that comes back whole only as splines, and was refused.
         {R"([{"id": "a", "kind": "cylinder", "radius": 3, "height": 18, "rotation": [202, 0, 0], "origin": [-1, 0, 0]},
-             {"id": "b", "kind": "sphere", "radius": 8, "rotation": [0, 0, 45], "origin": [-5, -5, -3]}])", 2551.5}};
+             {"id": "b", "kind": "sphere", "radius": 8, "rotation": [0, 0, 45], "origin": [-5, -5, -3]}])", 2551.5},
+        // One whose measures differ by a little more than a thousandth when it is read back, which is no other shape.
+        {R"([{"id": "a", "kind": "sphere", "radius": 7, "origin": [-1, -4, 1]}, {"id": "b", "kind": "sphere", "op": "intersect", "radius": 7, "origin": [-1, 3, -3]}])", 332.6},
+        // One with a face that no mesh could be made of when it is read back.
+        {R"([{"id": "a", "kind": "sphere", "radius": 5, "rotation": [45, 0, 45], "origin": [-3, -4, 0]},
+             {"id": "b", "kind": "cylinder", "radius": 7, "topRadius": 3, "height": 8, "origin": [4, -3, 1]}])", 1130.1}};
     for (const auto &each : cut) {
         Json ball = Json::parse(R"({"version": 1})");
         ball["features"] = Json::parse(each.first);
@@ -1591,6 +1596,14 @@ void step_with_open_cascade() {
         const double meshed = parsed(client.post("/api/solid-cad", with(Json::object(), "model", ball))).at("volume").get<double>();
         CHECK(std::fabs(volume - each.second) < 1 && std::fabs(volume - meshed) < 0.01 * meshed);
     }
+    // Three balls that Open CASCADE puts together as 702 cubic millimetres where 202 are left.
+    Json wrong = Json::parse(R"({"version": 1, "features": [{"id": "a", "kind": "sphere", "radius": 4, "origin": [0, 1, -4]},
+        {"id": "b", "kind": "sphere", "radius": 5, "rotation": [0, 101, 0], "origin": [4, -2, -5]}, {"id": "c", "kind": "sphere", "op": "cut", "radius": 8, "origin": [-1, 2, -5]}]})");
+    const http::Response refused = client.post("/api/solid-cad/step/export", with(Json::object(), "model", wrong));
+    CHECK(refused.status == 400 && refused.body.find("could not put this part together") != std::string::npos);
+    // A shallow dish cut from a ball of 7.6 metres is thinner than the ball's flat faces are off, and is written.
+    wrong["features"] = Json::parse(R"([{"id": "a", "kind": "sphere", "radius": 7600, "origin": [0, 0, 7600]}, {"id": "b", "kind": "cylinder", "op": "intersect", "radius": 200, "height": 2.6}])");
+    CHECK(client.post("/api/solid-cad/step/export", with(Json::object(), "model", wrong)).status == 200);
     // The bounds are those of the shape that is left, not of the faces before they were cut.
     const Json rest = with(Json::object(), "model", Json::parse(R"({"version": 1, "features": [
         {"id": "a", "kind": "sphere", "radius": 9.6, "rotation": [0, 0, 128.16], "origin": [-5.48, 2.94, 2.46]},
