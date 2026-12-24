@@ -22,6 +22,7 @@
 #include <unistd.h>
 #endif
 
+#include "ip_address.hpp"
 #include "kerfkite/errors.hpp"
 #include "os_crypto.hpp"
 #include "os_random.hpp"
@@ -64,6 +65,20 @@ std::string ascii_lower(std::string text) {
     return text;
 }
 
+// The network whose failed logins are counted together: an IPv4 address, and an IPv6 address's first 64 bits, of which
+// one customer has all the addresses. A client reached over both (::ffff:192.0.2.5) counts as its IPv4 address.
+std::string login_network(const std::string &address) {
+    IpAddress ip;
+    if (!parse_ip_address(address, ip) || !ip.v6) return address;
+    static const unsigned char mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    if (std::equal(mapped, mapped + 12, ip.bytes)) {
+        std::string out;
+        for (int i = 12; i < 16; ++i) out += (out.empty() ? "" : ".") + std::to_string(ip.bytes[i]);
+        return out;
+    }
+    return hex(std::string(reinterpret_cast<const char *>(ip.bytes), 8)) + "/64";
+}
+
 // werkzeug.security.gen_salt: characters drawn evenly from the letters and digits.
 std::string salt(size_t length) {
     std::string out;
@@ -90,7 +105,54 @@ std::string read_file(const std::string &path) {
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-// Written beside path, flushed to the disk, then renamed over it: a reader sees the old bytes or the new.
+// The lock other kerfkite-web processes take too, held while it lives.
+class FileLock {
+public:
+    explicit FileLock(const std::string &path) {
+#ifdef _WIN32
+        handle_ = CreateFileW(fs::u8path(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+        OVERLAPPED whole{};
+        if (handle_ == INVALID_HANDLE_VALUE || !LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &whole))
+            throw std::runtime_error("Cannot lock the web store");
+#else
+        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (fd_ < 0 || ::flock(fd_, LOCK_EX) != 0) throw std::runtime_error("Cannot lock the web store");
+#endif
+    }
+    ~FileLock() {
+#ifdef _WIN32
+        if (handle_ != INVALID_HANDLE_VALUE) {
+            OVERLAPPED whole{};
+            UnlockFileEx(handle_, 0, 1, 0, &whole);
+            CloseHandle(handle_);
+        }
+#else
+        if (fd_ >= 0) ::close(fd_);  // which releases the lock
+#endif
+    }
+    FileLock(const FileLock &) = delete;
+    FileLock &operator=(const FileLock &) = delete;
+
+private:
+#ifdef _WIN32
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
+    int fd_ = -1;
+#endif
+};
+
+void private_folder(const std::string &path) {
+    std::error_code error;
+    fs::create_directories(fs::u8path(path), error);
+    if (!fs::is_directory(fs::u8path(path))) throw std::runtime_error("Cannot create " + path);
+#ifndef _WIN32
+    ::chmod(path.c_str(), 0700);
+#endif
+}
+
+}  // namespace
+
 void write_file(const std::string &path, const std::string &bytes) {
     const std::string temporary = path + ".tmp-" + token_hex(6);
 #ifdef _WIN32
@@ -143,54 +205,6 @@ void write_file(const std::string &path, const std::string &bytes) {
     }
 #endif
 }
-
-// The lock other kerfkite-web processes take too, held while it lives.
-class FileLock {
-public:
-    explicit FileLock(const std::string &path) {
-#ifdef _WIN32
-        handle_ = CreateFileW(fs::u8path(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
-        OVERLAPPED whole{};
-        if (handle_ == INVALID_HANDLE_VALUE || !LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &whole))
-            throw std::runtime_error("Cannot lock the web store");
-#else
-        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-        if (fd_ < 0 || ::flock(fd_, LOCK_EX) != 0) throw std::runtime_error("Cannot lock the web store");
-#endif
-    }
-    ~FileLock() {
-#ifdef _WIN32
-        if (handle_ != INVALID_HANDLE_VALUE) {
-            OVERLAPPED whole{};
-            UnlockFileEx(handle_, 0, 1, 0, &whole);
-            CloseHandle(handle_);
-        }
-#else
-        if (fd_ >= 0) ::close(fd_);  // which releases the lock
-#endif
-    }
-    FileLock(const FileLock &) = delete;
-    FileLock &operator=(const FileLock &) = delete;
-
-private:
-#ifdef _WIN32
-    HANDLE handle_ = INVALID_HANDLE_VALUE;
-#else
-    int fd_ = -1;
-#endif
-};
-
-void private_folder(const std::string &path) {
-    std::error_code error;
-    fs::create_directories(fs::u8path(path), error);
-    if (!fs::is_directory(fs::u8path(path))) throw std::runtime_error("Cannot create " + path);
-#ifndef _WIN32
-    ::chmod(path.c_str(), 0700);
-#endif
-}
-
-}  // namespace
 
 std::string web_username(const std::string &value) {
     const bool ok = !value.empty() && value.size() <= 64 && std::all_of(value.begin(), value.end(), [](char c) {
@@ -414,6 +428,7 @@ void WebStore::add_user(const std::string &given, const std::string &password, b
             r.users[name] = hashed;
             r.sessions.erase(std::remove_if(r.sessions.begin(), r.sessions.end(), [&](const WebSession &s) { return s.user == name; }), r.sessions.end());
             r.tokens.erase(std::remove_if(r.tokens.begin(), r.tokens.end(), [&](const Token &t) { return t.user == name; }), r.tokens.end());
+            r.attempts.erase("user:" + name);  // the failures were at the password before
         } else {
             if (r.users.count(name)) throw ValueError("User already exists; use reset-password");
             r.users[name] = hashed;
@@ -426,7 +441,8 @@ LoginResult WebStore::check_login(const std::string &given, const std::string &p
     LoginResult result;
     const double start = now();
     const std::string name = ascii_lower(given);
-    const std::vector<std::string> keys = {"ip:" + address, "user:" + first_code_points(name, 64)};
+    const std::string network = "ip:" + login_network(address);
+    const std::vector<std::string> keys = {network, "user:" + first_code_points(name, 64)};
     std::string stored;
     bool known = false;
     // An attempt is reserved before hashing, so concurrent requests cannot pass the limit.
@@ -478,7 +494,7 @@ LoginResult WebStore::check_login(const std::string &given, const std::string &p
         session.last_seen = later;
         r.sessions.push_back(session);
         // Only this successful reservation is released; unrelated failed attempts stay.
-        const auto ip = r.attempts.find("ip:" + address);
+        const auto ip = r.attempts.find(network);
         if (ip != r.attempts.end()) ip->second.count = std::max<long long>(0, ip->second.count - 1);
         r.attempts.erase("user:" + name);
         result.ok = true;
@@ -561,18 +577,26 @@ Json WebStore::put_file(const std::string &user, const std::string &name, const 
     file.bytes = content.size();
     file.created = now();
     file.source = source;
-    transaction([&](Records &r) {
-        size_t count = 0, size = 0;
-        for (const WebFile &f : r.files)
-            if (f.user == user) {
-                ++count;
-                size += f.bytes;
-            }
-        if (count >= kMaxFiles || size + content.size() > kMaxBytes) throw ValueError("Account file quota reached; download and delete unused files");
-        write_file((fs::u8path(files_dir_) / file.id).u8string(), content);
-        r.files.push_back(file);
-        return true;
-    });
+    const std::string stored = (fs::u8path(files_dir_) / file.id).u8string();
+    try {
+        transaction([&](Records &r) {
+            size_t count = 0, size = 0;
+            for (const WebFile &f : r.files)
+                if (f.user == user) {
+                    ++count;
+                    size += f.bytes;
+                }
+            if (count >= kMaxFiles || size + content.size() > kMaxBytes) throw ValueError("Account file quota reached; download and delete unused files");
+            write_file(stored, content);
+            r.files.push_back(file);
+            return true;
+        });
+    } catch (...) {
+        // No record names it (a disk with room for the bytes and none for the records): nobody could see or delete it.
+        std::error_code error;
+        fs::remove(fs::u8path(stored), error);
+        throw;
+    }
     Json out = Json::object();
     out["id"] = file.id;
     out["name"] = name;

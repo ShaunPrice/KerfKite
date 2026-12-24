@@ -50,7 +50,6 @@ const std::set<std::string> kLockedRoutes = {"/api/connect", "/api/disconnect", 
                                              "/api/setup/probe", "/api/setup/setting", "/api/setup/macro"};
 
 const size_t kMaxContent = 8 * 1024 * 1024;
-const size_t kStockBinary = 76 + 200000 * 56 + 1;  // stock_wire.MAX_BINARY_BYTES, and one byte more
 const size_t kStockJson = 36 * 1024 * 1024;
 
 std::string host_name(const http::Request &request) {
@@ -189,9 +188,11 @@ void Studio::forget_level() {
     level_surface = json();
 }
 
-size_t Studio::body_limit(const http::Request &request) const {
-    if (request.path == "/api/simulate") return request.media_type() == "application/vnd.kerfkite.stock-v1" ? kStockBinary : kStockJson;
-    return kMaxContent;
+http::Allowance Studio::body_limit(const http::Request &request) const {
+    const std::string *given = request.header("x-studio-token");
+    const bool ours = given && same_secret(*given, token_);
+    if (request.path == "/api/simulate") return {request.media_type() == kStockMedia ? kStockBinary : kStockJson, ours};
+    return {kMaxContent, ours};
 }
 
 // With KERFKITE_PARITY set in its environment, the server names in a header the core's own rules it answered a
@@ -204,6 +205,10 @@ http::Response Studio::handle(const http::Request &request) {
     }();
     take_own_rules();
     http::Response response = dispatch(request);
+    // No other site may show the editor in a frame of its own and have its buttons pressed unseen.
+    response.set("Content-Security-Policy", "frame-ancestors 'self'");
+    response.set("X-Frame-Options", "SAMEORIGIN");
+    response.set("X-Content-Type-Options", "nosniff");
     const std::vector<std::string> rules = take_own_rules();
     if (parity && !rules.empty()) {
         std::string named;

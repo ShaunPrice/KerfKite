@@ -9,6 +9,10 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <spawn.h>
+#endif
+
 namespace kerfkite {
 namespace server {
 
@@ -38,6 +42,13 @@ private:
     std::unique_ptr<Handles> handles_;
     std::string pending_;  // output read past the last line returned
 };
+
+#ifndef _WIN32
+// A pipe whose two ends no program the server starts inherits unless its file actions give it one; false when none
+// can be made. Every program is started through spawn_program, posix_spawn's result.
+bool private_pipe(int ends[2]);
+int spawn_program(pid_t *pid, const char *program, const posix_spawn_file_actions_t *actions, char *const argv[]);
+#endif
 
 // Whether a regular file is there.
 bool file_exists(const std::string &path);

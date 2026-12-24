@@ -42,13 +42,16 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	handshakeTime = 10 * time.Second // as the Python listener's socket timeout
+	leaveTime     = 2 * time.Second  // for a client to close after its answer
 )
 
 // selfSigned makes a certificate signed by its own key (ECDSA P-256) for the hosts, valid from five minutes
@@ -175,8 +178,20 @@ type limits struct {
 	proxy          bool
 }
 
-// relay passes one client's connection to the server's listener on the loopback interface.
-func relay(phone net.Conn, upstream string, limit limits) {
+// answering is a client's connection that says when the server's answer to it begins.
+type answering struct {
+	net.Conn
+	began func()
+}
+
+func (a answering) Write(p []byte) (int, error) {
+	a.began()
+	return a.Conn.Write(p)
+}
+
+// relay passes one client's connection to the server's listener on the loopback interface; began is called when the
+// server's answer begins.
+func relay(phone net.Conn, upstream string, limit limits, began func()) {
 	defer phone.Close()
 	if conn, ok := phone.(*tls.Conn); ok {
 		phone.SetDeadline(time.Now().Add(handshakeTime))
@@ -205,18 +220,27 @@ func relay(phone net.Conn, upstream string, limit limits) {
 		done <- struct{}{}
 	}()
 	go func() {
-		io.Copy(phone, listener)
+		io.Copy(answering{phone, began}, listener)
 		if conn, ok := phone.(*tls.Conn); ok {
 			conn.CloseWrite()
 		}
+		phone.SetReadDeadline(time.Now().Add(leaveTime)) // the server has finished: the client may not stay
 		done <- struct{}{}
 	}()
 	<-done
 	<-done
 }
 
+// serve relays the listener's connections, limit.maxConnections at once. When there are as many, the one that has
+// waited the longest without an answer is closed for the next: connections that send no request must not keep out one
+// that has something to ask, the pendant's Stop above all.
 func serve(listener net.Listener, upstream string, limit limits) {
-	slots := make(chan struct{}, limit.maxConnections)
+	type place struct {
+		phone    net.Conn
+		answered atomic.Bool
+	}
+	var mu sync.Mutex
+	var places []*place // in order of arrival
 	for {
 		phone, err := listener.Accept()
 		if err != nil {
@@ -226,15 +250,28 @@ func serve(listener net.Listener, upstream string, limit limits) {
 			time.Sleep(50 * time.Millisecond)
 			continue
 		}
-		select {
-		case slots <- struct{}{}:
-			go func() {
-				defer func() { <-slots }()
-				relay(phone, upstream, limit)
-			}()
-		default:
-			phone.Close()
+		mu.Lock()
+		if len(places) >= limit.maxConnections {
+			oldest := slices.IndexFunc(places, func(p *place) bool { return !p.answered.Load() })
+			if oldest < 0 {
+				mu.Unlock()
+				phone.Close()
+				continue
+			}
+			go places[oldest].phone.Close()
+			places = slices.Delete(places, oldest, oldest+1)
 		}
+		p := &place{phone: phone}
+		places = append(places, p)
+		mu.Unlock()
+		go func() {
+			relay(phone, upstream, limit, func() { p.answered.Store(true) })
+			mu.Lock()
+			defer mu.Unlock()
+			if at := slices.Index(places, p); at >= 0 {
+				places = slices.Delete(places, at, at+1)
+			}
+		}()
 	}
 }
 

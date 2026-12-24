@@ -6,9 +6,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <map>
 #include <mutex>
-#include <set>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -34,7 +35,10 @@ namespace http {
 
 namespace {
 
+const long long kRequestTime = 30000;  // ms
+const int kLeaving = 64;               // connections with their answer or given up for a newer one, beside those in a place
 const size_t kMaxHead = 64 * 1024;  // request line and header fields
+const size_t kMaxLine = 8 * 1024;   // a chunk's size and extensions, or a trailer field
 
 #ifdef _WIN32
 using Socket = SOCKET;
@@ -80,6 +84,16 @@ void cut_reading(Socket s) {
 #endif
 }
 
+// Ends a connection: whoever sends or receives on it is done at once.
+void cut(Socket s) {
+#ifdef _WIN32
+    ::shutdown(s, SD_BOTH);
+    CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);
+#else
+    ::shutdown(s, SHUT_RDWR);
+#endif
+}
+
 bool send_all(Socket s, const char *data, size_t size) {
     while (size > 0) {
 #ifdef _WIN32
@@ -96,12 +110,18 @@ bool send_all(Socket s, const char *data, size_t size) {
     return true;
 }
 
-// Reads what the connection has into buffer; false when it closed or timed out.
-bool receive(Socket s, std::string &buffer) {
+// Reads what the connection has into buffer; false when it closed or sent nothing for `milliseconds`.
+bool receive(Socket s, std::string &buffer, long long milliseconds) {
     char chunk[16384];
 #ifdef _WIN32
+    DWORD timeout = static_cast<DWORD>(milliseconds);
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&timeout), sizeof timeout);
     const int got = ::recv(s, chunk, sizeof chunk, 0);
 #else
+    timeval timeout{};
+    timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(milliseconds / 1000);
+    timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(milliseconds % 1000 * 1000);
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
     const ssize_t got = ::recv(s, chunk, sizeof chunk, 0);
 #endif
     if (got <= 0) return false;
@@ -121,8 +141,8 @@ std::string trimmed(std::string_view text) {
     return std::string(text.substr(a, b - a));
 }
 
-// After a refusal: the sending side closed, then at most 4 MiB or two seconds of what the client still sends read
-// and dropped.
+// After a refusal: the sending side closed, then at most 64 MiB or ten seconds of what the client still sends read
+// and dropped. A client that sends its whole body before it reads would otherwise lose the refusal to a reset.
 void drain(Socket s) {
 #ifdef _WIN32
     ::shutdown(s, SD_SEND);
@@ -135,8 +155,8 @@ void drain(Socket s) {
 #endif
     char buffer[16384];
     size_t total = 0;
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (total < (4u << 20) && std::chrono::steady_clock::now() < until) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (total < (64u << 20) && std::chrono::steady_clock::now() < until) {
         const auto got = ::recv(s, buffer, sizeof buffer, 0);
         if (got <= 0) break;
         total += static_cast<size_t>(got);
@@ -157,18 +177,62 @@ void reply(Socket s, const Request *request, const Response &response) {
     send_all(s, response.body.data(), response.body.size());
 }
 
-// A request's chunked body (RFC 9112 7.1) from data, at most limit bytes; false while more is needed, and
-// throws a status for a malformed or oversized body.
-bool unchunk(const std::string &data, size_t limit, std::string &body, size_t &used) {
-    body.clear();
-    size_t at = 0;
-    for (;;) {
-        const size_t line = data.find("\r\n", at);
-        if (line == std::string::npos) return false;
-        const std::string size_text = data.substr(at, data.find(';', at) < line ? data.find(';', at) - at : line - at);
+// Reads a request's chunked body (RFC 9112 7.1) as it arrives, at most limit bytes of it. Each byte is looked at once
+// however the body is split.
+class Chunks {
+public:
+    explicit Chunks(const Allowance &allowed) : limit_(allowed.bytes), keep_(allowed.keep) {}
+
+    // Takes what it can from data (which keeps the rest) into body; true at the body's end, and throws a status for a
+    // malformed or oversized body.
+    bool take(std::string &data, std::string &body) {
+        size_t at = 0;
+        bool ended = false;
+        while (!ended && step(data, at, body, ended)) {
+        }
+        overhead_ += at;
+        data.erase(0, at);
+        if (overhead_ > limit_ + 1024 * 1024) throw 413;  // the sizes and their extensions count too
+        return ended;
+    }
+
+private:
+    size_t limit_, taken_ = 0, overhead_ = 0, left_ = 0;
+    bool keep_;
+    enum class Next { size, bytes, line_end, trailer } next_ = Next::size;
+
+    // One piece of the body from data at `at`; false when it needs more.
+    bool step(const std::string &data, size_t &at, std::string &body, bool &ended) {
+        if (next_ == Next::bytes) {
+            const size_t piece = std::min(left_, data.size() - at);
+            if (keep_) body.append(data, at, piece);
+            at += piece;
+            left_ -= piece;
+            if (left_ == 0) next_ = Next::line_end;
+            return left_ == 0;
+        }
+        if (next_ == Next::line_end) {
+            if (data.size() - at < 2) return false;
+            if (data.compare(at, 2, "\r\n") != 0) throw 400;
+            at += 2;
+            next_ = Next::size;
+            return true;
+        }
+        const size_t end = data.find("\r\n", at);
+        if (end == std::string::npos) {
+            if (data.size() - at > kMaxLine) throw 400;
+            return false;
+        }
+        const std::string line = data.substr(at, end - at);
+        at = end + 2;
+        if (next_ == Next::trailer) {
+            ended = line.empty();
+            return true;
+        }
+        const std::string text = line.substr(0, line.find(';'));
+        if (text.empty()) throw 400;
         size_t size = 0;
-        if (size_text.empty()) throw 400;
-        for (const char c : size_text) {
+        for (const char c : text) {
             const int digit = std::isdigit(static_cast<unsigned char>(c)) ? c - '0'
                               : (c >= 'a' && c <= 'f') ? c - 'a' + 10
                               : (c >= 'A' && c <= 'F') ? c - 'A' + 10
@@ -176,26 +240,13 @@ bool unchunk(const std::string &data, size_t limit, std::string &body, size_t &u
             if (digit < 0 || size > (SIZE_MAX >> 4)) throw 400;
             size = size * 16 + static_cast<size_t>(digit);
         }
-        at = line + 2;
-        if (size == 0) {
-            // Trailer fields, then the blank line.
-            for (;;) {
-                const size_t end = data.find("\r\n", at);
-                if (end == std::string::npos) return false;
-                if (end == at) {
-                    used = end + 2;
-                    return true;
-                }
-                at = end + 2;
-            }
-        }
-        if (body.size() + size > limit) throw 413;
-        if (data.size() < at + size + 2) return false;
-        body.append(data, at, size);
-        if (data.compare(at + size, 2, "\r\n") != 0) throw 400;
-        at += size + 2;
+        if (size > limit_ - taken_) throw 413;
+        taken_ += size;
+        left_ = size;
+        next_ = size ? Next::bytes : Next::trailer;
+        return true;
     }
-}
+};
 
 }  // namespace
 
@@ -274,6 +325,12 @@ const char *reason(int status) {
     }
 }
 
+bool parse_port(const std::string &text, int &port) {
+    if (text.empty() || text.size() > 5 || !std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
+    port = std::stoi(text);
+    return port <= 65535;
+}
+
 bool percent_decode(std::string_view text, std::string &out) {
     out.clear();
     for (size_t i = 0; i < text.size(); ++i) {
@@ -302,8 +359,11 @@ struct Server::Connections {
     std::mutex lock;
     std::condition_variable idle;
     bool stopping = false;
-    int running = 0;            // connections being answered, each on a thread of its own
-    std::set<Socket> reading;   // of those, the ones still sending their request
+    int running = 0;  // connections, each on a thread of its own
+    int places = 0;   // of those, the ones waiting for an answer: not given up for a newer one, their answer not known
+    unsigned long long arrivals = 0;
+    std::map<unsigned long long, Socket> reading;  // of those, the ones still sending their request, in order of arrival
+    std::map<unsigned long long, Socket> leaving;  // the ones whose answer is known, which read it or still send
 };
 
 Server::Server(const std::string &host, int port) : connections_(std::make_shared<Connections>()) {
@@ -349,7 +409,8 @@ Server::~Server() {
 void Server::stop() {
     std::lock_guard<std::mutex> hold(connections_->lock);
     connections_->stopping = true;
-    for (const Socket s : connections_->reading) cut_reading(s);
+    for (const auto &r : connections_->reading) cut_reading(r.second);
+    for (const auto &l : connections_->leaving) cut_reading(l.second);  // they still get their answer
 #ifndef _WIN32
     // Linux stops listening and wakes serve() at once; elsewhere serve() sees the stop at its next look.
     if (socket_ >= 0) ::shutdown(static_cast<Socket>(socket_), SHUT_RD);
@@ -406,25 +467,39 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
 #ifndef _WIN32
         ::fcntl(client, F_SETFD, FD_CLOEXEC);
 #endif
+        unsigned long long arrival;
         {
             std::lock_guard<std::mutex> hold(state->lock);
-            if (state->stopping || state->running >= connections) {
+            // When every place is taken, whoever has been sending a request for the longest gives way: connections that
+            // sit there without one (a browser opens some in case; anyone on the network can) must not keep out a
+            // request that is ready, the pendant's Stop above all.
+            const bool full = state->places >= connections, crowded = state->running >= connections + kLeaving;
+            if (state->stopping || (full && state->reading.empty()) || (crowded && state->leaving.empty())) {
                 close_socket(client);
                 continue;
             }
+            if (crowded) {
+                cut(state->leaving.begin()->second);
+                state->leaving.erase(state->leaving.begin());
+            }
+            if (full) {
+                cut_reading(state->reading.begin()->second);
+                state->reading.erase(state->reading.begin());
+                --state->places;
+            }
             ++state->running;
-            state->reading.insert(client);
+            ++state->places;
+            arrival = ++state->arrivals;
+            state->reading.emplace(arrival, client);
         }
         char text[INET_ADDRSTRLEN] = {0};
         inet_ntop(AF_INET, &peer.sin_addr, text, sizeof text);
-        std::thread([state, client, address = std::string(text), handler, limit, proxied] {
+        const auto answer = [state, client, arrival, address = std::string(text), handler, limit, proxied] {
 #ifdef _WIN32
             DWORD timeout = 30000;
-            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&timeout), sizeof timeout);
             setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&timeout), sizeof timeout);
 #else
             timeval timeout{30, 0};
-            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
             setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
 #ifdef SO_NOSIGPIPE
             int yes = 1;
@@ -433,9 +508,31 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
 #endif
             // Once its request is in, stop() leaves the connection to be answered. Taken off before the socket
             // closes, so stop() never cuts a number that has been closed.
-            const auto request_in = [&state, client] {
+            bool reading = true, placed = true;
+            const auto request_in = [&] {
                 std::lock_guard<std::mutex> hold(state->lock);
-                state->reading.erase(client);
+                if (reading && state->reading.erase(arrival) == 0) placed = false;  // given up for a newer connection
+                reading = false;
+            };
+            // Its place is free once its answer is known: the client may ask again as soon as it has read that, and one
+            // that reads slowly keeps nobody out.
+            const auto place_free = [&] {
+                std::lock_guard<std::mutex> hold(state->lock);
+                if (placed) --state->places;
+                placed = false;
+                state->leaving.emplace(arrival, client);
+            };
+            // A request has 30 seconds to come, and a second more for each 4 KiB of it: one sent a byte at a time does
+            // not hold its place for ever.
+            const auto start = std::chrono::steady_clock::now();
+            size_t arrived = 0;
+            const auto more = [&](std::string &into) {
+                const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+                const long long left = kRequestTime + static_cast<long long>(arrived / 4) - spent;
+                const size_t before = into.size();
+                if (left <= 0 || !receive(client, into, std::min(left, kRequestTime))) return false;
+                arrived += into.size() - before;
+                return true;
             };
             Request request;
             request.peer = address;
@@ -444,13 +541,13 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 if (proxied) {
                     std::string client_address;
                     while (!proxy_line(data, client_address))
-                        if (!receive(client, data)) throw 0;
+                        if (!more(data)) throw 0;
                     if (!client_address.empty()) request.peer = client_address;
                 }
                 size_t end = std::string::npos;
                 while ((end = data.find("\r\n\r\n")) == std::string::npos) {
                     if (data.size() > kMaxHead) throw 431;
-                    if (!receive(client, data)) throw 0;
+                    if (!more(data)) throw 0;
                     // A request starts with its method, a token of capital letters, and a space. Anything else
                     // (a TLS handshake sent to this HTTP listener, say) is answered at once, not after a timeout.
                     size_t i = 0;
@@ -480,31 +577,38 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 const std::string raw_path = request.target.substr(0, question);
                 if (question != std::string::npos) request.query = request.target.substr(question + 1);
                 if (raw_path.empty() || raw_path[0] != '/' || !percent_decode(raw_path, request.path)) throw 400;
-                const size_t allowed = limit ? limit(request) : 8 * 1024 * 1024;
+                const Allowance allowed = limit ? limit(request) : Allowance(8 * 1024 * 1024);
+                request.dropped = !allowed.keep;
                 std::string rest = data.substr(end + 4);
                 const std::string *chunked = request.header("transfer-encoding");
                 if (chunked) {
                     if (lower(*chunked).find("chunked") == std::string::npos) throw 501;
-                    size_t used = 0;
-                    while (!unchunk(rest, allowed, request.body, used)) {
-                        if (rest.size() > allowed + 1024 * 1024) throw 413;
-                        if (!receive(client, rest)) throw 400;
-                    }
+                    Chunks chunks(allowed);
+                    while (!chunks.take(rest, request.body))
+                        if (!more(rest)) throw 400;
                 } else if (const std::string *length = request.header("content-length")) {
                     if (length->empty() || !std::all_of(length->begin(), length->end(), [](char c) { return c >= '0' && c <= '9'; }) ||
                         length->size() > 15)
                         throw 400;
-                    const size_t size = static_cast<size_t>(std::stoull(*length));
-                    if (size > allowed) throw 413;
-                    while (rest.size() < size)
-                        if (!receive(client, rest)) throw 400;
-                    request.body = rest.substr(0, size);
+                    size_t size = static_cast<size_t>(std::stoull(*length));
+                    if (size > allowed.bytes) throw 413;
+                    while (rest.size() < size) {
+                        if (!allowed.keep) {
+                            size -= rest.size();
+                            rest.clear();
+                        }
+                        if (!more(rest)) throw 400;
+                    }
+                    rest.resize(size);
+                    if (allowed.keep) request.body = std::move(rest);
                 }
                 request_in();
                 const Response response = handler(request);
+                place_free();
                 reply(client, &request, response);
             } catch (int status) {
                 request_in();
+                place_free();
                 if (status) {
                     Response refused = Response::error(status, status == 413 ? "The request is larger than this route accepts"
                                                                             : status == 431 ? "The request's header fields are too large"
@@ -516,7 +620,12 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 }
             } catch (const std::exception &) {
                 request_in();
+                place_free();
                 reply(client, nullptr, Response::error(500, "Internal error"));
+            }
+            {
+                std::lock_guard<std::mutex> hold(state->lock);
+                state->leaving.erase(arrival);
             }
 #ifdef _WIN32
             ::shutdown(client, SD_SEND);
@@ -529,7 +638,20 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 --state->running;
             }
             state->idle.notify_all();
-        }).detach();
+        };
+        try {
+            std::thread(answer).detach();
+        } catch (const std::system_error &) {
+            // No thread to be had now: this connection is not answered, and the server goes on.
+            {
+                std::lock_guard<std::mutex> hold(state->lock);
+                state->reading.erase(arrival);
+                --state->places;
+                --state->running;
+            }
+            close_socket(client);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
     }
 }
 

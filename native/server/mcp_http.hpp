@@ -22,6 +22,10 @@ namespace mcp {
 // port: the one the server listens on, which Starlette writes into a redirect when the Host header cannot be used.
 http::Response serve_http(Server &server, TokenVerifier &verifier, const http::Request &request, int port);
 
+// The body a request may carry: 64 MiB, as tool arguments carry whole projects, read without being kept for a request
+// that brings no token of the operator's.
+http::Allowance body_limit(TokenVerifier &verifier, const http::Request &request);
+
 }  // namespace mcp
 }  // namespace server
 }  // namespace kerfkite

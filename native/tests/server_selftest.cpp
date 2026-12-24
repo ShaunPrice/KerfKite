@@ -16,17 +16,22 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <istream>
 #include <memory>
 #include <mutex>
+#include <ostream>
+#include <streambuf>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "child_process.hpp"
 #include "design_extra.hpp"
 #include "kerfkite/errors.hpp"
 #include "http.hpp"
 #include "key_order.hpp"
+#include "mcp.hpp"
 #include "kerfkite/json.hpp"
 #include "phone_monitor.hpp"
 #include "step_exchange.hpp"
@@ -1093,6 +1098,14 @@ long long connect_only(int port) {
     return static_cast<long long>(s);
 }
 
+void send_only(long long s, const std::string &bytes) {
+#ifdef _WIN32
+    ::send(static_cast<SOCKET>(s), bytes.data(), static_cast<int>(bytes.size()), 0);
+#else
+    ::send(static_cast<int>(s), bytes.data(), bytes.size(), 0);
+#endif
+}
+
 void close_only(long long s) {
 #ifdef _WIN32
     ::closesocket(static_cast<SOCKET>(s));
@@ -1134,6 +1147,218 @@ void http_server_lifetime() {
     close_only(idle);
 }
 
+// Connections that send no request do not keep out one that has: with every place taken, the oldest gives way. A
+// thread the system refuses costs that connection only.
+void http_server_places() {
+    http::Server server("127.0.0.1", 0);
+    std::thread worker([&] { server.serve([](const http::Request &) { return http::Response::json("{}"); }, nullptr, 3); });
+    const int port = server.port();
+    std::vector<long long> idle;
+    for (int i = 0; i < 3; ++i) idle.push_back(connect_only(port));
+    for (int i = 0; i < 5; ++i) {
+        CHECK_TEXT(round_trip(port, "POST /api/action HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}"), "HTTP/1.1 200 OK");
+        idle.push_back(connect_only(port));
+    }
+    // Nor do connections that were refused and still send.
+    for (int i = 0; i < 80; ++i) {
+        idle.push_back(connect_only(port));
+        send_only(idle.back(), "nonsense");
+    }
+    CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 200 OK");
+    for (const long long s : idle) close_only(s);
+#if defined(__GLIBC__)
+    for (int i = 0; i < 500 && round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    pthread_attr_t usual, refused;
+    pthread_getattr_default_np(&usual);
+    pthread_attr_init(&refused);
+    pthread_attr_setstacksize(&refused, size_t(1) << 46);  // more than an address space holds
+    pthread_setattr_default_np(&refused);
+    CHECK(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").empty());
+    pthread_setattr_default_np(&usual);
+    pthread_attr_destroy(&refused);
+    pthread_attr_destroy(&usual);
+    CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 200 OK");
+#endif
+    server.stop();
+    worker.join();
+}
+
+// Programs started at the same moment on several threads hold their own pipes and no other's: with a copy of the
+// relay's input in another program, a pairing that ends would leave its relay running.
+void child_processes() {
+#ifdef __linux__
+    // How many descriptors a program has: the count when it is started alone, whatever this one was started with.
+    const auto descriptors = [](std::string &count) {
+        ChildProcess child("/bin/sh", {"-c", "ls /proc/self/fd | wc -l; exec cat > /dev/null"});
+        const bool told = child.readline(count, 20);
+        child.close_input();
+        return told && child.wait(20);
+    };
+    std::string alone;
+    CHECK(descriptors(alone) && !alone.empty());
+    std::atomic<int> wrong{0};
+    std::vector<std::thread> threads;
+    for (int k = 0; k < 6; ++k)
+        threads.emplace_back([&] {
+            for (int i = 0; i < 40; ++i) {
+                std::string count;
+                if (!descriptors(count) || count != alone) ++wrong;
+            }
+        });
+    for (std::thread &t : threads) t.join();
+    CHECK(wrong == 0);
+#endif
+}
+
+// ---- the assistant server over standard input and output ---------------------------------------------------
+
+// A client at the other end: next() gives each line to send, once the lines sent before have their answers.
+class AssistantClient : public std::streambuf {
+public:
+    explicit AssistantClient(std::function<bool(std::string &)> next) : next_(std::move(next)) {}
+
+private:
+    std::function<bool(std::string &)> next_;
+    std::string line_;
+    int_type underflow() override {
+        if (!next_(line_)) return traits_type::eof();
+        line_ += '\n';
+        setg(&line_[0], &line_[0], &line_[0] + line_.size());
+        return traits_type::to_int_type(line_[0]);
+    }
+};
+
+// What the server writes, a line at a time as it is flushed.
+class AssistantAnswers : public std::streambuf {
+public:
+    int lines() {
+        std::lock_guard<std::mutex> hold(lock_);
+        return lines_;
+    }
+    bool wait(int count) {
+        std::unique_lock<std::mutex> hold(lock_);
+        return changed_.wait_for(hold, std::chrono::seconds(20), [&] { return lines_ >= count; });
+    }
+
+private:
+    std::mutex lock_;
+    std::condition_variable changed_;
+    int lines_ = 0;
+    int_type overflow(int_type c) override {
+        std::lock_guard<std::mutex> hold(lock_);
+        if (c == '\n') ++lines_;
+        changed_.notify_all();
+        return c;
+    }
+    std::streamsize xsputn(const char *text, std::streamsize size) override {
+        for (std::streamsize i = 0; i < size; ++i) overflow(traits_type::to_int_type(text[i]));
+        return size;
+    }
+};
+
+// Each call runs on a thread of its own, which is given back when it has finished.
+void assistant_calls() {
+    mcp::Server assistant("KerfKite Studio", "1", "");
+    mcp::Tool tool;
+    tool.name = "nothing";
+    tool.input_schema = "{\"type\":\"object\",\"properties\":{}}";
+    tool.run = [](const Json &, mcp::Exchange &) {
+        mcp::Result r;
+        r.value = Json::object();
+        return r;
+    };
+    assistant.add(tool);
+    const auto mappings = [] {
+        size_t count = 0;
+        if (std::FILE *maps = std::fopen("/proc/self/maps", "r")) {  // Linux: each thread kept has two of its own
+            for (int c; (c = std::fgetc(maps)) != EOF;) count += c == '\n';
+            std::fclose(maps);
+        }
+        return count;
+    };
+    AssistantAnswers answers;
+    const size_t before = mappings();
+    size_t after = 0;
+    int sent = 0;
+    AssistantClient client([&](std::string &line) {
+        CHECK(answers.wait(sent));
+        if (sent == 500) after = mappings();
+        if (sent == 500 || answers.lines() < sent) return false;
+        line = sent++ ? "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"nothing\"}}"
+                      : "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+                        "\"clientInfo\":{\"name\":\"selftest\",\"version\":\"1\"}}}";
+        return true;
+    });
+    std::istream in(&client);
+    std::ostream out(&answers);
+    mcp::serve_stdio(assistant, in, out);
+    CHECK(answers.lines() == 500);
+    CHECK(after < before + 200);
+}
+
+// A call the client gives up while its confirmation is open does nothing, however the question is then answered.
+void assistant_cancelled() {
+    mcp::Server assistant("KerfKite Studio", "1", "");
+    std::atomic<int> moved{0}, refused{0};
+    mcp::Tool tool;
+    tool.name = "jog";
+    tool.input_schema = "{\"type\":\"object\",\"properties\":{}}";
+    tool.run = [&](const Json &, mcp::Exchange &exchange) {
+        mcp::Result r;
+        r.value = Json::object();
+        try {
+            if (exchange.confirm("Jog?") == "accept") ++moved;
+        } catch (const std::exception &) {
+            ++refused;
+            throw;
+        }
+        return r;
+    };
+    assistant.add(tool);
+    const auto call = [](const char *id) {
+        return std::string("{\"jsonrpc\":\"2.0\",\"id\":") + id + ",\"method\":\"tools/call\",\"params\":{\"name\":\"jog\"}}";
+    };
+    const auto accept = [](int question) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":\"kerfkite-" + std::to_string(question) + "\",\"result\":{\"action\":\"accept\"}}";
+    };
+    const auto cancel = [](const char *id) {
+        return std::string("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":") + id + "}}";
+    };
+    // Each line to send, and how many lines the server has written by then.
+    const std::vector<std::pair<int, std::string>> script = {
+        {0, "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"elicitation\":{}},"
+            "\"clientInfo\":{\"name\":\"selftest\",\"version\":\"1\"}}}"},
+        {1, call("7")},       // the question
+        {2, cancel("8")},     // another call's: nothing
+        {2, cancel("7")},     // the question is withdrawn, and the call fails
+        {4, accept(1)},       // too late
+        {4, call("7")},       // the same id again is a new call
+        {5, accept(2)},       // which goes ahead
+        {6, call("\"a\"")},
+        {7, accept(3)},
+        {8, cancel("\"a\"")},  // over already
+    };
+    AssistantAnswers answers;
+    size_t next = 0;
+    AssistantClient client([&](std::string &line) {
+        if (next == script.size()) return false;
+        CHECK(answers.wait(script[next].first));
+        line = script[next++].second;
+        return true;
+    });
+    std::istream in(&client);
+    std::ostream out(&answers);
+    mcp::serve_stdio(assistant, in, out);
+    CHECK(moved == 2 && refused == 1);
+    CHECK(answers.lines() == 8);
+}
+
+void ports_as_given() {
+    int port = -1;
+    CHECK(http::parse_port("0", port) && port == 0 && http::parse_port("8765", port) && port == 8765 && http::parse_port("65535", port) && port == 65535);
+    for (const char *wrong : {"", "65536", "70000", "8x", "-1", " 80", "+80", "99999999999", "http"}) CHECK(!http::parse_port(wrong, port));
+}
+
 void http_server() {
     Studio studio(options());
     http::Server server("127.0.0.1", 0);
@@ -1144,6 +1369,11 @@ void http_server() {
     const std::string host = "Host: 127.0.0.1:" + std::to_string(port) + "\r\n";
     CHECK_TEXT(round_trip(port, "GET /api/session HTTP/1.1\r\n" + host + "\r\n"), "HTTP/1.1 200 OK");
     CHECK_TEXT(round_trip(port, "GET /api/session HTTP/1.1\r\n" + host + "\r\n"), "\"token\":\"" + studio.token() + "\"");
+    // Another site cannot put the editor, whose buttons move a machine, in a frame under its own page.
+    for (const char *path : {"/", "/app.js", "/api/session", "/none"}) {
+        CHECK_TEXT(round_trip(port, std::string("GET ") + path + " HTTP/1.1\r\n" + host + "\r\n"), "\r\nContent-Security-Policy: frame-ancestors 'self'\r\n");
+        CHECK_TEXT(round_trip(port, std::string("GET ") + path + " HTTP/1.1\r\n" + host + "\r\n"), "\r\nX-Frame-Options: SAMEORIGIN\r\n");
+    }
     const std::string head = round_trip(port, "HEAD /app.js HTTP/1.1\r\n" + host + "\r\n");
     CHECK_TEXT(head, "Content-Type: text/javascript");
     CHECK(head.find("\r\n\r\n") + 4 == head.size());  // no body
@@ -1156,6 +1386,25 @@ void http_server() {
     std::snprintf(size, sizeof size, "%zx", project.size() - project.size() / 2);
     chunked += std::string(size) + "\r\n" + project.substr(project.size() / 2) + "\r\n0\r\n\r\n";
     CHECK_TEXT(round_trip(port, chunked), "\"lines\":[\"G21\"");
+    // A body is kept only with the session's token: any web page can have the browser send one without it.
+    http::Request posted;
+    posted.method = "POST";
+    posted.path = "/api/simulate";
+    CHECK(!studio.body_limit(posted).keep);
+    posted.headers.emplace_back("x-studio-token", studio.token());
+    CHECK(studio.body_limit(posted).keep && studio.body_limit(posted).bytes == 36 * 1024 * 1024);
+    CHECK_TEXT(round_trip(port, "POST /api/generate HTTP/1.1\r\n" + host + "Content-Type: text/plain\r\nContent-Length: 100000\r\n\r\n" + std::string(100000, 'x')), "Reload this page");
+    // The same request a byte a chunk: any division of the body is the same body.
+    std::string bytewise = chunked.substr(0, chunked.find("\r\n\r\n") + 4);
+    for (const char c : project) bytewise += std::string("1;note\r\n") + c + "\r\n";
+    CHECK_TEXT(round_trip(port, bytewise + "0\r\nX-Trailer: 1\r\n\r\n"), "\"lines\":[\"G21\"");
+    // A chunk size that wraps round to a place before it is refused, not read again for ever.
+    const std::string chunked_head = "POST /api/session HTTP/1.1\r\n" + host + "Transfer-Encoding: chunked\r\n\r\n";
+    CHECK_TEXT(round_trip(port, chunked_head + "20\r\n" + std::string(32, 'A') + "\r\nffffffffffffffec\r\n"), "413");
+    CHECK_TEXT(round_trip(port, chunked_head + "20\r\n" + std::string(32, 'A') + "\r\nfffffffffffffffec\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + "2\r\nABC\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + "2 \r\nAB\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + std::string(9000, '0')), "400");
     CHECK_TEXT(round_trip(port, "POST /api/generate HTTP/1.1\r\n" + host + "Content-Length: 99999999\r\n\r\n"), "413");
     CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\n" + host + "X-Long: " + std::string(70000, 'a') + "\r\n\r\n"), "431");
     CHECK_TEXT(round_trip(port, "NONSENSE\r\n\r\n"), "400");
@@ -1365,7 +1614,12 @@ int main(int argc, char **argv) {
     key_order_reading();
     pendant_tls();
     http_server();
+    ports_as_given();
+    child_processes();
+    assistant_calls();
+    assistant_cancelled();
     http_server_lifetime();
+    http_server_places();
     step_checks_of_the_text();
     step_without_open_cascade();
     step_with_open_cascade();

@@ -43,7 +43,8 @@ public:
     WebApp(WebStore &store, WebOptions options, Json destinations, std::vector<std::string> names);
 
     http::Response handle(const http::Request &request);
-    size_t body_limit(const http::Request &request) const;
+    // The body a request may carry; one that is refused for its address or its session is read without its body.
+    http::Allowance body_limit(const http::Request &request);
 
     void add(const std::string &method, const std::string &path, Route route) override;
     StepExchange &step() override { return *step_; }

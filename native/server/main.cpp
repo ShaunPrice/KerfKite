@@ -47,10 +47,17 @@ int main(int argc, char **argv) {
             }
             return argv[++i];
         };
-        if (arg == "--port") options.port = std::atoi(value().c_str());
+        const auto port = [&] {
+            const std::string text = value();
+            int number = 0;
+            if (kerfkite::http::parse_port(text, number)) return number;
+            std::fprintf(stderr, "kerfkite-studio: %s takes a port from 0 to 65535, not \"%s\"\n", arg.c_str(), text.c_str());
+            std::exit(2);
+        };
+        if (arg == "--port") options.port = port();
         else if (arg == "--enable-hardware") options.enable_hardware = true;
         else if (arg == "--monitor") options.monitor = true;
-        else if (arg == "--monitor-port") options.monitor_port = std::atoi(value().c_str());
+        else if (arg == "--monitor-port") options.monitor_port = port();
         else if (arg == "--monitor-plaintext") options.monitor_plaintext = true;
         else if (arg == "--static") static_dir = value();
         else if (arg == "--monitor-cert") options.monitor_cert = value();
