@@ -89,6 +89,7 @@ private:
     void run();
     void use_real_machine();
     void stop();
+    void withdraw();
     void stop_within_reach();  // a dialog that has the window shut out must not keep STOP from a moving machine
 
     Workstation &workstation_;

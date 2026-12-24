@@ -57,7 +57,10 @@ TouchPlate::TouchPlate(Editor &editor) : editor_(editor) {
     column->addWidget(run_ = push("setupProbeRun", "Probe and set work zero", &editor, [this] { probe(); }));
     column->addWidget(state_ = hint(QString()));
     state_->setObjectName("setupProbeState");
-    connect(axes_, &QComboBox::currentIndexChanged, this, [this] { corner_->setVisible(axes_->currentData() == "xyz"); });
+    connect(axes_, &QComboBox::currentIndexChanged, this, [this] {
+        corner_->setVisible(axes_->currentData() == "xyz");
+        confirmed_->setChecked(false);  // the cutter has to stand elsewhere on the plate
+    });
     connect(&editor, &Editor::changed, this, [this, last = 0.0]() mutable {  // the job's cutter, until it is typed here
         const double tool = editor_.document().number("tool_diameter");
         if (tool != last && tool > 0) tool_->setValue(last = tool);

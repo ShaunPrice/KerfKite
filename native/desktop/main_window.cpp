@@ -580,7 +580,7 @@ void MainWindow::show_status(const Json &status) {
     const auto gone = [](const Json &now, const Json &before) {
         return (bool_of(before, "connected") && !bool_of(now, "connected")) || (bool_of(now, "position_lost") && !bool_of(before, "position_lost"));
     };
-    if (gone(status, status_)) confirmed_->setChecked(false);
+    if (gone(status, status_)) withdraw();
     status_ = status;
     if (sending_ > 0) status_["commanding"] = true;
     Allowed can = allowed(status);
@@ -625,6 +625,7 @@ void MainWindow::show_status(const Json &status) {
 
 void MainWindow::send(const char *path, Json data, const std::function<void(const Json &)> &sent, const std::function<void(const Json &)> &refused) {
     ++sending_;
+    if (std::string(path) == "/api/run") withdraw();
     // What needs an idle machine waits: a second press does not add up unseen. The parts see it as "commanding".
     show_status(Json(status_));
     workstation_.command(path, std::move(data), [this, sent, refused](const Json &answer) {
@@ -637,6 +638,12 @@ void MainWindow::send(const char *path, Json data, const std::function<void(cons
         }
         poll();
     });
+}
+
+// What the operator has said of the machine as it stands: another controller, a lost position or a job makes it untrue.
+void MainWindow::withdraw() {
+    for (const char *name : {"confirmed", "setupProbeConfirmed", "levelConfirmed"})
+        if (auto *said = findChild<QCheckBox *>(name)) said->setChecked(false);
 }
 
 void MainWindow::stop() {
