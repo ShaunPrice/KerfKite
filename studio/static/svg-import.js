@@ -259,7 +259,8 @@
       if(['hidden','collapse'].includes((style.visibility||'').toLowerCase()))return;
       if(!shapes.has(el.localName))fail('convert '+el.localName+' to paths.');
       const invisible=(paint,alpha)=>['none','transparent'].includes(paint)||opacity(alpha)<=0;
-      if(invisible(style.fill,style['fill-opacity']) && invisible(style.stroke??'none',style['stroke-opacity']))return;
+      const filled=!invisible(style.fill,style['fill-opacity']),stroked=!invisible(style.stroke??'none',style['stroke-opacity']);
+      if(!filled && !stroked)return;
       for(const path of subpaths(geometry(el),budget)){
         if(lines.length>=3000)fail('limit the file to 3,000 subpaths.');
         const drawable=[];
@@ -273,6 +274,9 @@
           }
           extent(mapped(matrix,...seg.from));extent(mapped(matrix,...seg.end));drawable.push(seg);
         }
+        // A fill ends at its outline whether or not the path says so: a shape that is only filled is closed.
+        const first=drawable[0]?.from,last=drawable.at(-1)?.end;
+        if(filled && !stroked && drawable.length>1 && (last[0]!==first[0]||last[1]!==first[1]))drawable.push({from:last,end:first,curve:null});
         if(drawable.length)lines.push({matrix,path:drawable});
       }
     }

@@ -553,7 +553,8 @@ private:
         if (visibility == "hidden" || visibility == "collapse") return;
         if (!one_of(node.local, kShapes)) fail("convert " + node.local + " to paths.");
         const auto unseen = [&](const std::string &paint, const char *alpha) { return paint == "none" || paint == "transparent" || opacity(style, alpha) <= 0; };
-        if (unseen(of(style, "fill"), "fill-opacity") && unseen(style.count("stroke") ? style.at("stroke") : "none", "stroke-opacity")) return;
+        const bool filled = !unseen(of(style, "fill"), "fill-opacity"), stroked = !unseen(style.count("stroke") ? style.at("stroke") : "none", "stroke-opacity");
+        if (!filled && !stroked) return;
         for (const Subpath &path : subpaths(geometry(node), tokens_)) {
             if (lines.size() >= 3000) fail("limit the file to 3,000 subpaths.");
             Subpath drawn;
@@ -568,6 +569,12 @@ private:
                 extent.add(matrix.at(one.from));
                 extent.add(matrix.at(one.to));
                 drawn.push_back(one);
+            }
+            // A fill ends at its outline whether or not the path says so: a shape that is only filled is closed.
+            if (filled && !stroked && drawn.size() > 1 && drawn.back().to != drawn.front().from) {
+                Segment last;
+                last.from = drawn.back().to, last.to = drawn.front().from;
+                drawn.push_back(last);
             }
             if (!drawn.empty()) lines.push_back({matrix, std::move(drawn)});
         }
