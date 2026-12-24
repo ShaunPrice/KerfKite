@@ -35,6 +35,7 @@ namespace http {
 namespace {
 
 const size_t kMaxHead = 64 * 1024;  // request line and header fields
+const size_t kMaxLine = 8 * 1024;   // a chunk's size and extensions, or a trailer field
 
 #ifdef _WIN32
 using Socket = SOCKET;
@@ -157,18 +158,61 @@ void reply(Socket s, const Request *request, const Response &response) {
     send_all(s, response.body.data(), response.body.size());
 }
 
-// A request's chunked body (RFC 9112 7.1) from data, at most limit bytes; false while more is needed, and
-// throws a status for a malformed or oversized body.
-bool unchunk(const std::string &data, size_t limit, std::string &body, size_t &used) {
-    body.clear();
-    size_t at = 0;
-    for (;;) {
-        const size_t line = data.find("\r\n", at);
-        if (line == std::string::npos) return false;
-        const std::string size_text = data.substr(at, data.find(';', at) < line ? data.find(';', at) - at : line - at);
+// Reads a request's chunked body (RFC 9112 7.1) as it arrives, at most limit bytes of it. Each byte is looked at once
+// however the body is split.
+class Chunks {
+public:
+    explicit Chunks(size_t limit) : limit_(limit) {}
+
+    // Takes what it can from data (which keeps the rest) into body; true at the body's end, and throws a status for a
+    // malformed or oversized body.
+    bool take(std::string &data, std::string &body) {
+        size_t at = 0;
+        bool ended = false;
+        while (!ended && step(data, at, body, ended)) {
+        }
+        overhead_ += at;
+        data.erase(0, at);
+        if (overhead_ > limit_ + 1024 * 1024) throw 413;  // the sizes and their extensions count too
+        return ended;
+    }
+
+private:
+    size_t limit_, overhead_ = 0, left_ = 0;
+    enum class Next { size, bytes, line_end, trailer } next_ = Next::size;
+
+    // One piece of the body from data at `at`; false when it needs more.
+    bool step(const std::string &data, size_t &at, std::string &body, bool &ended) {
+        if (next_ == Next::bytes) {
+            const size_t piece = std::min(left_, data.size() - at);
+            body.append(data, at, piece);
+            at += piece;
+            left_ -= piece;
+            if (left_ == 0) next_ = Next::line_end;
+            return left_ == 0;
+        }
+        if (next_ == Next::line_end) {
+            if (data.size() - at < 2) return false;
+            if (data.compare(at, 2, "\r\n") != 0) throw 400;
+            at += 2;
+            next_ = Next::size;
+            return true;
+        }
+        const size_t end = data.find("\r\n", at);
+        if (end == std::string::npos) {
+            if (data.size() - at > kMaxLine) throw 400;
+            return false;
+        }
+        const std::string line = data.substr(at, end - at);
+        at = end + 2;
+        if (next_ == Next::trailer) {
+            ended = line.empty();
+            return true;
+        }
+        const std::string text = line.substr(0, line.find(';'));
+        if (text.empty()) throw 400;
         size_t size = 0;
-        if (size_text.empty()) throw 400;
-        for (const char c : size_text) {
+        for (const char c : text) {
             const int digit = std::isdigit(static_cast<unsigned char>(c)) ? c - '0'
                               : (c >= 'a' && c <= 'f') ? c - 'a' + 10
                               : (c >= 'A' && c <= 'F') ? c - 'A' + 10
@@ -176,26 +220,12 @@ bool unchunk(const std::string &data, size_t limit, std::string &body, size_t &u
             if (digit < 0 || size > (SIZE_MAX >> 4)) throw 400;
             size = size * 16 + static_cast<size_t>(digit);
         }
-        at = line + 2;
-        if (size == 0) {
-            // Trailer fields, then the blank line.
-            for (;;) {
-                const size_t end = data.find("\r\n", at);
-                if (end == std::string::npos) return false;
-                if (end == at) {
-                    used = end + 2;
-                    return true;
-                }
-                at = end + 2;
-            }
-        }
-        if (body.size() + size > limit) throw 413;
-        if (data.size() < at + size + 2) return false;
-        body.append(data, at, size);
-        if (data.compare(at + size, 2, "\r\n") != 0) throw 400;
-        at += size + 2;
+        if (size > limit_ - body.size()) throw 413;
+        left_ = size;
+        next_ = size ? Next::bytes : Next::trailer;
+        return true;
     }
-}
+};
 
 }  // namespace
 
@@ -485,11 +515,9 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 const std::string *chunked = request.header("transfer-encoding");
                 if (chunked) {
                     if (lower(*chunked).find("chunked") == std::string::npos) throw 501;
-                    size_t used = 0;
-                    while (!unchunk(rest, allowed, request.body, used)) {
-                        if (rest.size() > allowed + 1024 * 1024) throw 413;
+                    Chunks chunks(allowed);
+                    while (!chunks.take(rest, request.body))
                         if (!receive(client, rest)) throw 400;
-                    }
                 } else if (const std::string *length = request.header("content-length")) {
                     if (length->empty() || !std::all_of(length->begin(), length->end(), [](char c) { return c >= '0' && c <= '9'; }) ||
                         length->size() > 15)

@@ -1156,6 +1156,17 @@ void http_server() {
     std::snprintf(size, sizeof size, "%zx", project.size() - project.size() / 2);
     chunked += std::string(size) + "\r\n" + project.substr(project.size() / 2) + "\r\n0\r\n\r\n";
     CHECK_TEXT(round_trip(port, chunked), "\"lines\":[\"G21\"");
+    // The same request a byte a chunk: any division of the body is the same body.
+    std::string bytewise = chunked.substr(0, chunked.find("\r\n\r\n") + 4);
+    for (const char c : project) bytewise += std::string("1;note\r\n") + c + "\r\n";
+    CHECK_TEXT(round_trip(port, bytewise + "0\r\nX-Trailer: 1\r\n\r\n"), "\"lines\":[\"G21\"");
+    // A chunk size that wraps round to a place before it is refused, not read again for ever.
+    const std::string chunked_head = "POST /api/session HTTP/1.1\r\n" + host + "Transfer-Encoding: chunked\r\n\r\n";
+    CHECK_TEXT(round_trip(port, chunked_head + "20\r\n" + std::string(32, 'A') + "\r\nffffffffffffffec\r\n"), "413");
+    CHECK_TEXT(round_trip(port, chunked_head + "20\r\n" + std::string(32, 'A') + "\r\nfffffffffffffffec\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + "2\r\nABC\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + "2 \r\nAB\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + std::string(9000, '0')), "400");
     CHECK_TEXT(round_trip(port, "POST /api/generate HTTP/1.1\r\n" + host + "Content-Length: 99999999\r\n\r\n"), "413");
     CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\n" + host + "X-Long: " + std::string(70000, 'a') + "\r\n\r\n"), "431");
     CHECK_TEXT(round_trip(port, "NONSENSE\r\n\r\n"), "400");
