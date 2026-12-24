@@ -486,6 +486,7 @@ void phone_start() {
         Json action = Json::object();
         action["action"] = "start";
         action["control_epoch"] = epoch;
+        action["as_of"] = phone_state.at("as_of");
         phone_status = phone("POST", "/api/action", action.dump()).status;
     });
     check["arm_id"] = arm_id;
@@ -510,7 +511,9 @@ void phone_start() {
     const size_t ran = parsed(client.get("/api/status")).at("log").size();
     Json action = Json::object();
     action["action"] = "start";
-    action["control_epoch"] = parsed(phone("GET", "/api/status", "")).at("control_epoch");
+    const Json fresh = parsed(phone("GET", "/api/status", ""));
+    action["control_epoch"] = fresh.at("control_epoch");
+    action["as_of"] = fresh.at("as_of");
     const http::Response expired = phone("POST", "/api/action", action.dump());
     CHECK(expired.status == 400);
     CHECK(parsed(client.get("/api/status")).at("log").size() == ran);
@@ -537,7 +540,9 @@ struct Phone {
         if (paired) r.headers.emplace_back("authorization", bearer);
         return studio.monitor().handle(r);
     }
-    http::Response post(const std::string &path, const Json &body, bool paired = true) {
+    // As the phone does, for a status that it has just read, unless the test says of which.
+    http::Response post(const std::string &path, Json body, bool paired = true) {
+        if (body.contains("control_epoch") && !body.contains("as_of")) body["as_of"] = studio.jobs().now();
         http::Request r = request("POST", path, body.dump());
         if (paired) r.headers.emplace_back("authorization", bearer);
         return studio.monitor().handle(r);
@@ -742,12 +747,13 @@ void phone_jobs() {
         const std::string arm_id = parsed(armed).contains("arm_id") ? text_value(parsed(armed).at("arm_id")) : std::string();
         http::Request look = request("GET", "/api/status");
         look.headers.emplace_back("authorization", bearer);
-        const std::string epoch = text_value(parsed(studio.monitor().handle(look)).at("control_epoch"));
+        const Json seen_by_phone = parsed(studio.monitor().handle(look));
         std::atomic<int> status{0};
         std::thread phone([&] {
             Json body = Json::object();
             body["action"] = "start";
-            body["control_epoch"] = epoch;
+            body["control_epoch"] = seen_by_phone.at("control_epoch");
+            body["as_of"] = seen_by_phone.at("as_of");
             http::Request r = request("POST", "/api/action", body.dump());
             r.headers.emplace_back("authorization", bearer);
             status = studio.monitor().handle(r).status;
@@ -909,6 +915,17 @@ void late_from_the_phone() {
     CHECK_TEXT(error_of(at_age("/api/pendant", jog, 7)), "too late");
     CHECK_TEXT(error_of(at_age("/api/pendant", Json::parse(R"({"action": "home"})"), 60)), "too late");
     CHECK_TEXT(error_of(at_age("/api/pendant", Json::parse(R"({"action": "zero"})"), -7)), "too late");
+    // From an app or a page that does not say it, nobody knows.
+    Json silent = jog;
+    silent["request_id"] = "0b8f6a3e-8f5d-4a59-9a39-6b1f0a2d7d99";
+    silent["control_epoch"] = phone.epoch();
+    silent["as_of"] = Json();
+    CHECK_TEXT(error_of(phone.post("/api/pendant", silent)), "too late");
+    silent.erase("as_of");
+    silent["request_id"] = "0b8f6a3e-8f5d-4a59-9a39-6b1f0a2d7d98";
+    http::Request older = request("POST", "/api/pendant", silent.dump());
+    older.headers.emplace_back("authorization", phone.bearer);
+    CHECK_TEXT(error_of(studio.monitor().handle(older)), "older than Studio");
     CHECK(lines() == before);
     studio.jobs().arm(std::vector<std::string>(60, "M5"), nullptr, false);
     CHECK_TEXT(error_of(at_age("/api/action", Json::parse(R"({"action": "start"})"), 7)), "too late");
@@ -1257,6 +1274,35 @@ void http_server_places() {
     pthread_attr_destroy(&usual);
     CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 200 OK");
 #endif
+    server.stop();
+    worker.join();
+}
+
+// With every place taken by a request that is being worked on, an urgent one is answered and any other is told so.
+void http_server_busy() {
+    http::Server server("127.0.0.1", 0);
+    std::atomic<bool> over{false};
+    std::atomic<int> working{0};
+    std::thread worker([&] {
+        server.serve(
+            [&](const http::Request &request) {
+                for (++working; request.path == "/slow" && !over;) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                return http::Response::json("{}");
+            },
+            [](const http::Request &request) { return http::Allowance(1024, true, request.path == "/api/command"); }, 2);
+    });
+    const int port = server.port();
+    std::string replies[2];
+    std::vector<std::thread> askers;
+    for (std::string &reply : replies) askers.emplace_back([&reply, port] { reply = round_trip(port, "GET /slow HTTP/1.1\r\nHost: x\r\n\r\n"); });
+    for (int i = 0; i < 1000 && working < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    for (int i = 0; i < 20; ++i) {
+        CHECK_TEXT(round_trip(port, "POST /api/command HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}"), "HTTP/1.1 200 OK");
+        CHECK_TEXT(round_trip(port, "GET /slow HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 503 ");
+    }
+    over = true;
+    for (std::thread &asker : askers) asker.join();
+    for (const std::string &reply : replies) CHECK_TEXT(reply, "HTTP/1.1 200 OK");
     server.stop();
     worker.join();
 }
@@ -1740,6 +1786,7 @@ int main(int argc, char **argv) {
     assistant_cancelled();
     http_server_lifetime();
     http_server_places();
+    http_server_busy();
     step_checks_of_the_text();
     step_without_open_cascade();
     step_with_open_cascade();

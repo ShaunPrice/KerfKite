@@ -95,7 +95,11 @@ for(const button of document.querySelectorAll('[data-action]'))button.onclick=as
     const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
     const payload=action==='stop'?{action}:{action,control_epoch:epoch};
     // The server refuses to start or resume for a request that a bad link held up: the time is read after the question.
-    if(action==='start'||action==='resume')payload.as_of=(await(await fetch('/api/status',{headers,cache:'no-store',signal:abort.signal})).json()).as_of;
+    if(action==='start'||action==='resume'){
+      const seen=await fetch('/api/status',{headers,cache:'no-store',signal:abort.signal}),now=await seen.json();
+      if(!seen.ok||!Number.isFinite(now.as_of))throw Error(now.error||'The workstation did not answer. Nothing was sent');
+      payload.as_of=now.as_of;
+    }
     const r=await fetch('/api/action',{method:'POST',headers,body:JSON.stringify(payload),signal:abort.signal});
     const result=await r.json();
     if(ticket!==submission)return;

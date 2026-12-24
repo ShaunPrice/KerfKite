@@ -50,11 +50,12 @@ struct Response {
 
 // The body a request may carry, decided from its line and headers before the body is read. A body over it is
 // refused with 413. One that is not to be kept is read and dropped: a request that is refused whatever its body
-// says is given to the handler without it, and costs no memory.
+// says is given to the handler without it, and costs no memory. An urgent one, such as Stop, is still taken when every
+// place is held by a request that is being worked on.
 struct Allowance {
     size_t bytes;
-    bool keep;
-    Allowance(size_t bytes, bool keep = true) : bytes(bytes), keep(keep) {}
+    bool keep, urgent;
+    Allowance(size_t bytes, bool keep = true, bool urgent = false) : bytes(bytes), keep(keep), urgent(urgent) {}
 };
 using Limit = std::function<Allowance(const Request &)>;
 using Handler = std::function<Response(const Request &)>;

@@ -706,7 +706,10 @@ struct PhoneBench {
         return answer.get();
     }
     Json status() { return ask("GET", "/api/status").body; }
-    Answer act(const char *action) { return ask("POST", "/api/action", Json{{"action", action}, {"control_epoch", string_of(status(), "control_epoch")}}); }
+    Answer act(const char *action) {
+        const Json seen = status();
+        return ask("POST", "/api/action", Json{{"action", action}, {"control_epoch", string_of(seen, "control_epoch")}, {"as_of", seen.at("as_of")}});
+    }
     void pair(bool plain) {
         b.editor().show_section("Phone pendant");
         CHECK(b.until([&] { return label(b, "phone-pair-status") == "Pairing is off." && b.button("phone-enable")->isEnabled(); }));
@@ -822,7 +825,9 @@ void phone_ends_with_the_window() {
     p->pair(true);
     connect_port(b, "FAKE");
     CHECK(idle(b));
-    const Json jog{{"action", "jog"}, {"axis", "X"}, {"distance", 10}, {"feed", 5}, {"request_id", "7e2b8a34-6f3f-4b66-9b9c-2f8a0c4b8d11"}, {"control_epoch", string_of(p->status(), "control_epoch")}};
+    const Json seen = p->status();
+    const Json jog{{"action", "jog"}, {"axis", "X"}, {"distance", 10}, {"feed", 5}, {"request_id", "7e2b8a34-6f3f-4b66-9b9c-2f8a0c4b8d11"},
+                   {"control_epoch", string_of(seen, "control_epoch")}, {"as_of", seen.at("as_of")}};
     CHECK(p->ask("POST", "/api/pendant", jog).status == 200);
     CHECK(b.until([&] { return b.state() == "Jog"; }));
     // The window is closed while the machine moves: it is stopped, and nothing answers a phone after it.

@@ -194,4 +194,8 @@ test('Start and Resume on the phone say how old the status they were chosen from
   const page=monitor('#token=new',(to,_,data)=>{if(data)sent.push(data);return {body:data?{ok:true}:{...idle,controls:true,armed:true,control_epoch:'e',as_of:clock++}};});await page.settle();
   clock=90;await page.el('start').onclick();await page.settle();await page.el('stop').onclick();
   assert.deepEqual(sent,[{action:'start',control_epoch:'e',as_of:90},{action:'stop'}]);
+  // A status that cannot be read says nothing, and then nothing is sent but a Stop.
+  let out=false;const cut=monitor('#token=new',(to,_,data)=>{if(data)sent.push(data);return out&&!data?{status:503,body:{error:'Busy'}}:{body:data?{ok:true}:{...idle,controls:true,armed:true,control_epoch:'e',as_of:1}};});await cut.settle();
+  sent.length=0;out=true;await cut.el('start').onclick();await cut.settle();assert.deepEqual(sent,[]);assert.match(cut.el('actionResult').textContent,/Busy/);
+  await cut.el('stop').onclick();assert.deepEqual(sent,[{action:'stop'}]);
 });

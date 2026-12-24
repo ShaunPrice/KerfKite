@@ -37,6 +37,7 @@ namespace {
 
 const long long kRequestTime = 30000;  // ms
 const int kLeaving = 64;               // connections with their answer or given up for a newer one, beside those in a place
+const int kUrgent = 8;                 // places beyond the others, for urgent requests alone
 const size_t kMaxHead = 64 * 1024;  // request line and header fields
 const size_t kMaxLine = 8 * 1024;   // a chunk's size and extensions, or a trailer field
 
@@ -468,13 +469,17 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
         ::fcntl(client, F_SETFD, FD_CLOEXEC);
 #endif
         unsigned long long arrival;
+        bool spare = false;
         {
             std::lock_guard<std::mutex> hold(state->lock);
             // When every place is taken, whoever has been sending a request for the longest gives way: connections that
             // sit there without one (a browser opens some in case; anyone on the network can) must not keep out a
             // request that is ready, the pendant's Stop above all.
             const bool full = state->places >= connections, crowded = state->running >= connections + kLeaving;
-            if (state->stopping || (full && state->reading.empty()) || (crowded && state->leaving.empty())) {
+            // Is it waiting for none of them, but for answers that are being worked out, one place more is given to a
+            // request that turns out to be urgent.
+            spare = full && state->reading.empty();
+            if (state->stopping || (spare && state->places >= connections + kUrgent) || (crowded && state->leaving.empty())) {
                 close_socket(client);
                 continue;
             }
@@ -482,7 +487,7 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 cut(state->leaving.begin()->second);
                 state->leaving.erase(state->leaving.begin());
             }
-            if (full) {
+            if (full && !spare) {
                 cut_reading(state->reading.begin()->second);
                 state->reading.erase(state->reading.begin());
                 --state->places;
@@ -494,7 +499,7 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
         }
         char text[INET_ADDRSTRLEN] = {0};
         inet_ntop(AF_INET, &peer.sin_addr, text, sizeof text);
-        const auto answer = [state, client, arrival, address = std::string(text), handler, limit, proxied] {
+        const auto answer = [state, client, arrival, address = std::string(text), handler, limit, proxied, spare] {
 #ifdef _WIN32
             DWORD timeout = 30000;
             setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&timeout), sizeof timeout);
@@ -578,6 +583,7 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 if (question != std::string::npos) request.query = request.target.substr(question + 1);
                 if (raw_path.empty() || raw_path[0] != '/' || !percent_decode(raw_path, request.path)) throw 400;
                 const Allowance allowed = limit ? limit(request) : Allowance(8 * 1024 * 1024);
+                if (spare && !allowed.urgent) throw 503;
                 request.dropped = !allowed.keep;
                 std::string rest = data.substr(end + 4);
                 const std::string *chunked = request.header("transfer-encoding");
@@ -612,6 +618,7 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 if (status) {
                     Response refused = Response::error(status, status == 413 ? "The request is larger than this route accepts"
                                                                             : status == 431 ? "The request's header fields are too large"
+                                                                            : status == 503 ? "The server is busy; try again in a moment"
                                                                                             : "Malformed HTTP request");
                     reply(client, nullptr, refused);
                     // What the client still sends is read and dropped for a moment, so that closing does not reset the

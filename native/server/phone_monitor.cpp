@@ -291,7 +291,7 @@ Json PhoneMonitor::enable() {
     http::Server *server = listener_.get();
     worker_ = std::thread([this, server] {
         server->serve([this](const http::Request &request) { return handle(request); },
-                      [](const http::Request &) { return static_cast<size_t>(2048); }, 8);
+                      [](const http::Request &request) { return http::Allowance(2048, true, request.path == "/api/action"); }, 8);
     });
     return info();
 }
