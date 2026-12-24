@@ -452,6 +452,8 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
         }
         if (!has_x && !has_y && !has_z) throw refuse(index, text, "a move with no axis");
         if (!feed.empty() && (has_x || has_y)) last_feed = feed;
+        // A ramp or helix job writes its plunges with their X and Y, which do not change.
+        if (cutting && plunge_feed.empty() && !feed.empty() && have_xy && x == px && y == py && z < pz) plunge_feed = feed;
         if (!cutting) {
             if (has_z) {
                 // A rapid in Z is the job's retract: every tile makes it, so the tool is clear before it travels.

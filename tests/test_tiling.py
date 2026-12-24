@@ -157,6 +157,16 @@ class TilingTests(unittest.TestCase):
         at = first.index('G1 X200.000 Y50.000 F900.0')
         self.assertEqual(first[at + 1 : at + 4], ['G0 Z5.000', 'G0 X200.000 Y90.000', 'G1 Z-1.500 F200.0'])
 
+    def test_a_ramped_cut_re_entering_a_tile_comes_down_at_the_plunge_feed(self):
+        # A ramp job writes X and Y in its plunges as well.
+        square = [[50, 50], [300, 50], [300, 100], [50, 100], [50, 50]]
+        job = self.job(paths=[square], path_depths=None, router_entry='ramp', tool_diameter=3)
+        self.assertFalse([line for line in job['lines'] if line.startswith('G1 Z')])
+        answer = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})
+        down = [line for tile in answer['tiles'] for line in tile['lines'] if line.startswith('G1 Z')]
+        self.assertTrue(down)
+        self.assertEqual({line.split()[-1] for line in down}, {'F200.0'})
+
     def test_what_cannot_be_tiled_is_refused_with_its_line(self):
         lines = self.job()['lines']
         bad = lambda extra, **more: call(
