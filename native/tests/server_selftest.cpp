@@ -1282,6 +1282,63 @@ void assistant_calls() {
     CHECK(after < before + 200);
 }
 
+// A call the client gives up while its confirmation is open does nothing, however the question is then answered.
+void assistant_cancelled() {
+    mcp::Server assistant("KerfKite Studio", "1", "");
+    std::atomic<int> moved{0}, refused{0};
+    mcp::Tool tool;
+    tool.name = "jog";
+    tool.input_schema = "{\"type\":\"object\",\"properties\":{}}";
+    tool.run = [&](const Json &, mcp::Exchange &exchange) {
+        mcp::Result r;
+        r.value = Json::object();
+        try {
+            if (exchange.confirm("Jog?") == "accept") ++moved;
+        } catch (const std::exception &) {
+            ++refused;
+            throw;
+        }
+        return r;
+    };
+    assistant.add(tool);
+    const auto call = [](const char *id) {
+        return std::string("{\"jsonrpc\":\"2.0\",\"id\":") + id + ",\"method\":\"tools/call\",\"params\":{\"name\":\"jog\"}}";
+    };
+    const auto accept = [](int question) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":\"kerfkite-" + std::to_string(question) + "\",\"result\":{\"action\":\"accept\"}}";
+    };
+    const auto cancel = [](const char *id) {
+        return std::string("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":") + id + "}}";
+    };
+    // Each line to send, and how many lines the server has written by then.
+    const std::vector<std::pair<int, std::string>> script = {
+        {0, "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"elicitation\":{}},"
+            "\"clientInfo\":{\"name\":\"selftest\",\"version\":\"1\"}}}"},
+        {1, call("7")},       // the question
+        {2, cancel("8")},     // another call's: nothing
+        {2, cancel("7")},     // the question is withdrawn, and the call fails
+        {4, accept(1)},       // too late
+        {4, call("7")},       // the same id again is a new call
+        {5, accept(2)},       // which goes ahead
+        {6, call("\"a\"")},
+        {7, accept(3)},
+        {8, cancel("\"a\"")},  // over already
+    };
+    AssistantAnswers answers;
+    size_t next = 0;
+    AssistantClient client([&](std::string &line) {
+        if (next == script.size()) return false;
+        CHECK(answers.wait(script[next].first));
+        line = script[next++].second;
+        return true;
+    });
+    std::istream in(&client);
+    std::ostream out(&answers);
+    mcp::serve_stdio(assistant, in, out);
+    CHECK(moved == 2 && refused == 1);
+    CHECK(answers.lines() == 8);
+}
+
 void ports_as_given() {
     int port = -1;
     CHECK(http::parse_port("0", port) && port == 0 && http::parse_port("8765", port) && port == 8765 && http::parse_port("65535", port) && port == 65535);
@@ -1538,6 +1595,7 @@ int main(int argc, char **argv) {
     ports_as_given();
     child_processes();
     assistant_calls();
+    assistant_cancelled();
     http_server_lifetime();
     http_server_places();
     step_checks_of_the_text();
