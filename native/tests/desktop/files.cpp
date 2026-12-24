@@ -464,6 +464,22 @@ void recovery() {
         CHECK(wait([&] { return list->count() == 1 && list->item(0)->text().startsWith("Untitled project (recovered)"); }));
         window.document().mark_saved();
     }
+    // Nor when the first draft of the new work could not be written.
+    keep();
+    QFile::remove(copy.filePath("recovery-state.json"));
+    {
+        MainWindow window(workstation, copy.path());
+        window.show();
+        CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("A recovery draft is available from"); }));
+        auto *list = window.findChild<QListWidget *>("projectList");
+        const int before = list->count();
+        window.findChild<QPushButton *>("ellipse")->click();
+        window.editor().act([&] { window.document().set_extra("notes", Json(std::string(4100000, 'x'))); });
+        CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("4 MB"); }));
+        window.editor().act([&] { window.document().set_extra("notes", Json()); });
+        CHECK(wait([&] { return list->count() == before + 1; }));
+        window.document().mark_saved();
+    }
     // A damaged draft is said to be missing, and kept beside.
     write_file(copy.filePath("recovery-draft.json"), "{\"docu");
     MainWindow window(workstation, copy.path());

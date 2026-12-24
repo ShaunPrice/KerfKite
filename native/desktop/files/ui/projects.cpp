@@ -167,8 +167,11 @@ private:
                 store.write(kDraft, row);
                 return out;
             },
-            [this](const Json &answer) {
-                if (answer.contains("error")) return failure(string_of(answer, "error"));
+            [this, waits = !spare.empty()](const Json &answer) {
+                if (answer.contains("error")) {
+                    if (waits) unseen_ = true, outstanding_ = false;  // the earlier session's draft is still the one there
+                    return failure(string_of(answer, "error"));
+                }
                 if (answer.contains("kept")) {
                     Json rows = rows_;
                     rows.push_back(answer.at("kept"));
