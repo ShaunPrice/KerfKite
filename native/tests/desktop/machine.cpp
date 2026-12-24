@@ -129,6 +129,13 @@ void setup_tools_on_the_simulator() {
     set(b, "setupProbeThickness", 12);
     set(b, "setupProbeWall", 8);
     CHECK(b.find<QDoubleSpinBox>("setupProbeTool")->value() == 3.175);
+    // A cutter too wide for the plate is refused, and not taken for a narrower one.
+    b.editor().act([&] { b.document().set("tool_diameter", 25.4); });
+    tick(b, "setupProbeConfirmed");
+    b.press("setupProbeRun");
+    CHECK(b.says("Cutter diameter must be between 0.1 and 25"));
+    b.editor().act([&] { b.document().set("tool_diameter", 3.175); });
+    CHECK(b.until([&] { return b.button("setupProbeRun")->isEnabled(); }));
     tick(b, "setupProbeConfirmed");
     picture(b, b.button("setupProbeRun")->parentWidget(), "machine-touch-plate");
     b.picture("machine-window");

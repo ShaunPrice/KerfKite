@@ -49,7 +49,7 @@ TouchPlate::TouchPlate(Editor &editor) : editor_(editor) {
     more->setContentsMargins(0, 0, 0, 0);
     more->setRowWrapPolicy(QFormLayout::WrapLongRows);
     more->addRow("Plate wall, face to stock edge", wall_ = named(number_field("setupProbeWall", 0, 50, 10, 2, .01, "mm"), "Plate wall, face to stock edge"));
-    more->addRow("Cutter diameter", tool_ = named(number_field("setupProbeTool", .1, 25, 3.175, 3, .001, "mm"), "Cutter diameter"));
+    more->addRow("Cutter diameter", tool_ = named(number_field("setupProbeTool", .1, 100, 3.175, 3, .001, "mm"), "Cutter diameter"));
     more->addRow("Cutter is within this of the plate's faces", inset_ = named(number_field("setupProbeInset", 5, 40, 15, 0, 1, "mm"), "Cutter is within this of the plate's faces"));
     corner_->hide();
     column->addWidget(confirmed_ = new QCheckBox("Plate in place, lead tested,\nspindle stopped"));
