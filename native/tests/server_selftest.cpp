@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <istream>
 #include <memory>
@@ -1047,6 +1049,38 @@ std::string relay_program;
 
 std::string round_trip(int port, const std::string &raw);
 
+// A stand-in for the relay: slow to start, and gone soon after.
+void relay_that_ends() {
+#ifndef _WIN32
+    const std::filesystem::path script = std::filesystem::temp_directory_path() / ("kerfkite-relay-" + std::to_string(::getpid()) + ".sh");
+    std::ofstream(script) << "#!/bin/sh\nsleep 1\necho fingerprint " << std::string(64, 'a') << "\necho port 9\nsleep 0.5\n";
+    std::filesystem::permissions(script, std::filesystem::perms::owner_all);
+    Options o = options();
+    o.pendant_tls = script.string();
+    Studio studio(o);
+    const auto stop_takes = [&] {
+        const auto begun = std::chrono::steady_clock::now();
+        CHECK(studio.monitor().handle(request("POST", "/api/action", R"({"action": "stop"})")).status == 401);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
+    };
+    // Whatever the workstation does about pairing meanwhile, a phone's request is looked at.
+    std::string first;
+    std::thread enabling([&] { first = studio.monitor().enable().at("token").get<std::string>(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(stop_takes() < 0.4);
+    enabling.join();
+    // The relay has ended by itself: no phone can reach the pairing, so it is off, and can be switched on again.
+    const auto ends = std::chrono::milliseconds(1000);
+    std::this_thread::sleep_for(ends);
+    CHECK(studio.monitor().info().at("enabled") == Json(false));
+    CHECK(studio.monitor().enable().at("token") != Json(first));
+    std::this_thread::sleep_for(ends);
+    CHECK(studio.monitor().enable().at("enabled") == Json(true));
+    studio.monitor().disable();
+    std::filesystem::remove(script);
+#endif
+}
+
 void pendant_tls() {
     {
         // Without the relay, pairing is HTTP and says it cannot encrypt.
@@ -1681,6 +1715,7 @@ int main(int argc, char **argv) {
     pairing_routes();
     design_routes();
     key_order_reading();
+    relay_that_ends();
     pendant_tls();
     http_server();
     ports_as_given();

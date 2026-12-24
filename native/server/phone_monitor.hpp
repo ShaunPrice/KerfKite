@@ -54,6 +54,8 @@ private:
     bool can_encrypt() const;
     bool pinned() const;  // whether enabling makes a certificate pinned by the pairing link
     std::string fragment() const;
+    void set_token(const std::string &token);
+    void end_without_relay();
     Device &device_;
     PhoneJobs &jobs_;
     std::string static_dir_, host_, relay_program_, certificate_, key_, fingerprint_;
@@ -64,6 +66,7 @@ private:
     std::unique_ptr<http::Server> listener_;
     std::thread worker_;
     std::string token_;
+    std::mutex token_mutex_;  // for writing token_, and for reading it without lock_: a phone's Stop waits for nothing the workstation does here
     std::atomic<bool> revoked_{false};
     std::mutex recent_mutex_;          // for recent_ alone, never held while another lock is taken
     std::vector<std::string> recent_;  // request ids handled, oldest first
