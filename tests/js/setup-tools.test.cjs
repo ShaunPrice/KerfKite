@@ -82,7 +82,7 @@ test('the corner probe is offered the cutter of the job, however it was chosen',
   await page.settle();
   assert.equal(probe(),3.175);
   // Half the cutter's diameter goes into the X and Y zero. None of these change the field by an event of its own.
-  page.open({settings:{mode:'router',tool_diameter:6},objects:[]});assert.equal(probe(),6);
+  page.open({settings:{mode:'router',tool_diameter:3.175},objects:[]});page.$('tool_diameter').value='6';page.get('invalidate()');assert.equal(probe(),6);
   page.$('undo').onclick();assert.equal(probe(),3.175);page.$('redo').onclick();assert.equal(probe(),6);
   page.$('tool_diameter').value='2';page.get('invalidate()');assert.equal(probe(),2);
   assert.equal(Number(page.$('dogboneRadius').value),1.05);assert.equal(Number(page.$('inlayTool').value),2);

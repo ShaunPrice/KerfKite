@@ -22,14 +22,14 @@ class Page{
     this.byId=new Map();this.elements=[];this.timers=[];this.parse(read('index.html'));
     const $=id=>this.byId.get(id)??(this.byId.set(id,new Element(this,'x')),this.byId.get(id)),listeners={};
     this.$=$;
-    this.context=vm.createContext({console,structuredClone,crypto,URL,setTimeout:(run,ms)=>{this.timers.push({run,ms});},clearTimeout(){},AbortSignal,requestAnimationFrame(){},cancelAnimationFrame(){},localStorage:{getItem:()=>null,setItem(){}},
-      location:server?{protocol:'http:',href:'http://127.0.0.1/index.html'}:{protocol:'file:',href:'file:///index.html'},Event:class{constructor(type){this.type=type;}},Option:function(label,value){return {label,value};},confirm:()=>true,prompt:()=>null,fetch:async(url,{body,signal}={})=>{
+    this.context=vm.createContext({console,structuredClone,crypto,URL,File,TextEncoder,setTimeout:(run,ms)=>{this.timers.push({run,ms});},clearTimeout(){},AbortSignal,requestAnimationFrame(){},cancelAnimationFrame(){},localStorage:{getItem:()=>null,setItem(){}},
+      location:server?{protocol:'http:',href:'http://127.0.0.1/index.html'}:{protocol:'file:',href:'file:///index.html'},Event:class{constructor(type){this.type=type;}},CustomEvent:class{constructor(type,{detail}={}){Object.assign(this,{type,detail});}},Option:function(label,value){return {label,value};},confirm:()=>true,prompt:()=>null,fetch:async(url,{body,signal}={})=>{
         if(!server)throw Error('no server');
         const over=signal&&new Promise((_,no)=>signal.addEventListener('abort',()=>no(signal.reason))),path=url.slice(5),answer=Promise.resolve().then(()=>server(path,body&&JSON.parse(body)))
           .then(value=>{const sent=clone(value??START[path]??{});return {ok:true,json:async()=>sent};},e=>({ok:false,json:async()=>({error:e.message})}));
         return over?Promise.race([over,answer]):answer;},
       addEventListener(type,run){(listeners[type]??=[]).push(run);},dispatchEvent(event){for(const run of listeners[event.type]??[])run(event);},
-      ResizeObserver:class{observe(){}},document:{getElementById:$,createElement:tag=>new Element(this,tag),createElementNS:(_,tag)=>new Element(this,tag),createTextNode:text=>text,querySelector:()=>new Element(this,'x'),
+      ResizeObserver:class{observe(){}},document:{addEventListener(){},getElementById:$,createElement:tag=>new Element(this,tag),createElementNS:(_,tag)=>new Element(this,tag),createTextNode:text=>text,querySelector:()=>new Element(this,'x'),
         querySelectorAll:query=>this.elements.filter(element=>`data-${Object.keys(element.dataset)[0]}`===/^\[(data-[a-z]+)\]$/.exec(query)?.[1]),body:new Element(this,'body')}});
     this.get('globalThis.window=globalThis');
     for(const name of ['protocols.js','router-entry.js','drill-cam.js','offline-cam.js','machine-status.js','app.js','advanced-editor.js','layers.js','pen.js','tool-changes.js','tool-library.js','holding-tabs.js','design-layers.js',

@@ -22,6 +22,8 @@ window.recordHistory=()=>{
   if(snapshots.length>40)snapshots.shift();
   historyIndex=snapshots.length-1;
 };
+// Undo is for the open project: a step back into the one before would be saved under this one's name.
+window.addEventListener('cnc-project-loaded',()=>{snapshots=[drawingSnapshot()];historyIndex=0;});
 function restore(delta){
   const i=historyIndex+delta;
   if(i<0||i>=snapshots.length)return;
