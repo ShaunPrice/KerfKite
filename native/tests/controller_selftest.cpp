@@ -1256,7 +1256,7 @@ void back_from_a_stop() {
         CHECK(b.status().at("recoverable") == Json(false));
         b.firmware.open_door(false);
         returns(b);
-        CHECK(b.firmware.resets == 1);
+        CHECK(b.firmware.resumes == 0);
     }
     {
         // Stopped with the door still open: the controller holds again after its reset, and tells nothing of itself.
@@ -1272,7 +1272,7 @@ void back_from_a_stop() {
         const double stood = b.firmware.moved;
         b.firmware.open_door(false);
         returns(b);
-        CHECK(b.firmware.moved < stood + 10.1);
+        CHECK(b.firmware.moved < stood + 10.1 && b.firmware.resumes == 0);
     }
     {
         // Stopped, and the machine's own hold button pressed.
@@ -1283,6 +1283,7 @@ void back_from_a_stop() {
         b.firmware.press('!');
         b.pass(1);
         returns(b);
+        CHECK(b.firmware.resumes == 0);
     }
     {
         // Stopped, and a limit switch touched: Grbl answers nothing until it is reset again.
@@ -1571,6 +1572,7 @@ void any_order(unsigned seed) {
     }
     if (!b.until([&] { return b.status().at("recoverable") == Json(true); }, 15)) wrong("no way back");
     refusal([&] { b.command("unlock"); });
+    if (b.state("Hold", 1) && !refusal([&] { b.command("resume"); }).empty()) wrong("a hold that cannot be resumed");
     if (!b.state("Idle", 10) || !b.finished(5)) wrong("not idle again");
     job.clear();
     start({"G21", "G90", "G1 X3 F1000", "G1 X5", "M5"}, false);

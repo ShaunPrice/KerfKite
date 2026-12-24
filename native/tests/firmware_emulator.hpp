@@ -250,6 +250,7 @@ public:
     double offset[3] = {0, 0, 0};  // G54
     double shift[3] = {0, 0, 0};   // G92, which a reset forgets
     double angle = 0, seam = 0;    // the fourth axis, and its G54
+    Seen<int> resumes;             // cycle starts, which may move a machine that parks its cutter
     int unheard = 0;               // resets that arrived while it was deaf
 
 private:
@@ -342,6 +343,7 @@ private:
             else if (state_ == "Idle") state_ = "Hold", stopping_ = false;
             else if (state_ == "Home") held_ = true;  // Grbl looks at it when it has finished
         } else if (c == '~') {
+            ++resumes;
             if (state_ == "Hold" && !stopping_) state_ = plan_.empty() ? "Idle" : "Run";
             else if (state_ == "Door" && !stopping_ && !door_) door_opened_ = false, state_ = plan_.empty() ? "Idle" : "Run";
         } else {

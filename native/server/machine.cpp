@@ -698,7 +698,7 @@ public:
         if (action == "resume") {
             const double now = options_.clock();
             if (!simulated_) check_timeouts(now);
-            if (error_ || !ready_ || !paused_) throw RuntimeError("No resumable held job");
+            if (error_ || (!ready_ && !recovering()) || !paused_) throw RuntimeError("No resumable held job");
             if (!simulated_ && (!held_since_ || state_ != "Hold" || now - last_status_ > 2))
                 throw RuntimeError("Wait for a fresh, fully stopped feed hold before resuming");
             write("~");
@@ -761,8 +761,6 @@ private:
 
     // $H or $X on its own, from a locked or stopped controller.
     void launch(const std::string &line) {
-        // One that holds reads no line. After its reset there is nothing it could go on with.
-        if (reported_ == "Hold" || reported_ == "Door:0") write("~");
         paused_ = false;
         hold_requested_at_.reset();
         held_since_.reset();
@@ -784,8 +782,7 @@ private:
     bool homing() const { return active_ && !sent_.empty() && sent_.front() == "$H"; }
     bool readback() const { return !reset_at_ && settings_.contains("30") && settings_.contains("32") && sent_.empty() && init_remaining_.empty() && !ask_at_; }
     bool recoverable() const {
-        return connected_ && link_ && !active_ && readback() && options_.clock() - last_status_ <= 2 &&
-               (reported_ == "Alarm" || reported_ == "Idle" || (error_ && restarted_ && (reported_ == "Hold" || reported_ == "Door:0")));
+        return connected_ && link_ && !active_ && readback() && options_.clock() - last_status_ <= 2 && (reported_ == "Alarm" || reported_ == "Idle");
     }
 
     // The controller has restarted, or is about to: what it said about itself is asked for again.
@@ -1216,9 +1213,12 @@ private:
                 fault("The controller went into alarm; job aborted");
                 return;
             }
-            // Stopped, and holding again since its reset: it reads nothing, not even the question for its settings. There is
-            // nothing left that it could go on with.
-            if (error_ && restarted_ && !active_ && !sent_.empty() && (reported_ == "Hold" || reported_ == "Door:0") && parts[0] != "Hold:1") write("~");
+            // Stopped, and holding again since: its door was opened, or its hold button pressed. It reads no line then, not
+            // even the question for its settings. Another reset ends that without moving anything, which '~' might.
+            if (error_ && restarted_ && !active_ && (reported_ == "Hold" || reported_ == "Door:0") && now - restarted_at_ > 1) {
+                forget_readback();
+                soft_reset();
+            }
             if (reported == "Alarm" && !ever_ready_) zero_.lose();  // locked before this connection: nothing says since when
             if (!error_ && !(reported == "Alarm" && recovering())) state_ = motion_status(parts[0], now);
             if (draining_ && reported == "Idle" && receive_sequence_ > drain_sequence_ && !error_) {
@@ -1322,6 +1322,7 @@ private:
             forget_readback();
             reset_at_.reset();
             restarted_ = true;
+            restarted_at_ = now;
             turning_ = false;
             ask_at_ = now + 0.2;
         }
@@ -1411,6 +1412,7 @@ private:
     std::optional<double> reset_at_;  // when a reset was sent that no banner has confirmed
     int resets_left_ = 0;
     bool restarted_ = false;        // its banner has come, and nothing has been started since
+    double restarted_at_ = 0;
     bool ever_ready_ = false;       // a banner before that is the boot, after it an unexpected reset
     std::vector<std::string> identification_;
     std::optional<std::string> banner_, spindle_type_, error_, notice_, stopped_by_;
