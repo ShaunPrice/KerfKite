@@ -1413,6 +1413,12 @@ static void dxf_details() {
     }
     const json most = dxf_read(dxf_of("0|ARC|8|Cut|10|0|20|0|40|10|50|0|51|359|")).at("objects").at(0).at("paths").at(0);
     expect(most.at(0) != most.at(most.size() - 1) && most.at(1).at(1).get<double>() > 0, "a DXF arc one degree short of a turn stays open and counter-clockwise");
+    // What the drawing hides stays out, also in a block.
+    const std::string blocks = "0|SECTION|2|BLOCKS|0|BLOCK|2|Door|10|0|20|0|0|LINE|8|0|60|1|10|0|20|0|11|9|21|0|0|LINE|8|0|10|0|20|0|11|5|21|0|0|ENDBLK|0|ENDSEC|";
+    const json shown = dxf_read(dxf_of("0|INSERT|8|Cut|2|Door|10|1|20|1|0|CIRCLE|8|Cut|60|1|10|0|20|0|40|2|", blocks));
+    expect(shown.at("objects").size() == 1 && shown.at("objects").at(0).at("paths").at(0) == json::parse("[[1.0, 1.0], [6.0, 1.0]]") &&
+               shown.at("warnings").at(0) == json("Skipped DXF entities: invisible CIRCLE (1), invisible LINE (1)"),
+           "entities a DXF marks invisible are not imported, and are counted");
 }
 
 // A one-page PDF written by hand, with what a file that departs from the usual form may hold, for the core's own

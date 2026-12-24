@@ -1046,6 +1046,11 @@ public:
         std::string layer = given ? *given : std::string("0");
         if (layer == "0") layer = parent_layer;
         const std::string &kind = record.type;
+        // A dynamic block carries every one of its variants, those not chosen marked invisible.
+        if (whole(record, 60, 0) == 1) {
+            ++skipped["invisible " + kind];
+            return;
+        }
         if (kind == "INSERT") {
             insert(record, transform, layer, ancestry, mask);
             return;
