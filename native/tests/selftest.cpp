@@ -1524,6 +1524,31 @@ static void pdf_own_rules() {
     PdfShape locked = plain;
     locked.trailer_extra = " /Encrypt << /Filter /Other /V 5 >>";
     expect(read(locked) == "refused: Export an unencrypted PDF for vector review", "an encrypted PDF of any kind is refused");
+    // Files made to exhaust the reader are refused: they took the memory, or the stack and with it the program.
+    const auto refused = [](const std::string &pdf) {
+        try {
+            kerfkite::program_import_call("pdf-import", json{{"content", base64_text(pdf)}});
+        } catch (const kerfkite::ValueError &error) {
+            return std::string(error.what()).find("Cannot read this PDF page") == 0;
+        }
+        return false;
+    };
+    expect(refused("%PDF-1.5\n1 0 obj\n<</Type/XRef/Size 9000000000000000000/W[0 0 0]/Root 1 0 R/Length 0>>stream\n\nendstream\nendobj\nstartxref\n9\n%%EOF\n"),
+           "a PDF cross-reference whose rows are empty");
+    std::string loop = "%PDF-1.5\n";
+    const std::string table = "xref\n0 1\n0000000000 65535 f \ntrailer\n<</Root 1 0 R/XRefStm ";
+    loop += table + std::to_string(9 + table.size() + 4 + 1) + ">>\n" + table + " 9>>\nstartxref\n9\n%%EOF\n";
+    expect(loop.compare(9 + table.size() + 4 + 1, 4, "xref") == 0 && refused(loop), "two PDF cross-reference tables that name each other as hidden");
+    std::string chain = "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n", places = "0000000009 00000 n \n";
+    for (int i = 2; i < 30000; ++i) {
+        char place[24];
+        std::snprintf(place, sizeof place, "%010zu 00000 n \n", chain.size());
+        places += place;
+        chain += std::to_string(i) + " 0 obj\n<</Length " + std::to_string(i + 1) + " 0 R>>stream\nx\nendstream\nendobj\n";
+    }
+    const std::string chained = std::to_string(chain.size());
+    expect(refused(chain + "xref\n0 30000\n0000000000 65535 f \n" + places + "trailer\n<</Size 30000/Root 1 0 R>>\nstartxref\n" + chained + "\n%%EOF\n"),
+           "PDF streams whose lengths wait for one another");
     kerfkite::set_reference_rules(true);
     const std::string declined = read(longer);
     kerfkite::set_reference_rules(false);
