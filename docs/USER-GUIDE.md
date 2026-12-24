@@ -139,7 +139,7 @@ A relief is worked out for one cutter: the diameter and shape in the panel when 
 - **A wider cutter, or a flat or V cutter in place of a ball, can cut too deep.** **Run job**, a tile, a rotary job and **Arm phone start** then ask before anything is sent, and the phone shows the warning beside **Start**. An exported program gets the warning in the message, not in the file.
 - **A smaller cutter, or a ball in place of a flat end mill, leaves ridges or stock standing.** This is said and not asked about.
 
-To clear the warning, make the relief again for the cutter you use, or change the cutter back. The warning compares what the job says. It cannot see which cutter is in the spindle, or that a cutter is worn or measured wrongly.
+To clear the warning, make the relief again for the cutter you use, or change the cutter back. The shape is compared when the object has a tool assigned under **Manual tool changes**; without one the job names only a diameter, and only that is compared. The warning cannot see which cutter is in the spindle, or that a cutter is worn or measured wrongly.
 
 Image heights map white to the stock top and black to the selected depth. STL processing makes a top-access height field; undercuts and inaccessible sides are not represented. Flat/ball cutter-contact preparation is conservative and can leave material on a coarse grid. It does not model the holder, chuck, clamps or material outside the input rectangle.
 
