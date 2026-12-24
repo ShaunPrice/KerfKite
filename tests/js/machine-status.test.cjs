@@ -142,3 +142,30 @@ test('a tile is not cut level while the probed surface is to be followed',async(
   assert.equal(page.of('run')[0].leveled,true);assert.deepEqual(page.of('run')[0].tile,{width:300,height:200,column:0,row:0});  // which the server refuses
   assert.equal(page.$('confirmed').checked,false);
 });
+
+// The phone monitor, over stand-ins. answer(path, token) gives the server's {status, body}, or throws.
+function monitor(hash,answer){
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),read=name=>fs.readFileSync(path.join(__dirname,'../../studio/static',name),'utf8');
+  const made=new Map(),listeners={},timers=[],store={},html=read('monitor.html'),location={hash,pathname:'/monitor.html',reload(){location.reloaded=true;}};
+  const el=id=>{if(!made.has(id))made.set(id,{hidden:new RegExp(`id="${id}"[^>]*\\shidden`).test(html),textContent:'',dataset:{}});return made.get(id);};
+  const buttons=['start','pause','resume','stop'].map(action=>Object.assign(el(action),{dataset:{action}}));
+  const context=vm.createContext({URLSearchParams,AbortController,location,confirm:()=>true,setTimeout(run,ms){timers.push({run,ms});},clearTimeout(){},history:{replaceState(){location.hash='';}},
+    sessionStorage:{getItem:key=>store[key]??null,setItem(key,value){store[key]=value;},removeItem(key){delete store[key];}},addEventListener(type,run){(listeners[type]??=[]).push(run);},
+    document:{getElementById:el,querySelectorAll:()=>buttons},fetch:async(to,{headers})=>{const {status=200,body={}}=answer(to,headers.Authorization);return {ok:status===200,status,json:async()=>body};}});
+  vm.runInContext(read('monitor.js'),context);
+  const settle=async()=>{for(let i=0;i<20;i++)await new Promise(setImmediate);};
+  return {el,location,settle,again:async()=>{timers.findLast(timer=>timer.ms===1000).run();await settle();},open:to=>{location.hash=to;for(const run of listeners.hashchange??[])run({});}};
+}
+test('the phone offers Stop although its first look at the machine fails',async()=>{
+  let status={status:503};const page=monitor('#token=new',()=>status);await page.settle();
+  assert.equal(page.el('controls').hidden,false);assert.equal(page.el('stop').disabled,false);assert.equal(page.el('start').disabled,true);
+  // Not where nothing is paired, or the pairing is refused, or the server gives this phone no controls.
+  for(const [hash,answer] of [['',{}],['#token=old',{status:401}],['#token=look',{body:{...idle,controls:false}}]]){
+    status=answer;const other=monitor(hash,()=>status);await other.settle();assert.equal(other.el('controls').hidden,true,hash);
+  }
+  status={status:503};const seen=monitor('#token=look',()=>status={body:{...idle,controls:true}});await seen.settle();await seen.again();assert.equal(seen.el('controls').hidden,false);
+});
+test('a new pairing link opened over an expired monitor is taken',async()=>{
+  const page=monitor('#token=old',()=>({status:401}));await page.settle();assert.match(page.el('fresh').textContent,/Pairing expired/);
+  page.open('#elsewhere');assert.ok(!page.location.reloaded);page.open('#token=new');assert.ok(page.location.reloaded);
+});
