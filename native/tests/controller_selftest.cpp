@@ -867,6 +867,19 @@ void settings_changed_elsewhere() {
         CHECK(b.finished(5) && !lost(b));
         b.command("home");
         CHECK(b.finished(10) && b.state("Idle", 2) && lost(b) && b.firmware.where(0) != before);
+        // That end is as far from 0 as before, and so as many other steps: a zero set after its steps per millimetre were
+        // corrected moves at the next homing. One of Y, which homes at 0, does not.
+        for (const char *line : {"$101=81", "$100=81"}) {
+            const bool moves = std::string(line) == "$100=81";
+            b.command("zero");
+            CHECK(b.finished(5) && !lost(b));
+            b.machine->start({line, "$$"});
+            CHECK(b.finished(5) && lost(b));
+            b.command("zero");
+            CHECK(b.finished(5) && !lost(b) && b.firmware.zero_holds());
+            b.command("home");
+            CHECK(b.finished(10) && b.state("Idle", 2) && lost(b) == moves && b.firmware.zero_holds() == !moves);
+        }
     }
     {
         MarlinBench m;

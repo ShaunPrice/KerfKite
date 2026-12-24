@@ -393,15 +393,20 @@ private:
         if (!key.empty() && std::all_of(key.begin(), key.end(), [](char c) { return c >= '0' && c <= '9'; })) {
             const int number = key.size() > 4 ? 0 : std::atoi(key.c_str());
             double value = 0;
-            if (number >= 100 && number <= 108) moved_ |= 1 << (number - 100);           // steps per millimetre or degree
-            if (number == 3) moved_ |= turned(before, now);                              // which way an axis runs
+            // The axes that after homing stand at the end of their travel and not at 0.
+            const auto ends = known_.find("23");
+            const int far = ends == known_.end() ? kEvery : turned(&kNone, ends->second);
+            if (number >= 100 && number <= 108) {  // steps per millimetre or degree
+                moved_ |= 1 << (number - 100);
+                homing_ |= far & 1 << (number - 100);  // that end is as many millimetres from 0, and so other steps
+            }
+            if (number == 3) {  // which way an axis runs, to its switch too
+                moved_ |= turned(before, now);
+                homing_ |= turned(before, now);
+            }
             if (number == 23) homing_ |= turned(before, now);                            // at which end its switch is
             if (number == 27 || (number == 22 && python_float(now, value) && value != 0)) homing_ = kEvery;  // how far off the switch it stops; whether it homes
-            if (number >= 130 && number <= 138) {
-                // Its travel, which is where it stands after homing to the end it counts down to.
-                const auto ends = known_.find("23");
-                homing_ |= (ends == known_.end() ? kEvery : turned(&kNone, ends->second)) & 1 << (number - 130);
-            }
+            if (number >= 130 && number <= 138) homing_ |= far & 1 << (number - 130);  // its travel
             return;
         }
         if (starts(key, "m92 ")) {
@@ -418,7 +423,7 @@ private:
         }
         if (!axes) axes = kEvery;
         if (names("homing") || names("/home/") || names("pulloff") || names("max_travel") || names("maxtravel")) homing_ |= axes;
-        else if (names("steps_per_mm") || names("stepspermm") || names("direction") || names("dirinvert")) moved_ |= axes;
+        else if (names("steps_per_mm") || names("stepspermm") || names("direction") || names("dirinvert")) moved_ |= axes, homing_ |= axes;
     }
 
     // Z zero set while a tool length was in use is elsewhere without it.

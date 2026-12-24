@@ -743,10 +743,12 @@ private:
             // The position is kept in steps: with another size of step it reads otherwise, though nothing has moved.
             if (number >= 100 && number <= 102) at[number - 100] *= (written.count(number) ? written.at(number) : number == 102 ? 400 : 80) / value;
             for (int k = 0; k < 3; ++k) {
-                const bool steps = number == 100 + k && value != setting(number, k == 2 ? 400 : 80), other = (number == 3 || number == 23) && (static_cast<int>(value) ^ static_cast<int>(setting(number, 0))) >> k & 1;
-                const bool far = number == 130 + k && value != setting(number, setup_.travel[k]) && static_cast<int>(setting(23, 0)) >> k & 1;
-                if (steps || (other && number == 3)) frame_[k] = ++frames_;
-                if (steps || other || far || (number == 27 && value != setting(27, 1))) switches_[k] = ++frames_;
+                const bool far = static_cast<int>(setting(23, 0)) >> k & 1;  // stands at the end of its travel after homing
+                const bool steps = number == 100 + k && value != setting(number, k == 2 ? 400 : 80), travel = number == 130 + k && value != setting(number, setup_.travel[k]);
+                const bool turned = (number == 3 || number == 23) && (static_cast<int>(value) ^ static_cast<int>(setting(number, 0))) >> k & 1;
+                if (steps) zero_frame_[k] = 0;
+                if ((steps && far) || (turned && number == 3)) frame_[k] = ++frames_;
+                if ((far && (steps || travel)) || turned || (number == 27 && value != setting(27, 1))) switches_[k] = ++frames_;
             }
             if (number == 103) angle *= setting(103, 100) / value;
             if (number == 32) laser = value;
