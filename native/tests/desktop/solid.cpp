@@ -733,8 +733,22 @@ void surfaces() {
     CHECK(b.reopen());
     b.tab("3d_cad");
     b.click("cad-exchange-open");
-    b.page("exchange-dialog");
+    const QPointer<QWidget> last = b.page("exchange-dialog");
     CHECK(b.shows("exchange-status", "2 faces"));
+    // The relief is ready while the dialog asks something else: it closes after that, and not from under the question.
+    const Json two = held();
+    got = {};
+    auto *relief = b.in<QPushButton>("exchange-relief"), *remove = b.in<QPushButton>("exchange-remove");
+    relief->click();
+    bool there = false;
+    QTimer::singleShot(0, &b.window, [&] {
+        b.until([&] { return !got.name.isEmpty(); });
+        b.until([] { return false; }, 100);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        there = last;
+    });
+    remove->click();
+    CHECK(there && b.gone("exchange-dialog") && got.name == "geometry.stl" && held() == two);
 }
 
 #ifdef Q_OS_UNIX

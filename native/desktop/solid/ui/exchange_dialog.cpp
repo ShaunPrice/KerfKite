@@ -150,18 +150,19 @@ public:
         auto *grid = new QGridLayout;
         right->addLayout(grid);
         grid->addWidget(import_ = push("exchange-import", QString::fromUtf8("Import STEP\xe2\x80\xa6"), this, [this] {
-            const QString file = QFileDialog::getOpenFileName(this, "Import STEP", QString(), "STEP (*.step *.stp)");
-            if (!file.isEmpty()) import(file);
+            QString file;
+            if (asked([&] { file = QFileDialog::getOpenFileName(this, "Import STEP", QString(), "STEP (*.step *.stp)"); }) && !file.isEmpty()) import(file);
         }), 0, 0);
         grid->addWidget(export_ = push("exchange-export", QString::fromUtf8("Export STEP\xe2\x80\xa6"), this, [this] {
-            save_file(editor_, kind() + "-geometry.step", "STEP (*.step *.stp)", [this](const QString &file) { write(file); });
+            QString chosen;
+            if (asked([&] { save_file(editor_, kind() + "-geometry.step", "STEP (*.step *.stp)", [&](const QString &file) { chosen = file; }); }) && !chosen.isEmpty()) write(chosen);
         }), 0, 1);
         grid->addWidget(add_ = push("exchange-add", "Add STEP to part", this, [this] { add_to_part(); }), 1, 0);
         grid->addWidget(relief_ = push("exchange-relief", "Prepare router relief", this, [this] { prepare_relief(); }), 1, 1);
         grid->addWidget(push("exchange-close", "Close", this, [this] { close(); }), 2, 1);
 
         connect(kind_, &QComboBox::activated, this, [this] { build(); });
-        connect(&editor_, &Editor::document_replaced, this, [this] { close(); });
+        connect(&editor_, &Editor::document_replaced, this, [this] { leave(); });
         view_->choose = [this](int i) {
             if (kind() != "surface") return;
             selected_ = i;
@@ -207,6 +208,18 @@ public:
     }
 
 private:
+    // An answer that was awaited can end this dialog while it asks something: it is closed after that. False: it is closed.
+    bool asked(const std::function<void()> &question) {
+        ++asking_;
+        question();
+        if (--asking_ || !leaving_) return true;
+        close();
+        return false;
+    }
+    void leave() {
+        if (asking_) leaving_ = true;
+        else close();
+    }
     template <class Field> Field *named(Field *field, const QString &label) {
         field->setAccessibleName(label);
         return field;
@@ -250,7 +263,8 @@ private:
             });
         }), 2, 0);
         grid->addWidget(drop_ = push("exchange-remove", "Remove last patch", this, [this] {
-            if (!editor_.ask_yes("Remove the last patch from this surface?")) return;
+            bool yes = false;
+            if (!asked([&] { yes = editor_.ask_yes("Remove the last patch from this surface?"); }) || !yes) return;
             const Json next = without_last_patch(surface());
             commit(next, std::min(patch_, patches_of(next) - 1), 0);
         }), 2, 1);
@@ -649,7 +663,7 @@ private:
             if (held_.at("reference") != reference) return;
             held_["reference"] = Json();
             store();
-            close();
+            leave();
         });
     }
     void prepare_relief() {
@@ -671,7 +685,7 @@ private:
                 [=](const Json &answer) mutable {
                     if (ticket != revision_ || current_.is_null()) return;
                     source.stl = answer.at("file").get<std::string>();
-                    close();
+                    leave();
                     modeller_.give_relief(source);
                     if (modeller_.take_relief) editor_.say("Geometry loaded for top-access relief. Review depth, cutter and stepover.");
                 },
@@ -706,6 +720,8 @@ private:
     NetView *view_;
     Json held_, current_, practice_, rings_;
     size_t patch_ = 0, before_ = 0, ring_ = 0;
+    int asking_ = 0;
+    bool leaving_ = false;
     int selected_ = 0;
     unsigned long long revision_ = 0;
     bool valid_ = true, lesson_on_ = false, raised_ = false, exported_ = false, writing_ = false;
