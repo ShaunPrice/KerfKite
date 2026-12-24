@@ -268,7 +268,8 @@ $('inlayMake').onclick=task(async()=>{
    // Fine sampling for both carves: the walls have to meet.
    const resolution=Math.max(.1,Math.min(Number(settings.v_resolution)||.2,.2));
    const size=vInlay(angle,vDiameter,depth,start,above,resolution);
-   const offset=async(paths,distance)=>(await api('geometry',{action:'offset',objects:[{paths}],distance}).catch(()=>({paths:[]}))).paths||[];
+   // Only a floor too narrow for the cutter is no floor. Anything else has to stop here: without its surround the plug itself is cleared away.
+   const offset=async(paths,distance)=>(await api('geometry',{action:'offset',objects:[{paths}],distance}).catch(error=>{if(distance<0&&/empty geometry/.test(error.message))return {paths:[]};throw error;})).paths;
    // The plug is the shape seen from the back: mirrored left to right, beside the shape, inside a border that
    // bounds the stock cut away round it.
    const margin=size.plugOutset+tool*1.5+1,shift=b[2]-b[0]+2*margin+4;
