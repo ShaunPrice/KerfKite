@@ -24,7 +24,7 @@ const text=(()=>{
   const tool=read('text-tool.js'),scope=vm.createContext({TextEncoder,TextDecoder,atob,console:{warn(){}},CNCTextLayout:layout,KerfStrokeFont:strokes,$:id=>({value:fields[id]})});
   for(const name of ['vendor/opentype.min.js','vendor/fonts.js'])vm.runInContext(read(name),scope);
   vm.runInContext(cut(read('app.js'),'function bounds(','\n}\n')+'\n}\n'+cut(tool,'const parsedFonts=','const bezierPanel=')+cut(tool,'function textObject(','function readTextObject(')+
-    ';globalThis.tool={textGeometry,textObject,textKeys,textFont,letteringPaths,fonts:Object.keys(CNCFonts)};',scope);
+    ';globalThis.tool={textGeometry,textObject,textKeys,textFont,flattenLetters,letteringPaths,fonts:Object.keys(CNCFonts)};',scope);
   return scope.tool;
 })();
 const fontFile=name=>name===strokes.name?'':path.join(own,'fonts',name+'.ttf');
@@ -47,6 +47,11 @@ test('every character of every bundled font has the same outline, point for poin
     for(let i=0;i<all.length;i+=20)lines.push([String.fromCodePoint(...all.slice(i,i+20)),fontFile(name),pick([1,7.3,40,200]),pick([0,0.4,-1])]);
     same('text.letters',lines,(value,file,size,spacing)=>text.letteringPaths(value,size,spacing),1e-11);
   }
+});
+test('an outline whose font leaves the last side to be understood is closed',()=>{
+  // As opentype.js gives the letters of an OpenType font with PostScript outlines: no Z, here two triangles.
+  const line=(type,x,y)=>({type,x,y}),paths=plain(text.flattenLetters([line('M',0,0),line('L',4,0),line('L',4,-3),line('M',5,0),line('L',9,0),line('L',9,-3),line('L',5,0)]));
+  assert.deepEqual(paths,[[[0,0],[4,0],[4,3],[0,0]],[[5,0],[9,0],[9,3],[5,0]]].map(path=>path.map(([x,y])=>[x,y||0])));
 });
 test('kerned words, accents and characters a font lacks',{skip},()=>{
   const words=['AVATAR To. Wa, Ty LT','Ýou fjord “quoted”','Tomorrow, 1/2 & “fi”','a','WAVE\ttab','Ω≈ç√','水','😀','A\u00a0V','xʻx','Größe §12','ĄŻ ŁT Ťv'];
