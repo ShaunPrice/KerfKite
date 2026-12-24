@@ -14,7 +14,7 @@ function setup(){
  const context=vm.createContext({$,objects:[obj],fields:Object.keys(values),selectedObject:()=>obj,
   project:()=>({...Object.fromEntries(Object.keys(values).map(k=>[k,['mode','protocol','operation','dwell_units'].includes(k)?$(k).value:Number($(k).value)])),paths:obj.paths}),
   machiningProject:()=>context.project(),
-  task:fn=>fn,invalidate(){},draw(){},message(){},download(){},prompt(){return null;},
+  task:fn=>fn,invalidate(){},follow(id,run){run();},draw(){},message(){},download(){},prompt(){return null;},
   window:{studioReady:{then(){}},addEventListener(){}},localStorage:{getItem(){return null;},setItem(){}},
   document:{createElement(){return {innerHTML:'',append(){}};},querySelector(){return {append(){}};}},addEventListener(){},
   Option:function(label,value){this.label=label;this.value=value;},
@@ -76,4 +76,10 @@ test('the list and the work area show at once what the operation buttons and a p
  await page.press('assignOperation');assert.deepEqual(listed(),['1. Plate · outside']);await page.press('toggleOutput');assert.deepEqual(listed(),['1. [OFF] Plate · outside']);
  await page.press('toggleOutput');await page.press('clearOperation');assert.deepEqual(listed(),['1. Plate']);
  page.get("presets.Small={width:'120',height:'90'}");page.set({materialPreset:'Small'});page.$('materialPreset').onchange();assert.equal(page.$('dimensions').textContent,'120 × 90 mm');
+});
+test('assigning holding tabs keeps a stock thickness that was changed since',async()=>{
+ const page=new (require('./web-page.cjs').Page)();await page.settle();page.set({mode:'router',operation:'outside',width:100,height:100,depth:18});page.get("add('Plate',[[[10,10],[30,10],[30,30],[10,30],[10,10]]])");
+ page.set({stock_thickness:18});page.get('invalidate()');assert.equal(page.$('tabStockThickness').value,'18');
+ page.set({tabWidth:4,tabHeight:2,tabCount:4,tabPlacement:'count'});await page.press('assignHoldingTabs');
+ assert.equal(page.json('machiningProject().stock_thickness'),18);assert.equal(page.json('objects[0].operationSettings.stock_thickness'),18);
 });
