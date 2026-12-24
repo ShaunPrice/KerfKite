@@ -7,6 +7,7 @@
 //     kerfkite_web_selftest STATIC_DIR FIXTURE_DIR [TLS_RELAY|-]
 //
 // Everything is written under a new folder in the system's temporary folder; nothing listens beyond 127.0.0.1.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -431,6 +432,8 @@ struct Browser {
     }
 };
 
+std::string round_trip(int port, const std::string &raw);
+
 std::string header_of(const http::Response &r, const std::string &name) {
     std::string out;
     for (const auto &h : r.headers)
@@ -592,6 +595,31 @@ void app_routes() {
     const http::Response allowed = file_pages.handle(preflight);
     CHECK(allowed.status == 204 && header_of(allowed, "Access-Control-Allow-Origin") == "null" && header_of(allowed, "Vary") == "Origin");
     CHECK(header_of(app.handle(preflight), "Access-Control-Allow-Origin").empty());
+
+    // A body is kept only for a request that passes those checks: anyone else's costs no memory, and gets the same answer.
+    const auto kept = [&](const http::Request &r) { return app.body_limit(r).keep; };
+    http::Request save = browser.make("POST", "/api/files", R"({"name": "c.nc", "content": "G0 X1\n"})");
+    CHECK(kept(save) && kept(upload));
+    http::Request stranger = machine.make("POST", "/api/files", "{}"), forged = save, tokenless = upload;
+    forged.headers[0].second = "attacker.example";
+    tokenless.headers.back().second = "Bearer x";
+    CHECK(!kept(stranger) && !kept(forged) && !kept(tokenless));
+    CHECK(app.body_limit(machine.make("POST", "/login", "csrf=x", "application/x-www-form-urlencoded")).bytes == 64 * 1024);
+    http::Server listener("127.0.0.1", 0);
+    size_t held = 0;
+    std::thread serving([&] {
+        listener.serve([&](const http::Request &r) { held = std::max(held, r.body.size()); return app.handle(r); }, [&](const http::Request &r) { return app.body_limit(r); });
+    });
+    const std::string long_body(300000, ' '), stranger_head = "POST /api/files HTTP/1.1\r\nHost: studio.example\r\nContent-Type: application/json\r\n";
+    CHECK_TEXT(round_trip(listener.port(), stranger_head + "Content-Length: 300000\r\n\r\n" + long_body), "Login expired. Save your project locally");
+    CHECK_TEXT(round_trip(listener.port(), stranger_head + "Transfer-Encoding: chunked\r\n\r\n493e0\r\n" + long_body + "\r\n0\r\n\r\n"), "Login expired. Save your project locally");
+    CHECK(held == 0);
+    std::string signed_in;
+    for (const auto &h : save.headers) signed_in += h.first + ": " + h.second + "\r\n";
+    CHECK_TEXT(round_trip(listener.port(), "POST /api/files HTTP/1.1\r\n" + signed_in + "Content-Length: " + std::to_string(save.body.size()) + "\r\n\r\n" + save.body), "\"stored_for_review\"");
+    CHECK(held == save.body.size());
+    listener.stop();
+    serving.join();
 
     // Logging out ends the session.
     CHECK(browser.post("/api/logout").status == 200);

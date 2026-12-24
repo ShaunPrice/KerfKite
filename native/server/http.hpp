@@ -26,6 +26,7 @@ struct Request {
     std::string query;    // after '?', not decoded
     std::vector<std::pair<std::string, std::string>> headers;  // names in lower case
     std::string body;
+    bool dropped = false; // the body was read and not kept (Allowance)
     std::string peer;     // the client's address
 
     // The first header of that name (lower case), or null.
@@ -48,8 +49,14 @@ struct Response {
 };
 
 // The body a request may carry, decided from its line and headers before the body is read. A body over it is
-// refused with 413.
-using Limit = std::function<size_t(const Request &)>;
+// refused with 413. One that is not to be kept is read and dropped: a request that is refused whatever its body
+// says is given to the handler without it, and costs no memory.
+struct Allowance {
+    size_t bytes;
+    bool keep;
+    Allowance(size_t bytes, bool keep = true) : bytes(bytes), keep(keep) {}
+};
+using Limit = std::function<Allowance(const Request &)>;
 using Handler = std::function<Response(const Request &)>;
 
 class Server {

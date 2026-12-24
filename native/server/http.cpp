@@ -171,7 +171,7 @@ void reply(Socket s, const Request *request, const Response &response) {
 // however the body is split.
 class Chunks {
 public:
-    explicit Chunks(size_t limit) : limit_(limit) {}
+    explicit Chunks(const Allowance &allowed) : limit_(allowed.bytes), keep_(allowed.keep) {}
 
     // Takes what it can from data (which keeps the rest) into body; true at the body's end, and throws a status for a
     // malformed or oversized body.
@@ -187,14 +187,15 @@ public:
     }
 
 private:
-    size_t limit_, overhead_ = 0, left_ = 0;
+    size_t limit_, taken_ = 0, overhead_ = 0, left_ = 0;
+    bool keep_;
     enum class Next { size, bytes, line_end, trailer } next_ = Next::size;
 
     // One piece of the body from data at `at`; false when it needs more.
     bool step(const std::string &data, size_t &at, std::string &body, bool &ended) {
         if (next_ == Next::bytes) {
             const size_t piece = std::min(left_, data.size() - at);
-            body.append(data, at, piece);
+            if (keep_) body.append(data, at, piece);
             at += piece;
             left_ -= piece;
             if (left_ == 0) next_ = Next::line_end;
@@ -229,7 +230,8 @@ private:
             if (digit < 0 || size > (SIZE_MAX >> 4)) throw 400;
             size = size * 16 + static_cast<size_t>(digit);
         }
-        if (size > limit_ - body.size()) throw 413;
+        if (size > limit_ - taken_) throw 413;
+        taken_ += size;
         left_ = size;
         next_ = size ? Next::bytes : Next::trailer;
         return true;
@@ -552,7 +554,8 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 const std::string raw_path = request.target.substr(0, question);
                 if (question != std::string::npos) request.query = request.target.substr(question + 1);
                 if (raw_path.empty() || raw_path[0] != '/' || !percent_decode(raw_path, request.path)) throw 400;
-                const size_t allowed = limit ? limit(request) : 8 * 1024 * 1024;
+                const Allowance allowed = limit ? limit(request) : Allowance(8 * 1024 * 1024);
+                request.dropped = !allowed.keep;
                 std::string rest = data.substr(end + 4);
                 const std::string *chunked = request.header("transfer-encoding");
                 if (chunked) {
@@ -564,11 +567,17 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                     if (length->empty() || !std::all_of(length->begin(), length->end(), [](char c) { return c >= '0' && c <= '9'; }) ||
                         length->size() > 15)
                         throw 400;
-                    const size_t size = static_cast<size_t>(std::stoull(*length));
-                    if (size > allowed) throw 413;
-                    while (rest.size() < size)
+                    size_t size = static_cast<size_t>(std::stoull(*length));
+                    if (size > allowed.bytes) throw 413;
+                    while (rest.size() < size) {
+                        if (!allowed.keep) {
+                            size -= rest.size();
+                            rest.clear();
+                        }
                         if (!more(rest)) throw 400;
-                    request.body = rest.substr(0, size);
+                    }
+                    rest.resize(size);
+                    if (allowed.keep) request.body = std::move(rest);
                 }
                 request_in();
                 const Response response = handler(request);

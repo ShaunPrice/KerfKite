@@ -134,10 +134,9 @@ int main(int argc, char **argv) {
         kerfkite::http::Server listener("127.0.0.1", port);
         std::fprintf(stderr, "kerfkite-mcp: the workshop's MCP endpoint is http://127.0.0.1:%d/mcp, for %s/mcp\n", listener.port(), auth.base_url.c_str());
         std::fflush(stderr);
-        // Bodies of up to 64 MiB: tool arguments carry whole projects.
         const int bound = listener.port();
         listener.serve([&](const kerfkite::http::Request &request) { return mcp::serve_http(server, verifier, request, bound); },
-                       [](const kerfkite::http::Request &) { return static_cast<size_t>(64) << 20; }, 64);
+                       [&](const kerfkite::http::Request &request) { return mcp::body_limit(verifier, request); }, 64);
         return 0;
     } catch (const std::exception &e) {
         fail(e.what());
