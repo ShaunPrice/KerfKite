@@ -776,6 +776,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return event->ignore();
     if (running) workstation_.stop(nullptr);
     leaving_ = true;
+    emit editor_->leaving();
     timer_->stop();
     save_layout();
     event->accept();

@@ -105,6 +105,7 @@ signals:
     void preview_changed();
     void status_changed();
     void document_replaced();  // another project was opened, or a new one begun
+    void leaving();            // the window was closed: what is not saved is left on purpose
 };
 
 // Helpers every part uses.

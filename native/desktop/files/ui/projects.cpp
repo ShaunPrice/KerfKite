@@ -99,12 +99,15 @@ public:
         QObject::connect(timer_, &QTimer::timeout, this, [this] { draft(); });
         QObject::connect(&editor, &Editor::changed, this, [this] { changed(); });
         QObject::connect(&editor, &Editor::document_replaced, this, [this] { ++project_; });
+        QObject::connect(&editor, &Editor::leaving, this, [this] {
+            // What was in it is saved, or left on purpose: its draft is no longer offered aloud. A log-out or a signal
+            // ends the program without this.
+            timer_->stop();
+            if (outstanding_) settle();
+            outstanding_ = false;
+        });
         // Once the window is there: what it says as it opens would cover this.
         QTimer::singleShot(0, this, [this] { begin(); });
-    }
-    ~Projects() override {
-        // The window was closed, and what was in it saved or left on purpose: its draft is no longer offered aloud.
-        if (outstanding_) settle();
     }
 
 private:

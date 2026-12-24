@@ -452,6 +452,7 @@ void recovery() {
         CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("Recovery draft saved"); }) && timer.elapsed() > 1000);
         keep();
         window.document().mark_saved();
+        window.close();
     }
     {   // After an end as it should be, the draft can be had but is not announced.
         MainWindow window(workstation, folder.path());
@@ -477,6 +478,22 @@ void recovery() {
         auto *list = window.findChild<QListWidget *>("projectList");
         CHECK(wait([&] { return list->count() == 1 && list->item(0)->text().startsWith("Untitled project (recovered)"); }));
         window.document().mark_saved();
+    }
+    {   // A log-out or a signal ends the program with the window as it is: what was in it was left by nobody.
+        QTemporaryDir other;
+        for (const bool closed : {false, true}) {
+            {
+                MainWindow window(workstation, other.path());
+                window.show();
+                window.findChild<QPushButton *>("ellipse")->click();
+                CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("Recovery draft saved"); }));
+                if (closed) answer_next(QMessageBox::Discard), window.close();
+            }
+            MainWindow window(workstation, other.path());
+            window.show();
+            CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("A recovery draft is available from"); }));
+            CHECK(said(window).contains("closed before the last changes were saved") == !closed);
+        }
     }
     // Nor when the first draft of the new work could not be written.
     keep();
