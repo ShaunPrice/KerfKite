@@ -450,8 +450,7 @@ to 45% slower (the union took 3.2 s, 3.6 s and 4.6 s).
 * Only x86-64 with GCC and Clang has been run. See [above](#results-are-the-same-everywhere).
 * The Voronoi diagram is of points, not of the region's edges, so a V-carve is the reference's sampled
   approximation of the medial axis and no more: it is safe by its allowance of one sampling interval, which
-  also makes it shallower than the bit could go, and round a corner that turns inwards its paths stand
-  further apart than the interval. An exact medial axis needs the Voronoi diagram of segments, which the
+  also makes it shallower than the bit could go. An exact medial axis needs the Voronoi diagram of segments, which the
   kernel does not have.
 * A V-carve still lifts the tool once for each spoke, about once for every sample of the outline. Joining
   halves the number of paths the reference wrote; cutting each spoke out and back would remove most of the
@@ -610,13 +609,16 @@ same code for the paths and depths (`"op": "vcarve"` of the `operation` command,
 
 ### The method
 
-It is the reference's sampled medial axis, unchanged in what it cuts:
+It is the reference's sampled medial axis, with cuts of its own round corners that turn into a wide place:
 
 1. Every ring of the region is sampled at equal steps of at most the sampling interval (`v_resolution`), at
    most 12,000 samples in all.
 2. The Voronoi diagram of the samples is cut to the region. What remains approximates the medial axis, with
    a spoke from the axis to the wall between each two neighbouring samples.
-3. Each piece is divided into steps of at most the interval, and at each point the bit goes as deep as lets
+3. Where a wall turns into the region, and the region is wider there than the bit cuts at its depth, the pieces
+   beside the two walls part from each other and the wedge between them would stay standing. The corner gets a
+   fan of pieces, at most the interval apart at their far ends. The reference left the wedge.
+4. Each piece is divided into steps of at most the interval, and at each point the bit goes as deep as lets
    it cut a circle of radius `r = min(tool radius, distance to the wall - interval)`, no deeper than the
    depth of cut: `z = -min(depth, r / tan(angle / 2))`.
 
@@ -675,7 +677,7 @@ such a job is wrong in another way as well (a ramp entry, say), it is the limit 
 
 ### How the carve differs from the one Shapely gave
 
-* **What is cut** is the same sampled medial axis. Given the same samples, the kernel's pieces and
+* **What is cut** is the same sampled medial axis, and the fans at corners that turn into a wide place. Given the same samples, the kernel's pieces and
   Shapely's coincide to nanometres (measured below).
 * **Where the samples are.** The kernel samples each ring from its smallest vertex, where the Shapely code
   starts wherever GEOS starts the ring; and where a ring's length is a whole number of intervals, rounding

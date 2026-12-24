@@ -4,6 +4,8 @@
 
 Open **Text** and choose **Workshop Mono · single line**. Enter lettering, size and spacing. Set the depth for router engraving. Straight, vertical and Bézier layouts use the same editable centreline glyphs. Rotation and Y tilt work with variable-depth toolpaths. This face covers printable ASCII. Use an outline font for other scripts supported by the text editor.
 
+The depth in the Text panel is for following the lettering as a line. To V-carve, pocket or cut round the letters of an outline font, choose that operation: it goes to the depth on the CAM tab. A V-carve stays one step of **V detail sampling** short of every wall, so strokes thinner than two steps are left out. Set 0.1 or 0.2 mm for thin fonts and small letters.
+
 **Browse installed fonts** asks the browser for access to local fonts. Select a face to load it into the editor. Browsers without the Local Font Access API can import a TTF or OTF file. Imported and installed fonts are session-local. Other machines can reproduce the saved paths immediately. To edit the lettering there, load the original font or select a replacement. [Local Font Access API](https://wicg.github.io/local-font-access/)
 
 ## Number a batch

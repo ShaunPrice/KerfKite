@@ -7,7 +7,7 @@
 A round cutter leaves every inside corner round, with the cutter's radius. A square-cornered part pushed into such a corner will not seat. A dog-bone cuts a small circle at the corner, just far enough for the corner point itself to be cleared.
 
 1. Select a closed outline: a slot, a pocket, or a part with notches.
-2. Choose where the cutter runs. **Inside the outline** suits a pocket, a slot or an inside profile: the corners of the opening are relieved. **Round the outside** suits a part cut out of the sheet: only the corners that turn into the part are relieved, such as the bottoms of its notches.
+2. Choose where the cutter runs. **Inside the outline** suits a pocket, a slot or an inside profile: the corners of the opening are relieved. **Round the outside** suits a part cut out of the sheet: only the corners that turn into the part are relieved, such as the bottoms of its notches. In both cases holes are relieved for the other side, because the cutter that goes round a part runs inside its holes: all four corners of a mortise in a part, for example. The islands of a pocket are treated in the same way.
 3. Leave the **Relief radius** as offered, or raise it. It starts 0.05 mm above the radius of the CAM cutter and may not be smaller than the cutter.
 4. Choose **Add dog-bones to selected object**.
 
@@ -21,7 +21,7 @@ An inlay is a pocket in one piece and a plug of another material that fits it. *
 
 ### Straight-sided, for an end mill
 
-- **The pocket** is the shape itself, with a pocket operation. The cutter rounds its inside corners.
+- **The pocket** is the shape, with a pocket operation. The cutter rounds its inside corners. Where the shape turns in, as at the inner corner of an L or in a slot narrower than the cutter, the pocket is rounded or filled to the cutter as well, since the cutter that goes round the plug cannot leave a sharp corner or a narrower gap there. The message says when that was done.
 - **The plug** is what the cutter can reach inside the shape, made smaller all round by the **Clearance**, with an outside profile. Its corners are therefore rounded to match the pocket. It is placed beside the shape.
 
 Set the **Cutter diameter** (it starts as the CAM cutter) and the clearance: 0.1 mm suits a snug fit in wood, and more suits paint or glue. Then give the pocket its depth and the plug a little more, so that the plug stands proud for sanding flush. A feature of the shape narrower than the cutter cannot be cut in the pocket and is absent from the plug.
@@ -64,6 +64,8 @@ Carve a test inlay in scrap of both materials before the real one: the fit depen
 - **In steps of 45°** or **15°**, for sheet without a direction. Finer steps take longer and pack irregular parts tighter.
 
 Of the turns allowed, each part takes the one that ends lowest on the sheet. A closed outline counts as solid: nothing is placed inside a part's holes. A relief, and any object whose paths carry their own depths or powers, is moved but never turned. A turned rectangle, polygon or gear becomes a plain outline, since its shape settings would redraw it upright. Objects with output off stay where they are.
+
+For parts that are cut out with a cutter round the outside, enter a gap at least as wide as the cutter. With a narrower one the cutter cuts into the neighbour, and the message says which gap to use.
 
 The parts are compared on a grid of cells of 0.25 mm or 1/400 of the sheet's longer side, whichever is larger, and every cell a part touches counts as taken. So the gap between two parts is never less than the gap asked for, and can be up to two cells more.
 

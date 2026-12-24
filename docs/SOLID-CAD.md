@@ -1,6 +1,6 @@
 # From a dimensioned part to a machining preview
 
-Open **3D CAD** in the Studio workstation or HTTPS editor. Dimensions are in millimetres. The server builds a triangulated solid from the feature list, in order. The canvas shows the last successful rebuild and the status line identifies a failing feature. Save the project from **Projects** to preserve its parameters and feature history. Export STL when you need the finished mesh in another application.
+Open **3D CAD** in the Studio workstation or HTTPS editor. Dimensions are in millimetres. The server builds a triangulated solid from the feature list, in order. The canvas shows the last successful rebuild and the status line identifies a failing feature. Save the project from **Projects** to preserve its parameters and feature history. Export STL when you need the finished mesh in another application. A [STEP export](SURFACES-STEP.md#exchange-a-part) is measured first and refused when it would not be the same solid.
 
 ## Tutorial 1. Make a mounting plate
 

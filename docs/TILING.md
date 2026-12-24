@@ -2,14 +2,14 @@
 
 A design larger than the machine can reach is cut one tile at a time. **CAM → Tile an oversized job** divides the previewed job into a grid of tiles from the origin, and gives each tile a program of its own in which the tile's front-left corner is X0 Y0. You cut a tile, slide the sheet along by exactly one tile, and cut the next.
 
-Router, knife and laser jobs can be tiled. Rotary jobs are not, and a tiled job does not follow a probed surface.
+Router, knife and laser jobs can be tiled. Rotary jobs are not, and a tiled job does not follow a probed surface: a tile is refused while **Follow the probed surface when running** is ticked.
 
 ## Divide the job
 
 1. Set the **work area** to the size of the whole sheet, up to 2,000 mm each way, and place the design in it.
 2. Choose the mode (router, knife or laser), set the operations and generate a preview as usual.
 3. Under **Tile an oversized job**, enter the **Tile width** and **Tile height**: the travel of the machine, or a little less.
-4. Choose **Divide the previewed job into tiles**. The panel lists each tile that has cutting in it, with the corner of the design it starts from and the length it cuts. Tiles with nothing to cut are left out.
+4. Choose **Divide the previewed job into tiles**. The panel lists each tile that has cutting or drilled holes in it, with the corner of the design it starts from, the length it cuts and the number of holes. Tiles with nothing to cut are left out.
 
 Editing the design or its settings makes the tiles stale: divide the job again.
 
@@ -22,7 +22,7 @@ For each tile, in order:
 
 ## What a tile's program does
 
-A cut is kept in a tile only where it lies inside the tile. Where a cut leaves the tile, the tool retracts to the job's clearance height. Where a cut enters, the tool travels to the entry point at the clearance height and comes down to the cut's depth at the job's plunge feed. A cut along the shared edge of two tiles is made in both. Everything else in the job (units, spindle on, dwell, spindle off) is in every tile's program, so each is complete on its own. A tile that holds the whole job is the job, line for line.
+A cut is kept in a tile only where it lies inside the tile. Where a cut leaves the tile, the tool retracts to the job's clearance height. Where a cut enters, the tool travels to the entry point at the clearance height and comes down to the cut's depth at the plunge feed of the operation it belongs to. A cut or a hole on the edge that two tiles share is made once, in the tile to the left of the edge or below it. Everything else in the job (units, spindle on, dwell, spindle off) is in every tile's program, so each is complete on its own. A tile that holds the whole job is the job, line for line.
 
 **A knife job** is divided as a router job is: the blade lifts where a cut leaves a tile and comes down where one enters. A drag knife that comes down in the middle of a cut has not been turned to the cut's direction by a lead-in, so allow for the blade's offset where cuts cross a tile's edge, or place tile edges away from fine detail.
 
@@ -34,7 +34,7 @@ The divider reads the job's own program, as the leveller does: absolute millimet
 
     kerfkite-cam tile request.json        {"lines": [...], "tile_width": 300, "tile_height": 200}
 
-The answer has `columns`, `rows`, `bounds`, `kind` (`cutter` or `laser`, told by the power on the cutting moves) and `tiles`, each with `column`, `row`, `origin`, `lines` and `cut_length`. `plunge` sets the feed for coming back down into a cut; by default it is the feed of the job's own plunges. A request the tool rejects exits with status 2 and the reason on standard error.
+The answer has `columns`, `rows`, `bounds`, `kind` (`cutter` or `laser`, told by the power on the cutting moves) and `tiles`, each with `column`, `row`, `origin`, `lines`, `cut_length` and `holes`. `plunge` sets one feed for coming back down into every cut; by default it is the feed of the job's latest plunge, so that each operation keeps its own. A request the tool rejects exits with status 2 and the reason on standard error.
 
 `POST /api/tile` takes `{"project", "tile_width", "tile_height"}`, generates the project's job and answers the same. It makes files only. `POST /api/run` accepts `"tile": {"width", "height", "column", "row"}` to run one tile of the project.
 

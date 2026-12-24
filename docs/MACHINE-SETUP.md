@@ -27,6 +27,8 @@ A value already above a new limit is lowered to it, and the message says so.
 
 The machine is saved under **My machine profiles** with a name made from its firmware and work area, for example `Grbl 1.1h · 300 × 180 mm`. On a later connection the same machine is recognised by its firmware and travel. A project already set up for that machine is left as it is, so a work area narrowed for one job is not undone; a project set up for a different machine is switched to the connected one.
 
+A connection that changes nothing keeps the preview. One that changes the head, a speed or the work area withdraws it, and the setup confirmation with it.
+
 **Set up from controller**, under **My machine profiles**, repeats the reading at any time while a controller is connected.
 
 ## What is not guessed

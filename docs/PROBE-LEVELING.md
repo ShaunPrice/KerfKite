@@ -17,7 +17,7 @@ Test the probe before relying on it: touch the two leads together and confirm th
 2. Under **Control**, connect the controller and set work zero with the tool just above or on the stock, inside the area to be cut.
 3. Open **Probe levelling**. Set the probe spacing (10 mm suits most boards), tick the setup check and choose **Probe surface**.
 4. Studio probes a grid covering the cutting bounds plus a 2 mm margin, back and forth. Work Z zero is set where the first point touches, so the surface there is Z zero.
-5. When probing ends, the panel shows the number of points and the range of heights found, and **Follow the probed surface when running** is ticked. **Run previewed job** then sends the levelled program.
+5. When probing ends, the panel shows the number of points and the range of heights found, and **Follow the probed surface when running** is ticked. **Run previewed job** then sends the levelled program. A [tile](TILING.md) cannot follow the surface: **Run this tile** is refused while the box is ticked.
 
 **Export levelled G-code** saves the levelled program for another sender. It is valid only for this board in this position.
 
@@ -29,6 +29,9 @@ A levelled job starts from the workstation. Arming a phone start is refused whil
 
     G21
     G90
+    G17                     the modes and the work offset every job starts with
+    G94
+    G54
     M5                      spindle off
     G0 Z2.000               clearance, in work coordinates
     G0 X8.000 Y8.000
@@ -71,7 +74,7 @@ The `kerfkite-cam` tool carries the same three steps, with JSON in and out:
     kerfkite-cam height-map request.json      {"grid":...,"order":...,"reports":["[PRB:8.000,8.000,-41.213:1]",...]}
     kerfkite-cam level request.json           {"lines":[...],"height_map":{...}}
 
-`probe-plan` answers with the program lines, the points in probing order and the grid. `height-map` takes the grid and order from that answer with either the controller's `[PRB:...]` reports or plain Z heights. `level` answers with the levelled lines. A request the tool rejects exits with status 2 and the reason on standard error.
+`probe-plan` answers with the program lines, the points in probing order and the grid. `height-map` takes the grid and order from that answer with either the controller's `[PRB:...]` reports or plain Z heights. `level` answers with the levelled lines. `probe-plan` also takes `plate`, the thickness of a touch plate under the first point; the clearance must then be at least 0.5 mm more than the plate, because it is measured from the stock. A request the tool rejects exits with status 2 and the reason on standard error.
 
 ## Simulator
 

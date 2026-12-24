@@ -92,13 +92,17 @@ Studio models solids on a grid of one nanometre and refuses a result it cannot r
 
 A sphere has about twice the triangles it had before Studio's own solid kernel, for the same `$fn`. Reduce `$fn` on the spheres, or the number of pattern instances.
 
+### A V-carve leaves thin strokes out
+
+The cut stays one **V detail sampling** step short of every wall, so a stroke narrower than two steps is not cut: with the 0.5 mm the field starts at, anything thinner than 1 mm. When nothing is left the job is refused with **Operation produced no toolpaths**. Set a finer sampling, 0.1 or 0.2 mm, for small lettering and thin fonts.
+
 ### Pocket has residual material
 
 Use a stepover no larger than half cutter diameter. Inspect inaccessible corners and narrow regions even when the stepover passes validation. Concentric pocketing is not adaptive clearing, and the tool must support the generated plunge entry. V-carving can also leave wide flat areas; it is not automatically a complete flat-clearing strategy.
 
 ### Text has depth outlines but no filled letter surface
 
-Text outline depth and filled relief are separate workflows. Select V-carving, raised/recessed relief or the relevant area operation for the desired result. Y tilt varies the depth across text; it does not automatically generate a solid or a pocket. Review whether the chosen operation uses a flat cutter or a V-bit, and keep tool changes in separate jobs.
+Text outline depth and filled relief are separate workflows. Select V-carving, raised/recessed relief or the relevant area operation for the desired result. The depth in the Text panel is for following the outline as a line; a V-carve, a pocket or a profile of the text has the depth on the CAM tab. Y tilt varies the depth across text; it does not automatically generate a solid or a pocket. Review whether the chosen operation uses a flat cutter or a V-bit, and keep tool changes in separate jobs.
 
 ### Relief is slow or leaves extra material
 
@@ -148,7 +152,9 @@ Marlin uses different initialization, acknowledgements, homing and zero commands
 
 Many GRBL machines with homing switches start **locked**, and every machine locks after a limit switch, a failed probe or an alarm. The machine panel says which, in words beside the alarm's number. Choose **Home**; on a machine without homing switches check that it is clear and safe to move, choose **Unlock alarm**, and set work zero. There is no need to disconnect. **Reset / abort** works the same way: afterwards the state reads **Stopped** until you home or unlock.
 
-**Work zero is not set** appears when the controller has restarted, or was stopped while it was moving. It no longer knows for certain where the work is, so Studio refuses a job until you set work zero on X, Y and Z, or home the machine. It also appears when an axis's steps per millimetre or direction has been changed ($100 and up, $3, or M92), also by restoring the controller's settings ($RST=, M502) or from another program: the controller counts its position in steps, so work zero is then somewhere else, and homing does not bring it back. The same goes for a machine that has homed after its switch side, pull-off or travel was changed ($22, $23, $27, $130 and up). Set it again. If it was a rotary axis, turn it to its start angle first: **Set work zero** then sets it with X, Y and Z. Jogging still works. Homing brings back the zero kept in a controller's memory: check it with the tool clear of the work.
+On a Marlin that was stopped, reset or switch the board off and on before you connect again: it answers nothing until then, and a connection ends in **The firmware did not answer**.
+
+**Work zero is not set** appears when the controller has restarted, was switched off since the last connection, or was stopped while it was moving. It no longer knows for certain where the work is, so Studio refuses a job until you set work zero on X, Y and Z, or home the machine. Marlin forgets work zero when it homes, so there set it after homing. It also appears when an axis's steps per millimetre or direction has been changed ($100 and up, $3, or M92), also by restoring the controller's settings ($RST=, M502) or from another program: the controller counts its position in steps, so work zero is then somewhere else, and homing does not bring it back. The same goes for a machine that has homed after its switch side, pull-off or travel was changed ($22, $23, $27, $130 and up). Set it again. If it was a rotary axis, turn it to its start angle first: **Set work zero** then sets it with X, Y and Z. Jogging still works. Homing brings back the zero kept in a controller's memory: check it with the tool clear of the work. It does not bring back one that was set while the machine was unlocked and not homed: home first, then set work zero. A reset, which **Stop** is, also takes away what a macro set with `G92`, and a Z zero that was set while a macro's tool length (`G43.1`) was in use. Studio asks for those again.
 
 A single command the controller refuses, such as a jog beyond its soft limits, is reported once and stops nothing.
 
@@ -158,11 +164,19 @@ If a stop is not confirmed, Studio sends it again, up to three times, and then s
 
 Treat motion and output state as uncertain until checked locally. Record the last accepted command and controller log. Resolve the underlying connection/firmware issue, home or unlock, reconnect when that is not offered, and re-establish the necessary origin/setup before generating or starting another job. Do not automatically replay an ambiguous job from the beginning: part of it may already have executed.
 
-For a GRBL feed hold requested from Studio or the pendant, fresh `Hold:0` (or legacy `Hold`) reports confirm that movement has stopped. During **Decelerating**, wait for **Hold** before selecting Resume. On resume, Studio waits for the controller to report Run or Idle before transmitting further lines. During the stationary hold, Studio pauses the acknowledgement and completion timers until resume. The controller must keep reporting its status throughout the hold. A missing hold confirmation or lost status can still abort the job.
+For a GRBL feed hold requested from Studio or the pendant, fresh `Hold:0` (or legacy `Hold`) reports confirm that movement has stopped. During **Decelerating**, wait for **Hold** before selecting Resume. On resume, Studio waits for the controller to report Run or Idle before transmitting further lines. A machine whose own hold button is still pressed, or was pressed again, stays where it is: the state goes back to **Hold** after about 15 seconds, or sooner when its safety door was opened, and the job is kept. Release the button or close the door and choose **Resume** again. During the stationary hold, Studio pauses the acknowledgement and completion timers until resume. The controller must keep reporting its status throughout the hold. A missing hold confirmation or lost status can still abort the job.
+
+**Not answering** means that a GRBL controller which was idle has said nothing for three seconds, as when its power is off and its USB chip still has power. Check the machine's power and cable. The state changes back when it speaks. **Unknown** means that the workstation server itself does not answer the page; only **Feed hold** and **Reset / abort** are offered until it does.
 
 A long cut is not a timeout. While a GRBL controller reports that it is moving, or a Marlin controller that it is busy, Studio waits. It stops the job when the controller falls silent.
 
 For Marlin, homing, probing, dwelling and spindle commands may take up to five minutes; a firmware built without its busy messages can still exceed the ordinary acknowledgement timeout on another long blocking command. Its fault handler requests M112, but immediate processing depends on firmware emergency-parser behavior. Do not repeatedly increase timeouts to hide a failing connection.
+
+### Connecting to a machine that is still moving or held
+
+A controller with its own power goes on with the moves it holds when the USB cable comes out. Connect again: Studio waits until they are finished before it asks for the settings, and does not carry on the job. **Stop** is there all the time. If the controller was held, or its safety door is open, choose **Resume** to let it finish what it holds, after closing the door, or **Stop** to end it. A spindle or laser that the lost job left on is turned off when you disconnect, unless the controller has restarted since.
+
+Set work zero again when Studio asks for it, and check how far the cut came before you run anything else.
 
 ### Keyboard/gamepad will not jog
 
@@ -181,7 +195,7 @@ If the feed is rejected, use a feed accepted by the selected controller's jog gu
 | Certificate warning or rejected HTTPS connection | Check certificate expiry, hostname/IP SAN, matching key and client trust. Trust the intended self-signed certificate explicitly or install a trusted certificate. Do not disable verification as the fix. |
 | HTTPS request rejected for host/origin | Open the configured public HTTPS URL exactly. The service expects that origin and direct TLS/TCP passthrough; forwarded proxy headers are not implicitly trusted. |
 | Session expired or CSRF/reload error | Download unsaved artwork first, then log in/reload. A session has idle and absolute expiry. |
-| Login throttled | Stop repeated attempts, confirm the account details and allow the throttle window to expire. Use operator password recovery if needed. |
+| Login throttled | Stop repeated attempts, confirm the account details and allow the throttle window of 15 minutes to expire. A password reset by the operator ends the wait for the account, but not for an address that failed ten times itself. |
 | No receiver destination appears | Configure it on the hosted server with the receiver-issued upload token, then restart to load the destination configuration. |
 | File upload receipt missing/timeout | Inspect the Pi receiver inbox before retrying. A failed response can occur after the file was stored. Successful receipt confirms file checksum/size, not execution. |
 | `file://` upload blocked | The receiver needs `--allow-file-upload`, the browser must trust its HTTPS certificate and the upload token must be valid. Browser private-network/CORS policies may still restrict the flow. |
@@ -189,8 +203,11 @@ If the feed is rejected, use a feed accepted by the selected controller's jog gu
 | Phone Start is unavailable | Generate and confirm a job at the local workstation, then arm it. The one-use arm must still be valid and the controller ready. An upload does not arm a job. |
 | Phone displays stale/disconnected data | Check connectivity and the running monitor; do not infer a successful pause/stop from missing updates. Check the machine locally. |
 | Phone pairing fails after restart | Restarting generates a new pairing token. Use the new pairing link. |
+| **The phone listener could not start** | Another program, perhaps a second KerfKite, holds the port that the message names. Close it and enable pairing again. |
+| A phone action **came too late and was not done** | The network held it up for more than six seconds. Nothing moved. Read the status and choose the action again. |
+| The phone says that its **app or page is older than Studio** | Update Pocket, or load the monitor page again. Until then the phone can show the status, pause and stop. |
 
-The account-based HTTPS editor and bearer-token phone monitor have different purposes. With the `cryptography` package installed the monitor is encrypted by default, using a certificate created for each pairing and identified in the pairing link; Pocket 0.5.0 or later accepts only that certificate. It uses plain HTTP when that package is missing, when **Unencrypted pairing** or `--monitor-plaintext` is chosen for an older phone, and it uses your own certificate with both certificate/key options. If Pocket reports that the receiver's certificate does not match the pairing link, pairing was re-enabled since the link was copied: copy a fresh link. Do not expose the monitor through public port forwarding. The hosted receiver's upload tokens only store files, while the paired monitor can act on an explicitly armed job.
+The account-based HTTPS editor and bearer-token phone monitor have different purposes. With the TLS relay `kerfkite-pendant-tls` beside the server, as the packages install it, the monitor is encrypted by default, using a certificate created for each pairing and identified in the pairing link; Pocket 0.5.0 or later accepts only that certificate. It uses plain HTTP when that program is missing, when **Unencrypted pairing** or `--monitor-plaintext` is chosen for an older phone, and it uses your own certificate with both certificate/key options. If Pocket reports that the receiver's certificate does not match the pairing link, pairing was re-enabled since the link was copied: copy a fresh link. Do not expose the monitor through public port forwarding. The hosted receiver's upload tokens only store files, while the paired monitor can act on an explicitly armed job.
 
 ## Quotes and printed templates
 

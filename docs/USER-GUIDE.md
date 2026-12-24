@@ -51,7 +51,7 @@ Editing artwork or machining settings invalidates the previous preview and setup
 
 ## Projects, recovery and portability
 
-**Save to this browser** stores the complete project in IndexedDB. **Save as a copy** creates a separate project. Search, open, delete and saved-revision controls appear in the same panel. Up to five earlier saves are retained per saved project.
+**Save to this browser** stores the complete project in IndexedDB. **Save as a copy** creates a separate project. Search, open, delete and saved-revision controls appear in the same panel. Up to five earlier saves are retained per saved project. Saving again without a change adds none. Undo goes back as far as the opening of the project and no further.
 
 Changes schedule a recovery draft after a short delay. **Recover latest draft** explicitly opens the available draft; startup does not automatically replace your canvas. There is one latest draft per local account namespace, not a permanent history of every unsaved document. Closing the browser immediately after a change can precede recovery storage.
 
@@ -67,7 +67,7 @@ Polygons accept a side count, rotation and centre-hole diameter. Width/height ca
 
 Gears use metric external involute geometry. Set teeth, module, pressure angle, centre hole and pitch-circle tooth thinning. Outside diameter is derived from module and tooth count. For a standard pair, use matching module and pressure angle; nominal centre distance is `module × (teeth A + teeth B) / 2`. Tooth thinning is specified per gear, so both gears contribute to pair backlash.
 
-New gears cannot be stretched with ordinary resize controls; regenerate them with a different module. Low tooth counts and invalid bores are rejected. Existing decorative gears in old projects are not automatically upgraded. Use the correct cutter diameter or measured laser kerf for compensated cutting, and verify a test pair: no load rating or physical mesh certification is implied. See [gear geometry notes](GEOMETRY.md).
+Reliefs, their roughing passes and text tilted about the Y axis cannot be resized, because their depths belong to one size: make them again at the size you want. New gears cannot be stretched with ordinary resize controls; regenerate them with a different module. Low tooth counts and invalid bores are rejected. Existing decorative gears in old projects are not automatically upgraded. Use the correct cutter diameter or measured laser kerf for compensated cutting, and verify a test pair: no load rating or physical mesh certification is implied. See [gear geometry notes](GEOMETRY.md).
 
 Available object tools include undo/redo, rotation, mirroring, rectangular arrays, a basic Bézier curve, node editing, weld/difference and offset. Node editing is limited to 500 vertices on the selected object. Advanced boolean/offset operations need the server. Avoid treating these tools as a complete illustration or parametric CAD system.
 
@@ -83,7 +83,7 @@ Depths, power values, text settings and gear proportions are preserved. Use **Un
 
 1. Open **Text**, enter the text and choose a bundled font or import a TTF/OTF file.
 2. Set size and spacing, then choose straight, text-down or Bézier-baseline layout. Adjust page rotation or Y-axis rotation as required.
-3. Set the shallowest depth and select **Add text as paths**. The font style controls letter outlines; the depth controls their Z values.
+3. Set the shallowest depth and select **Add text as paths**. The font style controls letter outlines; the depth controls their Z values when the outline is followed as a line. A V-carve, a pocket or a profile of the text goes to the depth on the CAM tab.
 4. To revise the wording/settings, select that text object, load its text settings, make changes and use **Replace selected text**.
 
 Y-axis rotation creates varying negative-Z depths. Large tilts across wide text can exceed the supported depth range. Router line CAM follows the outline at those depths; it does not clear the entire letter interior. Choose the separate V-carve, raised/recessed relief or extrusion workflow for those results. XYZ path export preserves depth coordinates; solid STL extrusion is an export, not an automatically machined solid.
@@ -122,7 +122,7 @@ Leaf/berry occlusion in the newer botanical artwork is applied to actual vector 
 | Outside / inside | Compensates closed valid contours using cutter radius or laser kerf. Nested contours use even-odd holes. A tool may not reach narrow features. |
 | Pocket | Concentric router clearing around preserved islands. Stepover is limited to half cutter diameter. Plunge entry needs a suitable centre-cutting tool; inaccessible corners can remain. |
 | Hatch fill · laser or pen | Scans an even-odd region at the specified interval/angle, with optional crosshatch. |
-| V-carve | Sampled medial-axis paths with V-angle, depth and cutter-diameter limits. The cut stays one sampling step (**V detail sampling**) short of every wall. The pieces are joined into longer paths and cut in an order with little travel. Fine detail and wide-area clearing need inspection. |
+| V-carve | Sampled medial-axis paths with V-angle, depth and cutter-diameter limits. The cut stays one sampling step (**V detail sampling**) short of every wall. The pieces are joined into longer paths and cut in an order with little travel. A stroke narrower than two steps is not cut. Fine detail and wide-area clearing need inspection. |
 | Vinyl drag knife | Offset pivot paths, alignment leads and corner swivels, with powered outputs off. The alignment lead marks material before each contour. |
 | Pen · drawing | Draws lines and hatch fill with a spring-loaded pen, lifted by the Z axis or by a servo on the spindle or laser output. See [Drawing with a pen](PEN.md). |
 
@@ -158,7 +158,7 @@ Use the **Rotary** tab to wrap a router, laser or pen design around a cylinder, 
 
 The local server starts with physical ports disabled. Test with **Simulator**. Enabling real ports requires the explicit `--enable-hardware` startup option and a machine that has been commissioned independently. Select the correct protocol before connecting; disconnect before changing it.
 
-The Control profile is a setup aid, not a command to overwrite the controller. Check current travel, head, work origin and clearance against the actual machine. **Apply mounted head mode · outputs off** requests a confirmed mode transition; it does not mechanically swap or measure the head. Re-establish router/knife Z zero or laser focus after changing heads. GRBL readback checks include mode/power and available travel; firmware and physical setup still determine what happens.
+The Control profile is a setup aid, not a command to overwrite the controller. Check current travel, head, work origin and clearance against the actual machine. **Apply mounted head mode · outputs off** requests a confirmed mode transition; it does not mechanically swap or measure the head. Re-establish router/knife Z zero or laser focus after changing heads. The tick that work zero, tool and clearances are checked counts for one job. It is taken back when a controller is connected or disconnected and when work zero is lost, so look again before you tick it. GRBL readback checks include mode/power and available travel; firmware and physical setup still determine what happens.
 
 For keyboard/gamepad jogging, explicitly enable manual control in **Control**. The machine must be connected and idle.
 
@@ -167,7 +167,7 @@ For keyboard/gamepad jogging, explicitly enable manual control in **Control**. T
 - Release the selected hold-to-jog button, centre the stick, then hold the button and deflect for one increment. Return to centre before another increment. Only the strongest axis moves; gamepad increments are capped at 1 mm.
 - Losing window focus, hiding the page, changing the mapping or disconnecting the gamepad disables manual input. Releasing the button prevents new requests; already accepted movement can continue.
 
-Dedicated XHC/USB pendant protocols and continuous handwheel jogging are not implemented. GRBL feed hold and Marlin host pause have different behavior. Marlin pause stops transmission while buffered moves may continue; its abort uses M112 and requires reconnect. Software hold/reset is not a physical emergency stop.
+Dedicated XHC/USB pendant protocols and continuous handwheel jogging are not implemented. GRBL feed hold and Marlin host pause have different behavior. Marlin pause stops transmission while buffered moves may continue; its abort uses M112, after which the board has to be reset, or switched off and on, before you connect again. Software hold/reset is not a physical emergency stop.
 
 ## Phone control and uploads
 
@@ -175,7 +175,7 @@ Phone control and file upload are separate services. The hosted HTTPS editor/rec
 
 In Studio, open **Control → Phone pendant → Enable phone pairing**. Choose the server address reachable from the phone. Paste the private pairing link into **CNC pendant** in KerfKite Pocket. The Studio server owns the controller connection. A phone can reach it through Wi-Fi, USB tethering or Bluetooth tethering. See the [connection guide](PHONE-CONNECTIONS.md) for setup and troubleshooting. Use **Disable and revoke pairing** to end access.
 
-From Pocket, jog one XYZ axis by a selected increment, home the machine or zero the work coordinates. These setup actions require an idle controller and disarm any prepared job. To run a job, generate a current preview at the workstation, confirm setup and choose **Arm preview for phone start**. Pocket can start the armed job once, pause, resume and stop it. **Stop** acts at the first tap and stays available whatever else the phone is waiting for. **Home** is also offered for a controller that starts locked or was stopped. If a connection drops, inspect the machine and refresh its status before issuing another action.
+From Pocket, jog one XYZ axis by a selected increment, home the machine or zero the work coordinates. These setup actions require an idle controller and disarm any prepared job. To run a job, generate a current preview at the workstation, confirm setup and choose **Arm preview for phone start**. Pocket can start the armed job once, pause, resume and stop it. The machine does nothing for a jog, Home, zero, Start or Resume that arrives late over a bad link. **Stop** acts at the first tap and stays available whatever else the phone is waiting for. **Home** is also offered for a controller that starts locked or was stopped. If a connection drops, inspect the machine and refresh its status before issuing another action.
 
 ## Costs, quotes and printing
 

@@ -16,7 +16,7 @@ One row for each thing the web editor does. **Yes** means that the desktop windo
 | Edit nodes; draw a Bézier curve | Yes |
 | Draw a line from point to point; trim and join two lines at their corner | Yes |
 | Align and distribute; snap to the grid and to other objects | Yes |
-| Undo and redo | Different: raised text is one step, where the web editor needs two. Undo ends at the project you opened, where the web editor can go on into the one before it |
+| Undo and redo | Yes. Undo ends at the project you opened |
 | Zoom, pan and fit, by mouse and keys | Yes |
 | Work area of a new project | Different: 750 × 400 mm until you choose a machine profile. The web editor takes the first profile at once |
 
@@ -67,7 +67,7 @@ One row for each thing the web editor does. **Yes** means that the desktop windo
 | Ask before unsaved work is closed | Different, and more: it also asks about a CAD script or macro you have not saved |
 | Import DXF, PDF, LightBurn projects and settings, HPGL and G-code | Yes |
 | Export the drawing as SVG and its paths as XYZ points | Yes |
-| Save files | Different: you choose the folder and the name each time; nothing goes to a download folder |
+| Save files | Different: you choose the folder and the name each time; nothing goes to a download folder. **Save** asks first when another program has changed the file since it was opened or saved here |
 | A damaged library | Yes: what cannot be read is left out, and the rest opens |
 | Upload to a receiver | Yes |
 | Hosted Studio: signing in, accounts and the file inbox | No: that is a part of the web service |
