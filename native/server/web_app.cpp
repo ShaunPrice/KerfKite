@@ -26,6 +26,7 @@ const char *const kSessionCookie = "__Host-cnc-session";
 const char *const kLoginCookie = "__Host-cnc-login";
 const size_t kMaxContent = 10 * 1024 * 1024;  // MAX_CONTENT_LENGTH
 const size_t kMaxLogin = 64 * 1024;           // a login form, which anyone may send
+const size_t kMaxFile = 17 * 1024 * 1024;     // a file of 8 MiB as JSON, where a quote or a line end takes two bytes
 const char *const kPolicy =
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; "
     "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
@@ -303,7 +304,10 @@ http::Allowance WebApp::body_limit(const Request &request) {
         std::string user;
         bool answered = false;
         protect(request, session, user, answered);
-        return {kMaxContent, !answered};
+        const std::string &path = request.path;
+        const bool file = path == "/api/files" || path == "/api/receive" || path == "/api/send";
+        const size_t most = file ? kMaxFile : path == "/api/simulate" && request.media_type() == kStockMedia ? kStockBinary : kMaxContent;
+        return {answered ? kMaxFile : most, !answered};
     } catch (const std::exception &) {
         return {kMaxContent, false};  // the same refusal is made, and answered, when the request is handled
     }

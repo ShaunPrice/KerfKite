@@ -34,7 +34,6 @@ const std::set<std::string> kLockedRoutes = {"/api/connect", "/api/disconnect", 
                                              "/api/setup/probe", "/api/setup/setting", "/api/setup/macro"};
 
 const size_t kMaxContent = 8 * 1024 * 1024;
-const size_t kStockBinary = 76 + 200000 * 56 + 1;  // stock_wire.MAX_BINARY_BYTES, and one byte more
 const size_t kStockJson = 36 * 1024 * 1024;
 
 std::string host_name(const http::Request &request) {
@@ -174,7 +173,7 @@ void Studio::forget_level() {
 }
 
 size_t Studio::body_limit(const http::Request &request) const {
-    if (request.path == "/api/simulate") return request.media_type() == "application/vnd.kerfkite.stock-v1" ? kStockBinary : kStockJson;
+    if (request.path == "/api/simulate") return request.media_type() == kStockMedia ? kStockBinary : kStockJson;
     return kMaxContent;
 }
 

@@ -646,6 +646,30 @@ void app_routes() {
     for (const auto &h : save.headers) signed_in += h.first + ": " + h.second + "\r\n";
     CHECK_TEXT(round_trip(listener.port(), "POST /api/files HTTP/1.1\r\n" + signed_in + "Content-Length: " + std::to_string(save.body.size()) + "\r\n\r\n" + save.body), "\"stored_for_review\"");
     CHECK(held == save.body.size());
+    // The bodies a route takes: a file of 8 MiB however much of it JSON escapes, and the longest stock preview.
+    const auto post_body = [&](const std::string &path, const std::string &type, const std::string &body) {
+        std::string head = "POST " + path + " HTTP/1.1\r\n";
+        for (const auto &h : save.headers) head += h.first + ": " + (h.first == "content-type" ? type : h.second) + "\r\n";
+        return round_trip(listener.port(), head + "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+    };
+    Json quotes = Json::object();
+    quotes["name"] = "quotes.svg";
+    quotes["content"] = std::string(8 * 1024 * 1024, '"');
+    CHECK_TEXT(post_body("/api/files", "application/json", quotes.dump()), "\"stored_for_review\"");
+    const auto stock = [](uint32_t rows) {
+        std::string body = "KKSTOCK1";
+        const auto put = [&body](auto value) { body.append(reinterpret_cast<const char *>(&value), sizeof value); };
+        put(rows);
+        put(uint32_t(16));
+        put(uint32_t(0));
+        for (const double v : {0.0, 0.0, 100.0, 100.0, 3.175, 60.0, 10.0}) put(v);
+        for (uint32_t i = 0; i < rows; ++i)
+            for (const double v : {i % 2 ? 60.0 : 40.0, 50.0, i % 2 ? 40.0 : 60.0, 50.0, -1.0, 0.0, -1.0}) put(v);
+        return body;
+    };
+    CHECK_TEXT(post_body("/api/simulate", "application/vnd.kerfkite.stock-v1", stock(200000)), "HTTP/1.1 200 OK");
+    // One larger still is told so, though it is all sent before the answer is read.
+    CHECK_TEXT(post_body("/api/generate", "application/json", std::string(16 * 1024 * 1024, ' ')), "larger than this route accepts");
     listener.stop();
     serving.join();
 
@@ -664,7 +688,11 @@ std::string round_trip(int port, const std::string &raw) {
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     std::string reply;
     if (::connect(s, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0) {
-        ::send(s, raw.data(), static_cast<int>(raw.size()), 0);
+        for (size_t at = 0; at < raw.size();) {
+            const auto sent = ::send(s, raw.data() + at, static_cast<int>(raw.size() - at), 0);
+            if (sent <= 0) break;
+            at += static_cast<size_t>(sent);
+        }
         char buffer[4096];
         for (;;) {
             const auto n = ::recv(s, buffer, sizeof buffer, 0);
@@ -760,6 +788,8 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     WSADATA data;
     WSAStartup(MAKEWORD(2, 2), &data);
+#else
+    std::signal(SIGPIPE, SIG_IGN);
 #endif
     std::printf("hashes: %s\n", crypto_source().c_str());
     hashes();

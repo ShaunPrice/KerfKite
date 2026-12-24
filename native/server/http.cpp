@@ -131,8 +131,8 @@ std::string trimmed(std::string_view text) {
     return std::string(text.substr(a, b - a));
 }
 
-// After a refusal: the sending side closed, then at most 4 MiB or two seconds of what the client still sends read
-// and dropped.
+// After a refusal: the sending side closed, then at most 64 MiB or ten seconds of what the client still sends read
+// and dropped. A client that sends its whole body before it reads would otherwise lose the refusal to a reset.
 void drain(Socket s) {
 #ifdef _WIN32
     ::shutdown(s, SD_SEND);
@@ -145,8 +145,8 @@ void drain(Socket s) {
 #endif
     char buffer[16384];
     size_t total = 0;
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (total < (4u << 20) && std::chrono::steady_clock::now() < until) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (total < (64u << 20) && std::chrono::steady_clock::now() < until) {
         const auto got = ::recv(s, buffer, sizeof buffer, 0);
         if (got <= 0) break;
         total += static_cast<size_t>(got);
