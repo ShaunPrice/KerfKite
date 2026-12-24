@@ -63,7 +63,9 @@ test('dividers slot together at half height and leave equal compartments',()=>{
   // Two slots 3 × 20 in the strip across, from the top; one in each strip deep, from the bottom.
   assert.ok(Math.abs(Math.abs(area(across))-(200*40-2*3*20))<1e-9);
   assert.ok(Math.abs(Math.abs(area(deep))-(150*40-3*20))<1e-9);
-  assert.ok(across.some(p=>p[1]===20&&Math.abs(p[0]-(200/3-1.5))<1e-9));
+  // The compartments between the slots are as wide as those at the ends.
+  const slots=across.filter(p=>p[1]===20).map(p=>p[0]).sort((a,b)=>a-b),wide=(200-2*3)/3;
+  [wide,wide+3,2*wide+3,2*wide+6].forEach((x,i)=>assert.ok(Math.abs(slots[i]-x)<1e-9,`${slots}`));
   assert.ok(deep.some(p=>p[1]===20&&Math.abs(p[0]-(75+1.5))<1e-9));
   const loose=dividers({width:200,depth:150,height:40,thickness:3,columns:3,rows:2,fit:.2});
   assert.ok(Math.abs(Math.abs(area(loose.parts[0].path))-(200*40-2*3.2*20))<1e-9);

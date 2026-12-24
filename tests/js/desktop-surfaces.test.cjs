@@ -188,6 +188,13 @@ test('the project wizards’ button',{skip:none},async()=>{
     const given={objects:random()<.5?[{name:'a',paths:[rectangle(0,0,1,1)]}]:[],layer:pick(['default','birch']),settings:{mode:pick(['router','laser','knife']),width:pick([750,400,90]),tool_diameter:pick([3.175,9])},fields};
     const run=await press(['project-wizards.js'],'wizardAdd',given),made=agree(run,'wizards.add',[drawing(given),fields],given);
     if(made)assert.equal(made.note,run.$('wizardStatus').textContent);
+    if(!made||given.settings.mode!=='router')continue;
+    // Round the outside with the cutter that is set: every part stays on the sheet and whole.
+    const parts=made.objects.slice(given.objects.length),tool=given.settings.tool_diameter,box=parts.map(o=>layout.extent(o));
+    for(const b of box)assert.ok(b[0]>=tool/2-1e-9&&b[1]>=tool/2-1e-9&&b[2]<=given.settings.width-tool/2+1e-9,`${b} with ${tool}`);
+    if(fields.wizardKind!=='sign')box.forEach((a,i)=>box.slice(0,i).forEach(b=>assert.ok(Math.max(a[0]-b[2],b[0]-a[2],a[1]-b[3],b[1]-a[3])>=tool-1e-9,`${a} and ${b} with ${tool}`)));
+    const slot=fields.wizardKind==='dividers'?3+fields.dividerFit:null;
+    if(slot)assert.equal(/3\.00 mm wide and will not be cut with a cutter of/.test(made.note),tool>=slot,made.note);
   }
 });
 
