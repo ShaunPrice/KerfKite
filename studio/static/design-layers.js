@@ -5,11 +5,13 @@ const SETTINGS=['operation','tool_diameter','stepover','kerf','interval','hatch_
 const defaults=()=>[{id:'default',name:'Default',color:'#176a9a',visible:true,output:true,settings:{}}];
 function catalog(value){if(value===undefined)return defaults();if(!Array.isArray(value)||!value.length||value.length>64)throw Error('Use 1–64 design layers.');const ids=new Set();const result=value.map(row=>{if(!row||typeof row!=='object'||typeof row.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(row.id)||ids.has(row.id))throw Error('Invalid or duplicate layer ID.');ids.add(row.id);if(typeof row.name!=='string'||!row.name.trim()||row.name.length>80)throw Error('Layer name must contain 1–80 characters.');if(!/^#[0-9a-fA-F]{6}$/.test(row.color))throw Error('Choose a valid layer colour.');if(typeof row.visible!=='boolean'||typeof row.output!=='boolean'||!row.settings||typeof row.settings!=='object'||Array.isArray(row.settings))throw Error('Invalid layer settings.');return {...row,name:row.name.trim(),settings:Object.fromEntries(SETTINGS.filter(k=>Object.hasOwn(row.settings,k)).map(k=>[k,structuredClone(row.settings[k])]))};});if(!ids.has('default'))throw Error('The Default layer is required.');return result;}
 function layerFor(o,rows){return rows.find(r=>r.id===o.designLayerId)||rows.find(r=>r.id==='default');}
+// Lettering that is not tilted has the one depth everywhere: that of its outline cut as a line. A V-carve, a pocket or a profile of it has the depth on the CAM tab.
+function ownDepths(o,operation){const level=o.depths?.[0]?.[0];return !!o.depths&&((operation||'line')==='line'||!o.textOptions||!!o.surface||o.depths.some(path=>path.some(z=>z!==level)));}
 function assemble(base,objects,rows){rows=catalog(rows);if(!Array.isArray(objects)||objects.length>1000)throw Error('Too many layer objects.');const p={...base};delete p.operations;delete p.path_depths;delete p.path_powers;delete p.paths;const ops=[];
  for(const row of rows){if(!row.output)continue;for(const o of objects){if(o.output===false||layerFor(o,rows).id!==row.id)continue;
   const own=o.operationSettings||{}; // Retain mismatches for CAM validation; project snapshots must remain editable.
   const settings={...p,...row.settings,...Object.fromEntries(SETTINGS.filter(k=>Object.hasOwn(own,k)).map(k=>[k,own[k]]))};
-  const op={...settings,...Object.fromEntries(GLOBAL.filter(k=>Object.hasOwn(own,k)).map(k=>[k,own[k]])),paths:o.paths};if(op.mode==='router'&&o.depths)op.path_depths=o.depths;if(op.mode==='laser'&&o.powers)op.path_powers=o.powers.map(path=>path.map(v=>v*op.power));
+  const op={...settings,...Object.fromEntries(GLOBAL.filter(k=>Object.hasOwn(own,k)).map(k=>[k,own[k]])),paths:o.paths};if(op.mode==='router'&&ownDepths(o,op.operation))op.path_depths=o.depths;if(op.mode==='laser'&&o.powers)op.path_powers=o.powers.map(path=>path.map(v=>v*op.power));
   // Keep each object's machining metadata isolated; layer order groups its objects.
   ops.push(op);
  }}

@@ -349,7 +349,11 @@ Json Document::project() const {
             take(own, kGlobal);
             operation["paths"] = object.at("paths");
             const Json *mode = member(operation, "mode"), *depths = member(object, "depths"), *powers = member(object, "powers");
-            if (depths && *mode == Json("router")) operation["path_depths"] = *depths;
+            // Lettering that is not tilted has the one depth everywhere: that of its outline cut as a line. A V-carve, a pocket
+            // or a profile of it has the depth on the CAM tab.
+            const Json *kind = member(operation, "operation");
+            const bool line = !kind || kind->is_null() || *kind == Json("line") || *kind == Json("");
+            if (depths && *mode == Json("router") && (line || has_depths_for_its_size(object))) operation["path_depths"] = *depths;
             if (powers && *mode == Json("laser")) {
                 const double full = as_number(operation, "power");
                 Json scaled = Json::array();
