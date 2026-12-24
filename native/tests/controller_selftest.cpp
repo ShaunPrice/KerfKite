@@ -1185,6 +1185,25 @@ void stop_that_cannot_be_written() {
     }
 }
 
+void connect_in_a_job() {
+    // Connect, pressed in a second window while a job runs, does not end the job.
+    emulated::Clock clock;
+    emulated::Grbl firmware(clock, emulated::GrblSetup());
+    Gate gate(firmware, clock);
+    Server s(gate);
+    s.token = text(s.call("GET", "/api/session").at("token"));
+    const Json port = Json::parse(R"({"port": "FAKE"})");
+    CHECK(s.call("POST", "/api/connect", port).contains("ok"));
+    CHECK(gate.until([&] { return s.call("GET", "/api/status").at("ready") == Json(true) && s.call("GET", "/api/status").at("state") == Json("Idle"); }, 10));
+    CHECK(s.call("POST", "/api/setup/macro", Json::parse(R"({"confirmed": true, "lines": ["G91", "G1 X100 F600", "G90"]})")).contains("ok"));
+    gate.until([] { return false; }, 1);
+    CHECK_TEXT(text(s.call("POST", "/api/connect", port).at("error")), "running");
+    CHECK(gate.until([&] { return s.call("GET", "/api/status").at("active") == Json(false); }, 30));
+    CHECK(firmware.resets == 0 && std::fabs(firmware.where(0) - 100) < 1e-6);
+    gate.open();
+    s.studio.device().disconnect();
+}
+
 }  // namespace
 
 int main() {
@@ -1215,6 +1234,7 @@ int main() {
     temporary_zero();
     marlin_homes();
     stop_that_cannot_be_written();
+    connect_in_a_job();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

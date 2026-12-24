@@ -524,6 +524,8 @@ void add_machine_routes(Studio &studio) {
         if (port->get<std::string>() != "simulator" && !s->options().enable_hardware)
             throw ValueError(
                 "Physical ports are disabled. Start with --enable-hardware only after completing machine setup and commissioning; otherwise use Simulator.");
+        // Connecting resets the controller: a second window must not end the first one's job with it.
+        if (flag(s->device().status(), "active")) throw RuntimeError("A job is running. Stop it before connecting again.");
         s->jobs().invalidate_controls();
         s->forget_level();
         const json *protocol = member(data, "protocol");
