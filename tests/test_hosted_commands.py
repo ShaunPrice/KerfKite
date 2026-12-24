@@ -20,16 +20,35 @@ class PasswordPromptTests(unittest.TestCase):
         import pty
         import termios
 
+        # The terminal belongs to a shell, here this one process, which outlives the program. Without one a Mac takes the
+        # terminal away from everybody as the program ends, and nobody could say how it was left.
+        def shell(terminal, data, tell):
+            os.setsid()
+            fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
+            program = os.fork()
+            if program == 0:
+                for standard in range(3):
+                    os.dup2(terminal, standard)
+                os.execv(WEB, [str(WEB), "--data-dir", data, "create-user", "ann"])  # noqa: S606
+            os.write(tell, f"{program}\n".encode())
+            signaled = os.WIFSIGNALED(os.waitpid(program, 0)[1])
+            echo = bool(termios.tcgetattr(terminal)[3] & termios.ECHO)
+            os.write(tell, f"{int(signaled)} {int(echo)}\n".encode())
+
         with tempfile.TemporaryDirectory() as data:
             for ending in ("Ctrl+C", signal.SIGTERM):
                 keyboard, terminal = pty.openpty()
+                told, tell = os.pipe()
                 child = os.fork()
                 if child == 0:
-                    os.setsid()
-                    fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
-                    for standard in range(3):
-                        os.dup2(terminal, standard)
-                    os.execv(WEB, [str(WEB), "--data-dir", data, "create-user", "ann"])  # noqa: S606
+                    try:
+                        signal.signal(
+                            signal.SIGINT, lambda *_: None
+                        )  # Ctrl+C is for the program; it gets the default again
+                        shell(terminal, data, tell)
+                    finally:
+                        os._exit(0)
+                os.close(tell)
 
                 # As a terminal does, or a Mac holds the program back until what it wrote has been read.
                 def show(keyboard=keyboard):
@@ -45,17 +64,20 @@ class PasswordPromptTests(unittest.TestCase):
                 def echo(terminal=terminal):
                     return bool(termios.tcgetattr(terminal)[3] & termios.ECHO)
 
-                until = time.monotonic() + 20
-                while echo() and time.monotonic() < until:
-                    time.sleep(0.02)
-                self.assertFalse(echo(), "the password is shown as it is typed")
-                if ending == "Ctrl+C":
-                    os.write(keyboard, b"half a pass\x03")
-                else:
-                    os.kill(child, ending)
-                status = os.waitpid(child, 0)[1]
-                self.assertTrue(os.WIFSIGNALED(status), "it goes on after " + str(ending))
-                self.assertTrue(echo(), "the terminal shows nothing that is typed after " + str(ending))
+                with os.fdopen(told) as said:
+                    program = int(said.readline())
+                    until = time.monotonic() + 20
+                    while echo() and time.monotonic() < until:
+                        time.sleep(0.02)
+                    self.assertFalse(echo(), "the password is shown as it is typed")
+                    if ending == "Ctrl+C":
+                        os.write(keyboard, b"half a pass\x03")
+                    else:
+                        os.kill(program, ending)
+                    signaled, echoes = said.readline().split()
+                self.assertEqual(signaled, "1", "it goes on after " + str(ending))
+                self.assertEqual(echoes, "1", "the terminal shows nothing that is typed after " + str(ending))
+                os.waitpid(child, 0)
                 os.close(terminal)
                 shown.join(5)
                 os.close(keyboard)

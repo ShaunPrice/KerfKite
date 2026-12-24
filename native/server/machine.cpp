@@ -590,6 +590,7 @@ public:
         zero_.letters("XYZABCUVW");
         banner_.reset();
         ever_ready_ = placed_ = false;
+        unplaced_ = 0;
         stopped_by_.reset();
         reset_at_.reset();
         partial_.clear();
@@ -1241,9 +1242,15 @@ private:
     void now_ready() {
         // It stands where one without homing counts from after it was switched on. A controller with a USB port of its own has
         // said its banner before this connection: work zero is then elsewhere on the machine than it was set.
-        if (!placed_ && !machine_position().empty()) {
-            placed_ = true;
-            if (at_start_ && !was_at_start_ && settings_.contains("22") && settings_["22"] == json(0.0)) zero_.lose();
+        // One that reports work coordinates says only every so many reports where their zero is. Until then nobody can tell, and
+        // it is not ready. Where it never says it, as Grbl can be built, work zero has to be set again.
+        if (!placed_) {
+            const bool told = !machine_position().empty();
+            if (!told && position_count_ && ++unplaced_ <= kOffsetReports) return;
+            if (told || position_count_) {
+                placed_ = true;
+                if ((!told || (at_start_ && !was_at_start_)) && settings_.contains("22") && settings_["22"] == json(0.0)) zero_.lose();
+            }
         }
         ready_ = ever_ready_ = true;
     }
@@ -1547,6 +1554,8 @@ private:
     int axes_ = 3;  // as many as its last whole report had
     bool at_start_ = false, was_at_start_ = false;  // its last report gave 0 on X, Y and Z; that of the connection before
     bool placed_ = false;  // it was looked at, once in a connection, whether it stands there
+    static constexpr int kOffsetReports = 32;  // Grbl says where work zero is every 10 reports, and every 30 while it moves
+    int unplaced_ = 0;                         // reports of this connection that did not say enough to tell
     json work_offset_;
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;

@@ -242,6 +242,11 @@ public:
         out_.clear();
         partial_.clear();
     }
+    // Its next reports do not say where work zero is: a few of them, as between two that do, or none.
+    void keeps_offset_back(int reports) {
+        std::lock_guard<std::mutex> hold(m_);
+        wco_ = reports;
+    }
     void press_emergency_stop() {  // of a grblHAL
         std::lock_guard<std::mutex> hold(m_);
         alarm(10);

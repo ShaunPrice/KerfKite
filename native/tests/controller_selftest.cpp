@@ -176,15 +176,17 @@ using MarlinBench = Bench<emulated::Marlin, emulated::MarlinSetup>;
 // has turned the spindle off.
 template <typename Firmware> struct Unplugged {
     struct Cable : emulated::EmulatedLink {
-        Cable(Unplugged &from) : EmulatedLink(from.firmware, 0.01), out(from.out) {}
+        explicit Cable(Unplugged &from) : EmulatedLink(from.firmware, 0.01), from(from), out(from.out) {}
         void write(const std::string &bytes) override {
             if (dead |= out) throw std::runtime_error("write failed: Input/output error");
             EmulatedLink::write(bytes);
         }
         std::string readline(size_t limit) override {
             if (dead |= out) throw std::runtime_error("device disconnected");
+            if (from.watch) from.watch(from.machine->status());
             return EmulatedLink::readline(limit);
         }
+        Unplugged &from;
         std::atomic<bool> &out;
         bool dead = false;  // and stays so: the port that comes back is another
     };
@@ -218,6 +220,7 @@ template <typename Firmware> struct Unplugged {
     emulated::Clock clock;
     Firmware firmware;
     std::atomic<bool> out{false};
+    std::function<void(const Json &)> watch;  // told the state at every read; set while nothing is connected
     std::unique_ptr<Machine> machine;
 };
 
@@ -1249,6 +1252,11 @@ void switched_off() {
         b.out = true;
         CHECK(b.until([](const Json &state) { return state.at("connected") == Json(false); }));
         if (std::string(how) != "kept") b.firmware.lose_power();
+        b.firmware.keeps_offset_back(35);  // until after its settings are read
+        std::atomic<bool> ready_too_soon{false};  // before anybody could tell
+        b.watch = [&](const Json &state) {
+            if (state.at("ready") == Json(true) && state.at("position_lost") != Json(std::string(how) != "kept")) ready_too_soon = true;
+        };
         b.out = false;
         b.machine->connect("FAKE");
         if (stopped) {
@@ -1258,8 +1266,18 @@ void switched_off() {
         }
         CHECK(b.ready());
         CHECK(b.machine->status().at("position_lost") == Json(std::string(how) != "kept"));
+        CHECK(!ready_too_soon);
         CHECK(b.firmware.zero_holds() == (std::string(how) == "kept"));
+        b.machine->disconnect();
     }
+    // Firmware built never to say where its work zero is can be used all the same, once that has been set.
+    Unplugged<emulated::Grbl> quiet{emulated::GrblSetup()};
+    quiet.firmware.written[10] = 0;
+    quiet.firmware.keeps_offset_back(1000000);
+    quiet.machine->connect("FAKE");
+    CHECK(quiet.ready() && quiet.machine->status().at("position_lost") == Json(true));
+    quiet.machine->command("zero", Json::object());
+    CHECK(quiet.until([](const Json &state) { return state.at("active") == Json(false); }) && quiet.machine->status().at("position_lost") == Json(false));
 }
 
 void silent_when_idle() {

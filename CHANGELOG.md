@@ -40,7 +40,7 @@ None of this has been run on a physical machine. The machine driver was checked 
 - A controller setting that is being typed stays when the settings are read again after another one was written.
 - An open safety door holds the job, and **Resume** continues it once the door is closed.
 - Alarms and errors are given in words as well as by number, the position is shown in work coordinates, and the machine panel says what is needed next and offers only what can be done.
-- A new work zero is also asked for when a controller without homing was switched off between two connections, when the machine is homed after its zero was set unhomed, after Marlin has homed, and when a reset has taken back one that depended on `G92` or on a tool length.
+- A new work zero is also asked for when a controller without homing was switched off between two connections, when the machine is homed after its zero was set unhomed, after Marlin has homed, and when a reset has taken back one that depended on `G92` or on a tool length. A controller that reports work coordinates (`$10=0`) is ready only when it has said where their zero is, a few seconds after connecting; before, a job could start in between.
 - Probing, with a touch plate or for levelling, stops the spindle and works in G54 at a feed by the minute, whatever a macro left behind. A clearance lower than the touch plate is refused.
 - The set-up confirmations for a plate, a probe, a rotary axis and a job are taken back after a job, when another connection was made and when another kind of probing is chosen.
 - Connecting is refused while a job runs, a tile is refused while **Follow the probed surface** is ticked, and **Run** or **Probe** pressed twice counts once.
