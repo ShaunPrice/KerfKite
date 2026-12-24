@@ -190,7 +190,7 @@ One row for each thing the web editor does. **Yes** means that the desktop windo
 | Machine profiles, and mounted head mode | Yes |
 | First set-up from what the controller reports | Yes |
 | Touch plate, axis calibration, macros, controller settings, spoilboard surfacing | Yes |
-| New work zero asked for after the steps or directions were changed | Yes, in both editors |
+| New work zero asked for after the steps, directions or homing settings were changed, a rotary axis included | Yes, in both editors |
 | Probe levelling: probe, run levelled, export levelled | Yes |
 | Phone pendant: pairing, QR code, arming a job for the phone | Yes |
 | Camera bed registration from a picture or a camera's web address | Yes |

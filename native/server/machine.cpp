@@ -17,6 +17,7 @@
 #include <regex>
 #include <thread>
 #include <iterator>
+#include <map>
 #include <utility>
 
 #include "clock.hpp"
@@ -71,6 +72,10 @@ std::vector<std::string> split_space(const std::string &text) {
     return words;
 }
 
+std::string without_spaces(std::string text) {
+    text.erase(std::remove(text.begin(), text.end(), ' '), text.end());
+    return text;
+}
 std::vector<std::string> split(const std::string &text, char separator) {
     std::vector<std::string> parts;
     size_t at = 0;
@@ -223,35 +228,178 @@ std::string explained(const std::string &line) {
     return meaning.empty() ? line : line + " (" + meaning + ")";
 }
 
-// The axes X, Y and Z a line sets the work zero of (G10 L20 P1 or G92), as bits.
-int zeroed_axes(const std::string &line) {
-    if (!starts(line, "G10 L20 P1") && !starts(line, "G92 ")) return 0;
-    int axes = 0;
-    for (const std::string &word : split_space(line))
-        if (word.size() > 1 && word[0] >= 'X' && word[0] <= 'Z') axes |= 1 << (word[0] - 'X');
-    return axes;
+// The words of a G-code line, however it is spaced: "G10L20P1X0" and "G10 L20 P1 X0" are the same to a controller.
+std::vector<std::pair<char, double>> words_of(const std::string &line) {
+    std::vector<std::pair<char, double>> out;
+    for (size_t i = 0; i < line.size();) {
+        const char letter = line[i++];
+        if (letter < 'A' || letter > 'Z') continue;
+        const size_t end = std::min(line.find_first_not_of("+-.0123456789 ", i), line.size());
+        double value = 0;
+        if (python_float(without_spaces(line.substr(i, end - i)), value)) out.emplace_back(letter, value);
+        i = end;
+    }
+    return out;
 }
 
-// The axes on which a setting that has just been written changes how far or which way the machine goes for a distance
-// ($100 to $102 and $3 in the Grbl family, M92 in Marlin), as bits. The controller counts its position in steps, so work
-// zero is then somewhere else. `held` gives the value the controller reported before, or null.
-int remeasured_axes(const std::string &line, const std::function<const json *(const std::string &setting, char axis)> &held) {
-    const auto differs = [](const json *before, const std::string &value) {
-        double was = 0, now = 0;
-        return !python_float(before, was) || !python_float(value, now) || was != now;
-    };
-    const size_t equals = line.find('=');
-    if (!line.empty() && line[0] == '$' && equals != std::string::npos) {
-        const std::string setting = line.substr(1, equals - 1), value = line.substr(equals + 1);
-        const int axes = setting == "3" ? 7 : setting == "100" ? 1 : setting == "101" ? 2 : setting == "102" ? 4 : 0;
-        return axes && differs(held(setting, 0), value) ? axes : 0;
+// Where work zero is, as far as this program can know: the axes on which it is not where the operator set it.
+//
+// A controller keeps its position in steps and its work zero in millimetres. So work zero is somewhere else as soon as
+// an axis has other steps per millimetre or runs the other way, and a controller that homes counts from somewhere else
+// after its next homing when what says where the switches are has changed. The program follows the settings it writes,
+// and compares what the controller reports each time with what it reported before: they may have been changed at the
+// controller itself, from another program or by restoring what the firmware came with.
+class WorkZero {
+public:
+    static constexpr int kEvery = 0x1ff;  // nine axes, the most a controller has
+
+    // The axes' letters, in the order of the controller's lists ($100, $101, ... and the bits of $3).
+    void letters(const std::string &names) { letters_ = names; }
+
+    // The controller does not know where it stands on X, Y and Z.
+    void lose() { lost_ = 7; }
+
+    // Homed: it knows again, but may count from another place than before.
+    void homed() {
+        lost_ = 0;
+        moved_ |= homing_;
+        homing_ = 0;
     }
-    int axes = 0;
-    if (starts(line, "M92 "))
-        for (const std::string &word : split_space(line))
-            if (word[0] >= 'X' && word[0] <= 'Z' && differs(held("M92", word[0]), word.substr(1))) axes |= 1 << (word[0] - 'X');
-    return axes;
-}
+
+    // The controller has carried out a line.
+    void answered(const std::string &given) {
+        std::string line = upper(given);
+        if (!line.empty() && line[0] == '$') {
+            line = without_spaces(line);
+            const size_t equals = line.find('=');
+            if (equals == std::string::npos || starts(line, "$J=")) return;
+            const std::string key = lower(line.substr(1, equals - 1)), value = line.substr(equals + 1);
+            if (key == "rst") {
+                // $RST=$ and $RST=* bring back the settings the firmware came with, $RST=# and $RST=* forget every work zero.
+                moved_ = kEvery;
+                if (value != "#") homing_ = kEvery;
+                return;
+            }
+            const auto before = known_.find(key);
+            if (before == known_.end() || !same(before->second, value, 0)) changed(key, before == known_.end() ? nullptr : &before->second, value);
+            known_[key] = value;
+            return;
+        }
+        const std::vector<std::pair<char, double>> words = words_of(line);
+        const auto has = [&](char letter, double value) { return std::find(words.begin(), words.end(), std::make_pair(letter, value)) != words.end(); };
+        // Marlin: the stored settings read back, or those the firmware came with.
+        if (has('M', 501) || has('M', 502)) moved_ = kEvery;
+        const bool zeroes = (has('G', 10) && has('L', 20) && has('P', 1)) || has('G', 92), steps = has('M', 92);
+        if (!zeroes && !steps) return;
+        for (const auto &word : words) {
+            const int axis = axis_of(word.first);
+            if (!axis) continue;
+            if (zeroes) {
+                lost_ &= ~axis;
+                moved_ &= ~axis;
+                continue;
+            }
+            const std::string key = lower(std::string("m92 ") + word.first), value = fixed(word.second, 6);
+            const auto before = known_.find(key);
+            if (before == known_.end() || !same(before->second, value, 0)) moved_ |= axis;
+            known_[key] = value;
+        }
+    }
+
+    // What the controller reports a setting to be: `rounded` is how far its print may be from what it holds. The first
+    // report is only learned: nobody says what it was before.
+    void reported(const std::string &name, const std::string &value, double rounded) {
+        const std::string key = lower(name);
+        const auto before = known_.find(key);
+        if (before != known_.end()) {
+            if (same(before->second, value, rounded)) return;  // keep the finer figure
+            changed(key, &before->second, value);
+        }
+        known_[key] = value;
+    }
+    void reported_steps(char axis, const std::string &value) {
+        if (axis_of(axis)) reported(std::string("m92 ") + axis, value, 0.0051);  // M503 prints two decimals
+    }
+
+    // The axes work zero is not known on, of a controller that has the first `count` axes.
+    int unknown(int count) const { return (lost_ | moved_) & ((1 << count) - 1); }
+
+    // The axes "Set work zero" is for: X, Y and Z, and any other whose zero has moved. A rotary axis that has kept its
+    // zero is left as it is, because its start angle is set at the machine.
+    std::string to_set(int count) const {
+        std::string out = "XYZ";
+        for (int k = 3; k < count && k < static_cast<int>(letters_.size()); ++k)
+            if (moved_ >> k & 1) out += letters_[static_cast<size_t>(k)];
+        return out;
+    }
+
+    // How many axes Marlin has, going by its steps per millimetre: it does not say.
+    int marlin_axes() const {
+        int count = 3;
+        for (int k = 3; k < static_cast<int>(letters_.size()); ++k)
+            if (known_.count(lower(std::string("m92 ") + letters_[static_cast<size_t>(k)]))) count = k + 1;
+        return count;
+    }
+
+private:
+    int axis_of(char letter) const {
+        const size_t at = letters_.find(letter);
+        return at == std::string::npos ? 0 : 1 << at;
+    }
+
+    static bool same(const std::string &a, const std::string &b, double rounded) {
+        double x = 0, y = 0;
+        if (!python_float(a, x) || !python_float(b, y)) return lower(a) == lower(b);
+        return x == y || std::fabs(x - y) <= rounded;
+    }
+
+    // The axes on which two masks differ; every axis when one of them is not known.
+    static int turned(const std::string *before, const std::string &now) {
+        double was = 0, is = 0;
+        if (!before || !python_float(*before, was) || !python_float(now, is) || !(was >= 0 && was <= 65535) || !(is >= 0 && is <= 65535)) return kEvery;
+        return (static_cast<int>(was) ^ static_cast<int>(is)) & kEvery;
+    }
+
+    // A setting has another value: which axes' zero has moved with it, or will at the next homing.
+    void changed(const std::string &key, const std::string *before, const std::string &now) {
+        if (!key.empty() && std::all_of(key.begin(), key.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            const int number = key.size() > 4 ? 0 : std::atoi(key.c_str());
+            double value = 0;
+            if (number >= 100 && number <= 108) moved_ |= 1 << (number - 100);           // steps per millimetre or degree
+            if (number == 3) moved_ |= turned(before, now);                              // which way an axis runs
+            if (number == 23) homing_ |= turned(before, now);                            // at which end its switch is
+            if (number == 27 || (number == 22 && python_float(now, value) && value != 0)) homing_ = kEvery;  // how far off the switch it stops; whether it homes
+            if (number >= 130 && number <= 138) {
+                // Its travel, which is where it stands after homing to the end it counts down to.
+                const auto ends = known_.find("23");
+                homing_ |= (ends == known_.end() ? kEvery : turned(&kNone, ends->second)) & 1 << (number - 130);
+            }
+            return;
+        }
+        if (starts(key, "m92 ")) {
+            moved_ |= axis_of(static_cast<char>(std::toupper(static_cast<unsigned char>(key[4]))));
+            return;
+        }
+        // Settings by name: $/axes/x/steps_per_mm of FluidNC, $X/StepsPerMm and $Stepper/DirInvert of Grbl_ESP32.
+        const std::string path = "/" + key;
+        const auto names = [&](const char *part) { return path.find(part) != std::string::npos; };
+        int axes = 0;
+        for (size_t k = 0; k < letters_.size(); ++k) {
+            const std::string letter = "/" + lower(std::string(1, letters_[k])) + "/";
+            if (starts(path, letter.c_str()) || names(("/axes" + letter).c_str())) axes |= 1 << k;
+        }
+        if (!axes) axes = kEvery;
+        if (names("homing") || names("/home/") || names("pulloff") || names("max_travel") || names("maxtravel")) homing_ |= axes;
+        else if (names("steps_per_mm") || names("stepspermm") || names("direction") || names("dirinvert")) moved_ |= axes;
+    }
+
+    inline static const std::string kNone = "0";
+    std::string letters_ = "XYZABCUVW";
+    int lost_ = 0;    // the controller itself does not know: homing answers for it
+    int moved_ = 0;   // it knows, and work zero is elsewhere: only setting it again answers for it
+    int homing_ = 0;  // the same from the next homing on
+    std::map<std::string, std::string> known_;  // the settings, by their names in lower case
+};
 
 // Whether a line may be sent while earlier ones are still unanswered. Only motion, units, planes, dwells and the
 // outputs may: a line that writes the controller's memory ($n=, G10) makes it deaf to its serial port for some
@@ -317,7 +465,8 @@ public:
         out["notices"] = notices_;
         // Whether Home and Unlock may be sent: the link is alive and the settings are read, whatever stopped it.
         out["recoverable"] = !simulated_ && recoverable();
-        out["position_lost"] = !simulated_ && (lost_ | remeasured_) != 0;
+        out["position_lost"] = !simulated_ && zero_.unknown(axes_) != 0;
+        out["zero_axes"] = simulated_ ? std::string("XYZ") : zero_.to_set(axes_);
         out["position"] = position_.is_null() ? json() : position_;
         out["work_position"] = work_position();
         out["settings"] = settings_;
@@ -351,6 +500,7 @@ public:
         probes_.clear();
         offset_[0] = offset_[1] = offset_[2] = 0.0;
         forget_readback();
+        zero_.letters("XYZABCUVW");
         banner_.reset();
         ever_ready_ = false;
         stopped_by_.reset();
@@ -387,7 +537,7 @@ public:
                 try {
                     if (active_) {
                         link_->write("\x18");
-                        lost_ = 7;
+                        zero_.lose();
                     }
                     link_->close();
                 } catch (...) {
@@ -540,7 +690,8 @@ public:
         } else if (action == "unlock") {
             line = "$X";
         } else if (action == "zero") {
-            line = "G10 L20 P1 X0 Y0 Z0";
+            line = "G10 L20 P1";
+            for (const char axis : simulated_ ? std::string("XYZ") : zero_.to_set(axes_)) line += std::string(" ") + axis + "0";
         } else {
             throw ValueError("Unsupported command");
         }
@@ -915,9 +1066,8 @@ private:
         sent_.pop_front();
         in_flight_ -= std::min(in_flight_, answered.size() + 1);
         sent_at_ = now;
-        lost_ &= answered == "$H" ? 0 : ~zeroed_axes(answered);
-        remeasured_ &= ~zeroed_axes(answered);
-        remeasured_ |= remeasured_axes(answered, [this](const std::string &setting, char) { return settings_.contains(setting) ? &settings_.at(setting) : nullptr; });
+        if (answered == "$H") zero_.homed();
+        else zero_.answered(answered);
         if (active_ && (answered == "$H" || answered == "$X") && recovering()) {
             // The operator has seen to what stopped the machine.
             stopped_by_.reset();
@@ -959,7 +1109,7 @@ private:
                 if (starts(part, "MPos:") || starts(part, "WPos:")) {
                     const std::vector<double> values = numbers(part);
                     if (values.size() >= 3 && values.size() <= 9) {
-                        position_count_ = static_cast<int>(values.size());
+                        position_count_ = axes_ = static_cast<int>(values.size());
                         json position = json::object();
                         for (size_t k = 0; k < values.size(); ++k) position[std::string(1, names[k])] = values[k];
                         position["basis"] = part.substr(0, 4);
@@ -981,7 +1131,7 @@ private:
                 fault("The controller went into alarm; job aborted");
                 return;
             }
-            if (reported == "Alarm" && !ever_ready_) lost_ = 7;  // locked before this connection: nothing says since when
+            if (reported == "Alarm" && !ever_ready_) zero_.lose();  // locked before this connection: nothing says since when
             if (!error_ && !(reported == "Alarm" && recovering())) state_ = motion_status(parts[0], now);
             if (draining_ && reported == "Idle" && receive_sequence_ > drain_sequence_ && !error_) {
                 // Grbl can report Idle between acknowledging the last move and starting it: one report that soon
@@ -1016,6 +1166,9 @@ private:
                     return;
                 }
                 settings_[key] = parsed;
+                zero_.reported(key, words[0], std::fabs(parsed) * 1e-6);
+            } else {
+                zero_.reported(key, strip(value), 0);  // a pin or a list of axes
             }
         } else if (line == "ok") {
             if (!sent_.empty()) acknowledged(now);
@@ -1044,11 +1197,14 @@ private:
             // Alarms after which the firmware no longer knows where the machine is: a limit switch, a reset in
             // motion, and a homing cycle that failed.
             const long number = std::strtol(line.c_str() + 6, nullptr, 10);
-            if (number == 1 || number == 3 || number >= 6) lost_ = 7;
+            if (number == 1 || number == 3 || number >= 6) zero_.lose();
             fault(explained(line));
         } else if (starts(line, "[VER:") || starts(line, "[OPT:") || starts(line, "[FIRMWARE:") || starts(line, "[AXS:") ||
                    starts(line, "[MSG:Using machine:")) {
             identification_.push_back(line);
+            static const std::regex axes(R"(\[AXS:\d:(XYZ[A-Z]{0,6})\])");
+            std::smatch named;
+            if (std::regex_match(line, named, axes)) zero_.letters(named[1].str());
             if (identification_.size() > 8) identification_.erase(identification_.begin(), identification_.end() - 8);
             if (starts(line, "[OPT:")) {
                 // [OPT:options,planner blocks,receive buffer]
@@ -1062,7 +1218,7 @@ private:
             const bool restarted = active_ || ever_ready_;
             // After a reset of ours it still counts from the same place, or says otherwise with an alarm. After any
             // other start it counts from where it stands, until it is homed.
-            if (!reset_at_) lost_ = 7;
+            if (!reset_at_) zero_.lose();
             if (restarted && !error_) fault("Unexpected controller reset; check the machine, then use Unlock or Home");
             forget_readback();
             reset_at_.reset();
@@ -1160,8 +1316,8 @@ private:
     size_t in_flight_ = 0, window_ = kWindow;
     std::string partial_, reported_, single_;  // single_: the command that is running on its own ($H, a jog)
     bool strict_ = false, idle_seen_ = false;
-    int lost_ = 0;        // axes whose work zero is not known, as bits
-    int remeasured_ = 0;  // axes whose steps were changed since: homing does not bring their work zero back
+    WorkZero zero_;
+    int axes_ = 3;  // as many as its last whole report had
     json work_offset_;
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;
@@ -1217,7 +1373,8 @@ public:
         out["simulated"] = simulated_;
         out["state"] = state_;
         out["error"] = opt(error_);
-        out["position_lost"] = !simulated_ && (lost_ | remeasured_) != 0;
+        out["position_lost"] = !simulated_ && zero_.unknown(zero_.marlin_axes()) != 0;
+        out["zero_axes"] = simulated_ ? std::string("XYZ") : zero_.to_set(zero_.marlin_axes());
         out["position"] = json();
         out["settings"] = json::object();
         out["readback"] = readback_;
@@ -1252,7 +1409,7 @@ public:
         number_ = 0;
         progress_ = 0;
         acked_ = total_ = 0;
-        lost_ = 7;  // G92 does not outlive a restart, and opening the port restarts most boards
+        zero_.lose();  // G92 does not outlive a restart, and opening the port restarts most boards
         receive_buffer_.clear();
         readback_ = json::object();
         report_ = json::object();
@@ -1366,7 +1523,9 @@ public:
         } else if (action == "home") {
             start({"G28"});
         } else if (action == "zero") {
-            start({"G92 X0 Y0 Z0"});
+            std::string line = "G92";
+            for (const char axis : simulated_ ? std::string("XYZ") : zero_.to_set(zero_.marlin_axes())) line += std::string(" ") + axis + "0";
+            start({line});
         } else {
             throw ValueError("Unsupported Marlin command");
         }
@@ -1572,6 +1731,8 @@ private:
             for (std::sregex_iterator it(rest.begin(), rest.end(), each), end; it != end; ++it)
                 values[(*it)[1].str()] = std::strtod((*it)[2].str().c_str(), nullptr);
             report_[found[1].str()] = values;
+            if (found[1].str() == "M92")
+                for (std::sregex_iterator it(rest.begin(), rest.end(), each), end; it != end; ++it) zero_.reported_steps((*it)[1].str()[0], (*it)[2].str());
         }
         static const std::regex rates(R"(\bM203\s+X)" + number + R"(\s+Y)" + number + R"(\s+Z)" + number);
         if (std::regex_search(line, found, rates)) {
@@ -1649,12 +1810,8 @@ private:
             return;
         }
         const std::string kind = pending_->kind;
-        lost_ &= pending_->line == "G28" ? 0 : ~zeroed_axes(pending_->line);
-        remeasured_ &= ~zeroed_axes(pending_->line);
-        remeasured_ |= remeasured_axes(pending_->line, [this](const std::string &setting, char axis) -> const json * {
-            const std::string letter(1, axis);
-            return report_.contains(setting) && report_.at(setting).contains(letter) ? &report_.at(setting).at(letter) : nullptr;
-        });
+        if (pending_->line == "G28") zero_.homed();
+        else zero_.answered(pending_->line);
         pending_.reset();
         if (kind == "init" || kind == "query") {
             if (!queries_.empty()) {
@@ -1750,8 +1907,7 @@ private:
     double boot_delay_;
     std::recursive_mutex m_;
     std::atomic<int> waiting_{0};
-    int lost_ = 0;        // axes whose work zero is not known, as bits
-    int remeasured_ = 0;  // axes whose steps were changed since: homing does not bring their work zero back
+    WorkZero zero_;
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::unique_ptr<Link> link_;

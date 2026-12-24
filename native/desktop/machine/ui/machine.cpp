@@ -45,8 +45,8 @@ Control::Control(Editor &editor) : editor_(editor), port_(choice_field("port", {
     auto *grid = new QGridLayout;
     column->addLayout(grid);
     const auto add = [&](const char *name, const QString &label, const std::function<void()> &run) { return buttons_[name] = push(name, label, &editor, run); };
-    const auto action = [this](const char *name, const char *question) {
-        if (!editor_.ask_yes(question)) return;
+    const auto action = [this](const char *name, const std::string &question) {
+        if (!editor_.ask_yes(QString::fromStdString(question))) return;
         Json data = Json::object();
         data["action"] = name;
         editor_.command("/api/command", std::move(data));
@@ -59,7 +59,7 @@ Control::Control(Editor &editor) : editor_(editor), port_(choice_field("port", {
                                    "again, or home it.");
                         }),
                     0, 1);
-    grid->addWidget(add("zero", "Set work zero here", [action] { action("zero", "Set work zero to where the tool is now, on X, Y and Z?"); }), 1, 0, 1, 2);
+    grid->addWidget(add("zero", "Set work zero here", [this, action] { action("zero", zero_question(editor_.status())); }), 1, 0, 1, 2);
     grid->addWidget(head_ = push("applyHead", "Apply mounted head mode, outputs off", &editor, [this] { apply_head(); }), 2, 0, 1, 2);
     step_ = new QComboBox;
     step_->setObjectName("jog_step");

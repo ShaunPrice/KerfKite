@@ -157,14 +157,17 @@ void setup_tools_on_the_simulator() {
     // What is being typed stays through another setting's write, and goes when the settings are asked for.
     b.find<QLineEdit>("setting_100")->setText("81.");
     b.find<QLineEdit>("setting_30")->setText("23000");
+    CHECK(b.until([&] { return b.button("write_30")->isEnabled(); }));
     b.press("write_30");
     CHECK(b.says("$30 is now 23000") && b.find<QLineEdit>("setting_100")->text() == "81.");
     b.press("setupSettingsRefresh");
     CHECK(b.until([&] { return b.find<QLineEdit>("setting_100")->text() == "80"; }));
     b.find<QLineEdit>("setting_30")->setText("24000");
+    CHECK(b.until([&] { return b.button("write_30")->isEnabled(); }));  // the rows are new, and wait for the next status
     b.press("write_30");
     CHECK(b.says("$30 is now 24000"));
     b.find<QLineEdit>("setting_30")->setText("fast");
+    CHECK(b.until([&] { return b.button("write_30")->isEnabled(); }));
     b.press("write_30");
     CHECK(b.said() == "Enter a number for the setting");
     const QString settings = b.folder.filePath("settings.json");
@@ -285,6 +288,7 @@ void setup_tools_on_an_emulated_controller() {
     b.press("setupSettingsRefresh");
     CHECK(b.until([&] { return b.window.findChild<QLineEdit *>("setting_100") != nullptr; }));
     b.find<QLineEdit>("setting_100")->setText("80.125");
+    CHECK(b.until([&] { return b.button("write_100")->isEnabled(); }));
     b.press("write_100");
     CHECK(b.says("$100 is now 80.125"));
     CHECK(m.firmware.written.size() == 1 && m.firmware.written[100] == 80.125 && b.find<QDoubleSpinBox>("setupCalSteps")->value() == 80.125);
@@ -303,9 +307,17 @@ void setup_tools_on_an_emulated_controller() {
     b.find<QPlainTextEdit>("setupMacroText")->setPlainText("G91\nG1 X200 F600\nG90");
     b.press("setupMacroRun");
     CHECK(b.until([&] { return b.state() == "Run" && m.firmware.where(0) > 5; }));
+    // Whichever is first told of it, the panel or the status line: what already names the alarm is not replaced by it alone.
+    const QString alarm = "ALARM:1 (a limit switch was hit; the position may be lost)";
+    b.editor().say("The macro stopped: " + alarm, true);
+    bool alone = false;
+    const auto watched = QObject::connect(b.window.statusBar(), &QStatusBar::messageChanged, [&](const QString &said) { alone = alone || said == alarm; });
     m.firmware.hit_limit_switch();
     m.nap = 20;
-    CHECK(b.says("The macro stopped: ALARM:1"));
+    CHECK(b.until([&] { return string_of(b.editor().status(), "error") == alarm.toStdString(); }));
+    rest(b, 700);
+    CHECK(b.says("The macro stopped: ALARM:1") && !alone);
+    QObject::disconnect(watched);
     CHECK(b.until([&] { return bool_of(b.editor().status(), "position_lost") && !b.button("setupMacroRun")->isEnabled(); }));
     CHECK(b.until([&] { return b.button("home")->isEnabled(); }));
     CHECK(refusal(b, "/api/setup/probe", plate).find("Unlock or Home") != std::string::npos);

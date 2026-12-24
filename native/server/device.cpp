@@ -39,6 +39,7 @@ Json Device::status() {
     json axes = json::array();
     for (const std::string &axis : controller_rotary_axes(protocol_, state)) axes.push_back(axis);
     state["rotary_axes"] = axes;
+    state["stops"] = stops_.load();
     return state;
 }
 

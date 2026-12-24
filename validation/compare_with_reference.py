@@ -17,7 +17,7 @@ ADDED = {
     # After 0.8.1: the page shows the version it talks to.
     '/api/session': {'version'},
     # After 0.8.1: what the operator has to do after an alarm, a restart or a refusal, and where the tool is on the work.
-    '/api/status': {'notice', 'notices', 'position_lost', 'recoverable', 'work_position'},
+    '/api/status': {'notice', 'notices', 'position_lost', 'recoverable', 'stops', 'work_position', 'zero_axes'},
 }
 
 

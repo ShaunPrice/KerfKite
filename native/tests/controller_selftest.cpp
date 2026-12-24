@@ -101,6 +101,10 @@ public:
         over_ = true;
         changed_.notify_all();
     }
+    void close() {  // for another connection: only once the loop before it has ended
+        std::lock_guard<std::mutex> hold(m_);
+        over_ = false;
+    }
     std::function<void()> between;  // on the transport's thread, between two turns of its loop
 
 private:
@@ -652,6 +656,189 @@ void settings_that_move_the_zero() {
     }
 }
 
+// The same settings changed in every other way there is, and those that move the place a machine counts from once homed.
+void settings_changed_elsewhere() {
+    const auto lost = [](auto &bench) { return bench.status().at("position_lost") == Json(true); };
+    const auto axes = [](auto &bench) { return text(bench.status().at("zero_axes")); };
+    for (const bool restarts : {true, false}) {
+        // The settings the firmware came with, brought back.
+        emulated::GrblSetup setup;
+        setup.homing = true;
+        setup.homing_seconds = 2;
+        setup.restarts = restarts;
+        GrblBench b(setup);
+        CHECK(b.state("Alarm") && b.ready());
+        b.command("home");
+        CHECK(b.finished(10) && b.state("Idle", 2));
+        b.command("zero");
+        CHECK(b.finished(5) && !lost(b));
+        b.machine->start({"$RST=$"});
+        CHECK(b.finished(5) && b.until([&] { return lost(b); }, 5));
+        b.pass(6);
+        if (restarts) CHECK_TEXT(text(b.status().at("error")), "Unexpected controller reset");
+        b.command("home");  // homing is not enough
+        CHECK(b.finished(10) && b.state("Idle", 5) && lost(b));
+        b.command("zero");
+        CHECK(b.finished(5) && !lost(b) && axes(b) == "XYZ");
+    }
+    {
+        // Changed by another program: seen when the settings are read again.
+        GrblBench b;
+        CHECK(b.ready());
+        b.command("zero");
+        CHECK(b.finished(5));
+        b.machine->start({"$$"});
+        CHECK(b.finished(5) && !lost(b));
+        b.firmware.written[101] = 90;
+        b.machine->start({"$$"});
+        CHECK(b.finished(5) && lost(b));
+        b.command("zero");
+        CHECK(b.finished(5) && !lost(b));
+        b.machine->start({"$$"});  // the same settings again
+        CHECK(b.finished(5) && !lost(b));
+        const auto stopped = [&] {
+            b.command("reset");
+            CHECK(b.until([&] { return b.status().at("recoverable") == Json(true); }, 10));
+            b.command("unlock");
+            return b.finished(5) && b.state("Idle", 2);
+        };
+        CHECK(stopped() && !lost(b));
+        b.firmware.written[3] = 2;
+        CHECK(stopped() && lost(b));
+        // And while this program was not connected.
+        b.command("zero");
+        CHECK(b.finished(5) && !lost(b));
+        for (const bool changed : {false, true}) {
+            b.gate.open();
+            b.machine->disconnect();
+            b.gate.close();
+            if (changed) b.firmware.written[100] = 81;
+            b.machine->connect("FAKE");
+            CHECK(b.ready() && lost(b) == changed);
+        }
+    }
+    {
+        // By their names: $/axes/... of FluidNC, $X/... of Grbl_ESP32. The emulated controller does not have them, so
+        // what answers for it here only acknowledges.
+        for (const char *line : {"$/axes/x/steps_per_mm=81.5", "$/Axes/Y/Steps_Per_MM = 81.5", "$/axes/z/motor0/stepstick/direction_pin=gpio.4:low", "$X/StepsPerMm=81.5",
+                                 "$Stepper/DirInvert=Y"}) {
+            GrblBench b;
+            CHECK(b.ready());
+            b.command("zero");
+            CHECK(b.finished(5) && !lost(b));
+            b.firmware.named = true;
+            b.machine->start({"$/axes/x/max_rate_mm_per_min=4000", "$/axes/x/acceleration_mm_per_sec2=200", "$X/MaxRate=4000", "$Laser/FullPower=1000"});
+            CHECK(b.finished(5) && !lost(b));
+            b.machine->start({line});
+            CHECK(b.finished(5) && lost(b));
+            b.command("zero");
+            CHECK(b.finished(5) && !lost(b));
+            b.machine->start({line});  // the value it has
+            CHECK(b.finished(5) && !lost(b));
+        }
+    }
+    {
+        // Those whose value is no number, changed by another program.
+        GrblBench b;
+        b.firmware.by_name = {"$Stepper/DirInvert=X", "$Sta/SSID=workshop"};
+        CHECK(b.ready());
+        b.command("zero");
+        CHECK(b.finished(5));
+        b.firmware.by_name = {"$Stepper/DirInvert=X", "$Sta/SSID=home"};
+        b.machine->start({"$$"});
+        CHECK(b.finished(5) && !lost(b));
+        b.firmware.by_name = {"$Stepper/DirInvert=XY", "$Sta/SSID=home"};
+        b.machine->start({"$$"});
+        CHECK(b.finished(5) && lost(b));
+    }
+    {
+        // A rotary axis: "Set work zero" takes it too when its zero has moved, and leaves it alone otherwise.
+        emulated::GrblSetup setup;
+        setup.rotary = true;
+        GrblBench b(setup);
+        CHECK(b.ready());
+        b.firmware.angle = 90;
+        b.firmware.seam = 90;
+        b.command("zero");
+        CHECK(b.finished(5) && !lost(b) && axes(b) == "XYZ" && b.firmware.seam == 90);
+        for (const char *line : {"$103=88.889", "$3=8"}) {
+            b.machine->start({line, "$$"});
+            CHECK(b.finished(5) && lost(b) && axes(b) == "XYZA");
+            b.machine->start({"G10 L20 P1 X0 Y0 Z0"});  // the other three do not answer for it
+            CHECK(b.finished(5) && lost(b));
+            b.command("zero");
+            CHECK(b.finished(5) && !lost(b) && axes(b) == "XYZ" && b.firmware.seam == b.firmware.angle);
+        }
+        b.firmware.written[103] = 100;
+        b.machine->start({"$$"});
+        CHECK(b.finished(5) && lost(b) && axes(b) == "XYZA");
+    }
+    {
+        // A controller with three axes has no A to lose, and is not asked to zero it.
+        GrblBench b;
+        CHECK(b.ready());
+        b.command("zero");
+        CHECK(b.finished(5));
+        b.machine->start({"$$"});
+        CHECK(b.finished(5));
+        b.machine->start({"$103=50", "$3=8"});
+        CHECK(b.finished(5) && axes(b) == "XYZ" && !lost(b));
+    }
+    for (const auto &each : std::vector<std::pair<const char *, bool>>{{"$27=3", true}, {"$23=1", true}, {"$130=310", false}, {"$24=30", false}}) {
+        // Where the machine counts from after homing. Work zero is where it was until then.
+        emulated::GrblSetup setup;
+        setup.homing = true;
+        setup.homing_seconds = 2;
+        GrblBench b(setup);
+        CHECK(b.state("Alarm") && b.ready());
+        b.command("home");
+        CHECK(b.finished(10) && b.state("Idle", 2));
+        b.command("zero");
+        CHECK(b.finished(5));
+        b.machine->start({each.first, "$$"});
+        CHECK(b.finished(5) && !lost(b));
+        b.command("home");
+        CHECK(b.finished(10) && b.state("Idle", 2) && lost(b) == each.second);
+        if (std::string(each.first) != "$23=1") continue;
+        // X now homes to the end its travel is counted to: its travel moves it, and that of Y does not.
+        b.command("zero");
+        CHECK(b.finished(5) && !lost(b));
+        b.machine->start({"$131=250", "$$"});
+        CHECK(b.finished(5));
+        b.command("home");
+        CHECK(b.finished(10) && b.state("Idle", 2) && !lost(b));
+        const double before = b.firmware.where(0);
+        b.machine->start({"$130=310", "$$"});
+        CHECK(b.finished(5) && !lost(b));
+        b.command("home");
+        CHECK(b.finished(10) && b.state("Idle", 2) && lost(b) && b.firmware.where(0) != before);
+    }
+    {
+        MarlinBench m;
+        CHECK(m.ready());
+        const auto zeroed = [&] {
+            m.command("zero");
+            return m.finished(5) && !lost(m);
+        };
+        CHECK(zeroed() && axes(m) == "XYZ" && m.firmware.executed.back() == "M400");
+        for (const char *line : {"M502", "M501", "M92 A81", "M92A82", "M92 X81.123 A82"}) {
+            m.machine->start({line});
+            CHECK(m.finished(5) && lost(m));
+            m.command("home");
+            CHECK(m.finished(60) && lost(m));
+            CHECK(zeroed());
+        }
+        CHECK(std::find(m.firmware.executed.begin(), m.firmware.executed.end(), "G92 X0 Y0 Z0 A0") != m.firmware.executed.end());
+        m.machine->start({"M503"});  // two decimals of what was written: the same setting
+        CHECK(m.finished(5) && !lost(m));
+        m.machine->start({"M92 E95", "M92 A82", "M203 A50"});  // an extruder's steps, the value it has, and a feed
+        CHECK(m.finished(5) && !lost(m));
+        m.firmware.steps['A'] = 90;  // by another program
+        m.machine->start({"M503"});
+        CHECK(m.finished(5) && lost(m) && axes(m) == "XYZA");
+    }
+}
+
 #ifndef _WIN32
 // Two programs, or two copies of this one, never have one controller between them.
 void one_program_a_port() {
@@ -841,6 +1028,7 @@ int main() {
     refused_lines();
     limits();
     settings_that_move_the_zero();
+    settings_changed_elsewhere();
 #ifndef _WIN32
     one_program_a_port();
 #endif

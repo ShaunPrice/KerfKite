@@ -20,6 +20,7 @@ struct Allowed {
 };
 
 std::string position_text(const Json &status);
+std::string zero_question(const Json &status);  // asked before "Set work zero"
 Notice notice_of(const Json &status);
 Allowed allowed(const Json &status);
 

@@ -39,7 +39,24 @@ bool asking(const Json &status) {
            !found->get<bool>();
 }
 
+// The axes "Set work zero" is for, as the driver names them: a rotary axis is among them when its zero has moved.
+std::string zero_letters(const Json &status) {
+    const std::string given = words(status, "zero_axes");
+    return given.size() < 3 ? std::string("XYZ") : given;
+}
+bool rotary_zero(const Json &status) { return zero_letters(status).size() > 3; }
+std::string zero_axes(const Json &status) {
+    const std::string letters = zero_letters(status);
+    std::string out;
+    for (size_t k = 0; k < letters.size(); ++k) out += (k == 0 ? "" : k + 1 == letters.size() ? " and " : ", ") + std::string(1, letters[k]);
+    return out;
+}
+
 }  // namespace
+
+std::string zero_question(const Json &status) {
+    return "Set work zero to where the tool is now, on " + zero_axes(status) + "?" + (rotary_zero(status) ? " The rotary axis has to be at its start angle." : "");
+}
 
 std::string position_text(const Json &status) {
     const std::string work = coordinates(status, "work_position"), reported = coordinates(status, "position");
@@ -66,8 +83,9 @@ Notice notice_of(const Json &status) {
                 false};
     if (state == "Door open") return {"The safety door is open and the job is held. Close it, then use Resume.", false};
     if (flag(status, "position_lost") && !flag(status, "active"))
-        return {"Work zero is not set: the controller has restarted, was stopped while moving, or had an axis's steps or direction changed. Set it again "
-                "before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting.",
+        return {"Work zero is not set: the controller has restarted, was stopped while moving, or had a setting changed that moves it (an axis's steps, "
+                "direction or homing). Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting." +
+                    (rotary_zero(status) ? " Turn the rotary axis to its start angle first: work zero is set on " + zero_axes(status) + " together." : ""),
                 false};
     return {};
 }
