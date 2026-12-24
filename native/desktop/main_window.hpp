@@ -76,6 +76,7 @@ private:
     bool act(const std::function<void()> &change);  // a change of the drawing; a refusal goes to the message line
     void changed();
     void say(const QString &text, bool error = false);
+    void settle();
     bool may_discard();
     bool changed_elsewhere() const;  // the project's file, since it was read or written here
     QString suggested_name() const;

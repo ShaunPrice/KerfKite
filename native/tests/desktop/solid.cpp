@@ -140,6 +140,26 @@ struct Shop : Bench {
     }
 };
 
+// What was typed into the part a moment ago is in the file, and is asked about when the window closes.
+void typed_and_saved_at_once() {
+    Shop b;
+    b.parameter("width", "80");
+    const QString file = b.folder.filePath("at-once.cncstudio.json");
+    CHECK(b.window.save_to(file) && Json::parse(read_file(file)).at("extras").at("solidCAD").at("parameters").at("width") == Json("80"));
+    b.until([] { return false; }, 500);
+    CHECK(!b.window.isWindowModified());
+    b.type("solid-param-width", "81");
+    int asked = 0;
+    QTimer cancel;
+    QObject::connect(&cancel, &QTimer::timeout, [&] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            if (box->button(QMessageBox::Discard)) ++asked, box->button(QMessageBox::Cancel)->click();
+    });
+    cancel.start(5);
+    CHECK(!b.window.close() && asked == 1);
+    b.document().mark_saved();
+}
+
 void lesson() {
     Shop b;
     CHECK(b.shown("solid-status").contains("Choose a feature type"));
@@ -802,6 +822,7 @@ void assembled() {
 }  // namespace
 
 void test_solid() {
+    typed_and_saved_at_once();
     lesson();
     edits();
     commands();

@@ -150,8 +150,8 @@ public:
         QAction *made = w_.menu(menu)->addAction(label);
         made->setObjectName(name);
         made->setShortcut(keys);
-        connect(made, &QAction::triggered, &w_, [run] {
-            take_typed();
+        connect(made, &QAction::triggered, &w_, [this, run] {
+            w_.settle();
             run();
         });
         w_.named_[name] = made;
@@ -468,6 +468,12 @@ void MainWindow::changed() {
     show_status(status_);
 }
 
+// Before the drawing is used, saved or left.
+void MainWindow::settle() {
+    take_typed();
+    emit editor_->settling();
+}
+
 bool MainWindow::may_discard() {
     if (!document_.modified()) return true;
     return QMessageBox::question(this, "KerfKite", "This drawing has changes that are not saved. Leave them?", QMessageBox::Discard | QMessageBox::Cancel,
@@ -519,7 +525,7 @@ QString MainWindow::suggested_name() const {
 }
 
 bool MainWindow::save_to(const QString &name) {
-    take_typed();
+    settle();
     try {
         const std::string project = document_.save();
         if (project.size() > 4000000) throw ValueError("This project is larger than the 4 MB a project file may hold. Split the artwork into smaller projects.");
@@ -538,7 +544,7 @@ bool MainWindow::save_to(const QString &name) {
 }
 
 bool MainWindow::export_to(const QString &name) {
-    take_typed();
+    settle();
     if (!preview_current() || !runnable_) {
         say("Preview the current drawing first.", true);
         return false;
@@ -790,7 +796,7 @@ void MainWindow::dropEvent(QDropEvent *event) {
 
 void MainWindow::closeEvent(QCloseEvent *event) {
     if (leaving_) return event->accept();
-    take_typed();
+    settle();
     if (!may_discard()) return event->ignore();
     QStringList drafts;
     for (const auto &unsaved : drafts_)
