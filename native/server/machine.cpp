@@ -204,7 +204,7 @@ const char *error_meaning(int number) {
     default: return "";
     }
 }
-const char *alarm_meaning(int number) {
+const char *alarm_meaning(int number, const std::string &firmware) {
     switch (number) {
     case 1: return "a limit switch was hit; the position may be lost";
     case 2: return "the move would leave the machine's travel";
@@ -215,16 +215,20 @@ const char *alarm_meaning(int number) {
     case 7: return "the safety door was opened while homing";
     case 8: return "homing did not clear the limit switch";
     case 9: return "homing did not find the limit switch";
-    case 10: return "homing did not find the second limit switch";
+    case 10:  // each firmware has its own from here on
+        return starts(firmware, "GrblHAL") ? "the emergency stop is pressed"
+               : firmware.find("FluidNC") != std::string::npos || starts(firmware, "Grbl 1.3") ? "the spindle could not be controlled"
+               : starts(firmware, "Grbl 1.1")                                                  ? "homing did not find the second limit switch"
+                                                                                              : "";
     default: return "";
     }
 }
 // "ALARM:1" as "ALARM:1 (a limit switch was hit; the position may be lost)".
-std::string explained(const std::string &line) {
+std::string explained(const std::string &line, const std::string &firmware = std::string()) {
     const size_t colon = line.find(':');
     char *end = nullptr;
     const long number = colon == std::string::npos ? 0 : std::strtol(line.c_str() + colon + 1, &end, 10);
-    const std::string meaning = number <= 0 || !end || *end ? "" : starts(line, "ALARM:") ? alarm_meaning(static_cast<int>(number)) : error_meaning(static_cast<int>(number));
+    const std::string meaning = number <= 0 || !end || *end ? "" : starts(line, "ALARM:") ? alarm_meaning(static_cast<int>(number), firmware) : error_meaning(static_cast<int>(number));
     return meaning.empty() ? line : line + " (" + meaning + ")";
 }
 
@@ -862,6 +866,12 @@ private:
         return out + line.substr(flag);
     }
 
+    // By its banner, or what it says of itself.
+    std::string firmware() const {
+        const bool hal = std::find(identification_.begin(), identification_.end(), "[FIRMWARE:grblHAL]") != identification_.end();
+        return hal ? "GrblHAL" : banner_.value_or("");
+    }
+
     void notice(const std::string &text) {
         notice_ = text;
         ++notices_;
@@ -1328,7 +1338,7 @@ private:
             const long number = std::strtol(line.c_str() + 6, nullptr, 10);
             if (number == 1 || number == 3 || number >= 6) zero_.lose();
             const bool stopped = error_.has_value() && !reset_at_;
-            fault(explained(line));
+            fault(explained(line, firmware()));
             if (stopped && (number == 1 || number == 2)) {
                 // A limit after the stop: the controller answers nothing until it is reset once more.
                 forget_readback();
@@ -2075,7 +2085,9 @@ private:
                     pending_.reset();
                     queries_done();
                 }
-                if (pending_ && now - sent_at_ > patience()) fault("Acknowledgement/completion timeout");
+                if (pending_ && now - sent_at_ > patience())
+                    fault(pending_->kind == "init" ? "The firmware did not answer. Check the port. After a stop it has to be reset, or switched off and on, first"
+                                                   : "Acknowledgement/completion timeout");
                 if (error_ && stops_left_ > 0 && now - stopped_at_ >= 0.5) {
                     --stops_left_;
                     halt();

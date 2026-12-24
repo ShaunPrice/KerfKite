@@ -230,6 +230,10 @@ public:
         std::lock_guard<std::mutex> hold(m_);
         limit_ = true;
     }
+    void press_emergency_stop() {  // of a grblHAL
+        std::lock_guard<std::mutex> hold(m_);
+        alarm(10);
+    }
     void open_door(bool open) {
         std::lock_guard<std::mutex> hold(m_);
         if (open) door_ = true, door_opened_ = true;

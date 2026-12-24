@@ -1332,6 +1332,33 @@ void first_reason() {
     CHECK(m.firmware.resets == 1);
 }
 
+void named_reasons() {
+    // ALARM:10 is another thing to each firmware.
+    for (const auto &each : std::vector<std::pair<const char *, const char *>>{{"GrblHAL 1.1f ['$' or '$HELP' for help]", "the emergency stop is pressed"},
+                                                                               {"Grbl 3.7 [FluidNC v3.7.8 (wifi) '$' for help]", "the spindle"},
+                                                                               {"Grbl 1.1h ['$' for help]", "the second limit switch"}}) {
+        emulated::GrblSetup setup;
+        setup.banner = {"", each.first};
+        GrblBench b(setup);
+        CHECK(b.ready());
+        b.firmware.press_emergency_stop();
+        b.pass(1);
+        CHECK_TEXT(text(b.status().at("error")), each.second);
+    }
+    // A Marlin that was stopped answers nothing until it is reset: connecting again says so.
+    MarlinBench m;
+    CHECK(m.ready());
+    m.command("reset");
+    m.pass(3);
+    CHECK(m.firmware.killed);
+    m.gate.open();
+    m.machine->disconnect();
+    m.gate.close();
+    m.machine->connect("FAKE");
+    CHECK(m.until([&] { return !m.status().at("error").is_null(); }, 30));
+    CHECK_TEXT(text(m.status().at("error")), "has to be reset");
+}
+
 void back_from_a_stop() {
     const auto returns = [](GrblBench &b) {
         CHECK(b.until([&] { return b.status().at("recoverable") == Json(true); }, 5));
@@ -1910,6 +1937,7 @@ int main(int argc, char **argv) {
     connect_in_a_job();
     marlin_dwell();
     first_reason();
+    named_reasons();
     back_from_a_stop();
     opened_while_resuming();
     held_while_resuming();
