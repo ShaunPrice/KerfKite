@@ -172,6 +172,8 @@ std::vector<Record> records(const std::vector<Tag> &tags, size_t begin, size_t e
     return out;
 }
 
+long long whole(const Record &record, int code, long long fallback);
+
 // Entities in order, each POLYLINE with its VERTEX records and each INSERT without its ATTRIB records.
 std::vector<Record> entities(std::vector<Record> list) {
     std::vector<Record> out;
@@ -179,7 +181,9 @@ std::vector<Record> entities(std::vector<Record> list) {
         Record &record = list[i];
         if (record.type == "POLYLINE") {
             size_t j = i + 1;
-            while (j < list.size() && list[j].type == "VERTEX") record.vertices.push_back(std::move(list[j++]));
+            for (; j < list.size() && list[j].type == "VERTEX"; ++j)
+                // The frame a spline was fitted to is no part of the polyline: the fitted vertices beside it are.
+                if (!(whole(list[j], 70, 0) & 16) || (whole(record, 70, 0) & (16 | 64))) record.vertices.push_back(std::move(list[j]));
             if (j < list.size() && list[j].type == "SEQEND") ++j;
             out.push_back(std::move(record));
             i = j - 1;

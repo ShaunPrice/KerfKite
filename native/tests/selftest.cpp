@@ -1419,6 +1419,11 @@ static void dxf_details() {
     expect(shown.at("objects").size() == 1 && shown.at("objects").at(0).at("paths").at(0) == json::parse("[[1.0, 1.0], [6.0, 1.0]]") &&
                shown.at("warnings").at(0) == json("Skipped DXF entities: invisible CIRCLE (1), invisible LINE (1)"),
            "entities a DXF marks invisible are not imported, and are counted");
+    // A polyline fitted to a spline keeps the frame it was fitted to beside the curve.
+    std::string fitted = "0|POLYLINE|8|Cut|66|1|70|4|75|6|10|0|20|0|";
+    for (const char *vertex : {"0|20|0|70|16", "5|20|10|70|16", "10|20|0|70|16", "0|20|0|70|8", "5|20|5|70|8", "10|20|0|70|8"}) fitted += "0|VERTEX|8|Cut|10|" + std::string(vertex) + "|";
+    expect(dxf_read(dxf_of(fitted + "0|SEQEND|")).at("objects").at(0).at("paths") == json::parse("[[[0.0, 0.0], [5.0, 5.0], [10.0, 0.0]]]"),
+           "the control frame of a DXF polyline fitted to a spline is not drawn");
 }
 
 // A one-page PDF written by hand, with what a file that departs from the usual form may hold, for the core's own
