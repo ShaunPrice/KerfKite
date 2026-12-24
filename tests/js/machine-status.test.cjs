@@ -122,3 +122,11 @@ test('the confirmations are not kept for a machine connected since, however quic
   page.machine.position_lost=true;await page.run(700);
   assert.ok(!page.$('confirmed').checked&&!page.$('rotaryConfirmed').checked);
 });
+test('a jog button never moves the other way',async()=>{
+  const page=connected();await previewed(page);
+  const press=async name=>{page.$('message').className='';await button(page,name).onclick();if(page.$('message').className)throw Error(page.$('message').textContent);};
+  for(const typed of ['-5','','0']){page.$('jogDistance').value=typed;await assert.rejects(press('X,1'),/above 0 mm/);await assert.rejects(press('Z,-1'),/above 0 mm/);}
+  assert.equal(page.of('command').length,0);
+  page.$('jogDistance').value='5';await press('X,1');await press('Z,-1');
+  assert.deepEqual(page.of('command'),[{action:'jog',axis:'X',distance:5,feed:300},{action:'jog',axis:'Z',distance:-5,feed:300}]);
+});
