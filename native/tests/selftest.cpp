@@ -441,7 +441,7 @@ static void helical_entries() {
 
 // FNV-1a of the paths and depths carved in the generated shapes of v_carving(), recorded from x86-64 GCC.
 // Nothing in a V-carve comes from the C library but square roots, so every platform must give this value.
-static const std::uint64_t VCARVE_DIGEST = 3245276528135944660ULL;
+static const std::uint64_t VCARVE_DIGEST = 9609829322037520089ULL;
 
 // V-carving: the program, the refusals, and for generated shapes that the bit never cuts outside the
 // outline, measured with the plain distance function above, which shares no code with the core.
@@ -482,6 +482,26 @@ static void v_carving() {
     expect(matched, "the command gives a depth for every point");
     expect(carved["paths"][0][0].dump() == "[10.0,10.75]" && carved["depths"][0][0].dump() == "-0.0",
            "the first path starts at the smallest end, on the wall, at no depth: " + carved["paths"][0][0].dump() + " " + carved["depths"][0][0].dump());
+
+    // A corner that turns into a place wider than the bit cuts: the wedge between its two walls was left standing, nearly to
+    // the stock top. Round it the stock is as deep as beside a straight wall. An island has four such corners.
+    for (const char *wide : {"[[[10,10],[60,10],[60,30],[35,30],[35,55],[10,55],[10,10]]]", "[[[5,0],[65,0],[65,60],[5,60],[5,0]],[[35,30],[50,30],[50,45],[35,45],[35,30]]]"}) {
+        const json cut = operation_call("operation", json{{"op", "vcarve"}, {"paths", json::parse(wide)}, {"resolution", 0.2}, {"angle", 60.0}, {"depth", 2.0}, {"radius", 12.0}});
+        const double slope = std::tan(30 * 3.141592653589793 / 180);
+        const bool island = json::parse(wide).size() == 2;
+        double left = -1e300;
+        for (int turn = 1; turn < 18; ++turn)
+            for (const double away : {0.4, 0.8, 1.2}) {
+                // The L's wedge lies down and to the left of its corner; so does that of the island's first corner.
+                const double way = (180 + 5.0 * turn) * 3.141592653589793 / 180, x = 35 + away * std::cos(way), y = 30 + away * std::sin(way);
+                double low = 0;
+                for (std::size_t i = 0; i < cut["paths"].size(); ++i)
+                    for (std::size_t k = 0; k < cut["paths"][i].size(); ++k)
+                        low = std::min(low, cut["depths"][i][k].get<double>() + std::hypot(cut["paths"][i][k][0].get<double>() - x, cut["paths"][i][k][1].get<double>() - y) / slope);
+                left = std::max(left, low + std::min(2.0, away / slope));
+            }
+        expect(left < 0.7, std::string("the wedge at a corner is carved, ") + (island ? "an island: " : "an L: ") + std::to_string(left) + " mm left standing");
+    }
 
     // Refusals, with the reference's messages and in its order.
     const auto refusal = [&](const std::string &paths, const std::string &more) { return message<ValueError>(carve(paths, more).c_str()); };

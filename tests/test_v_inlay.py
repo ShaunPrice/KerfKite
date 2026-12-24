@@ -104,6 +104,15 @@ class VInlayTests(unittest.TestCase):
                     worst_gap, worst_clash = max(worst_gap, gap), max(worst_clash, -gap)
                     checked += 1
         self.assertGreater(checked, 40)
+        # Round the corners where the arrow's shaft meets its head, which turn into the shape: the pocket kept a post there
+        # that the plug landed on.
+        for (cx, cy), first in (((50, 45), 90), ((30, 45), 0)):
+            for turn in range(10, 90, 10):
+                for away in (0.6, 1.0, 1.4):
+                    way = math.radians(first + turn)
+                    x, y = cx + away * math.cos(way), cy + away * math.sin(way)
+                    clash = start - carved(plug, mirror(x), y) - carved(pocket, x, y)
+                    self.assertLess(clash, 0.4, f'the pocket is not carved at {x:.2f}, {y:.2f}')
         # In depth, 0.1 mm is 0.06 mm across a 60 degree wall.
         self.assertLess(worst_clash, 0.12, 'the plug is fatter than the pocket somewhere: it would not go in')
         self.assertLess(worst_gap, 0.12, 'the plug is thinner than the pocket somewhere: a gap would show')
