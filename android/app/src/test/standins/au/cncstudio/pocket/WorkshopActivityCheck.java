@@ -9,6 +9,7 @@ import android.widget.EditText;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -122,7 +123,7 @@ public final class WorkshopActivityCheck {
 
     /** A name the workstation allows does not keep its project out: it is cut, as the web editor cuts it. */
     private static void longNames() throws Exception {
-        for (String name : new String[]{"\"" + "Sign for the workshop door ".repeat(5) + "\"", "\"Two\\nlines\"", "null"}) {
+        for (String name : new String[]{"\"" + String.join("", Collections.nCopies(5, "Sign for the workshop door ")) + "\"", "\"Two\\nlines\"", "null"}) {
             Workshop screen = new Workshop();
             screen.open("{\"format\":\"pi-cnc-studio/1\",\"metadata\":{\"name\":" + name + "},\"settings\":{\"width\":100,\"height\":50,\"mode\":\"laser\"},"
                     + "\"objects\":[{\"name\":\"a\",\"paths\":[[[0,0],[9,9]]]}]}");

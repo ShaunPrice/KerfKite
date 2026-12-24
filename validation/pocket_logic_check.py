@@ -18,6 +18,16 @@ CHECKS = ('PickingCheck', 'PendantRulesCheck', 'PinnedTlsCheck', 'PendantActivit
 CAMERA = ('ScanActivity', 'QrFrames', 'QrFramesCheck')  # these need Android's camera and the QR library
 
 
+def tool(name):
+    """java or javac: of a newer JDK that a build computer has beside the one on its PATH, or that one."""
+    for version in (21, 17):
+        home = os.environ.get(f'JAVA_HOME_{version}_X64') or os.environ.get(f'JAVA_HOME_{version}_arm64')
+        found = home and shutil.which(name, path=str(Path(home) / 'bin'))
+        if found:
+            return found
+    return name
+
+
 def run():
     """Every check's last line, or an AssertionError with what a check printed."""
     environment = {name: value for name, value in os.environ.items() if name != 'JAVA_TOOL_OPTIONS'}
@@ -26,9 +36,11 @@ def run():
         files += [f for f in sorted((SOURCES / part / 'java').rglob('*.java')) if f.stem not in CAMERA]
     results = []
     with tempfile.TemporaryDirectory() as classes:
-        subprocess.run(['javac', '-encoding', 'UTF-8', '-d', classes, *map(str, files)], check=True, env=environment)
+        subprocess.run(
+            [tool('javac'), '-encoding', 'UTF-8', '-d', classes, *map(str, files)], check=True, env=environment
+        )
         for check in CHECKS:
-            command = ['java', '-cp', classes, 'au.cncstudio.pocket.' + check]
+            command = [tool('java'), '-cp', classes, 'au.cncstudio.pocket.' + check]
             done = subprocess.run(command, capture_output=True, text=True, timeout=120, env=environment, cwd=classes)
             assert done.returncode == 0, f'{check}:\n{done.stdout}{done.stderr}'
             results.append(done.stdout.strip().splitlines()[-1])

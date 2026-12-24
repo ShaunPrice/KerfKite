@@ -152,7 +152,7 @@ public final class PendantActivityCheck {
         Path store = Files.createTempDirectory("pocket").resolve("receiver.p12");
         new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair", "-keyalg", "EC", "-alias", "receiver",
                 "-dname", "CN=receiver", "-storetype", "PKCS12", "-storepass", "receiver", "-keystore", store.toString())
-                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor();
+                .redirectErrorStream(true).redirectOutput(store.resolveSibling("keytool.txt").toFile()).start().waitFor();
         KeyStore keys = KeyStore.getInstance("PKCS12");
         try (InputStream in = Files.newInputStream(store)) { keys.load(in, "receiver".toCharArray()); }
         KeyManagerFactory managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
@@ -162,7 +162,7 @@ public final class PendantActivityCheck {
         try (Receiver receiver = new Receiver(context.getServerSocketFactory())) {
             Pendant screen = new Pendant();
             Looper.run(() -> {
-                Screen.find(screen.activity.content, EditText.class).get(0).setText(receiver.link().replace("http:", "https:") + "&fp=" + "0".repeat(64));
+                Screen.find(screen.activity.content, EditText.class).get(0).setText(receiver.link().replace("http:", "https:") + "&fp=" + new String(new char[64]).replace('\0', '0'));
                 return screen.button("Pair").tap();
             });
             Screen.until(() -> screen.says("Status unavailable"), 9000, "a receiver with another certificate");
