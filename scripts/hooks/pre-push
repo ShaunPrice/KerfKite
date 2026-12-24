@@ -14,7 +14,7 @@ echo "pre-push: ruff"
 "$PY" -m ruff format --check .
 if [ -d build/native ]; then
   echo "pre-push: native self-tests"
-  ctest --test-dir build/native --output-on-failure >/dev/null
+  (cd build/native && ctest --output-on-failure) >/dev/null
 else
   echo "pre-push: build/native is not built; the native self-tests and the tests that need kerfkite-cam are skipped"
 fi
