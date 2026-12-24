@@ -53,6 +53,8 @@ test('nothing is offered without a connection',()=>{
   for(const status of [null,{},{connected:false,state:'Disconnected'}])assert.ok(Object.values(allowed(status)).every(v=>!v));
 });
 test('a confirmation is not for a machine connected since, or without its work zero',()=>{
+  // Disconnected and connected again, by another tab, between two looks at the status.
+  assert.ok(withdrawn({...idle,connections:1},{...idle,connections:2})&&!withdrawn({...idle,connections:1},{...idle,connections:1}));
   assert.ok(withdrawn(idle,{connected:false})&&withdrawn(idle,{...idle,position_lost:true}));
   assert.ok(!withdrawn({},idle)&&!withdrawn(idle,idle)&&!withdrawn({...idle,position_lost:true},{...idle,position_lost:true})&&!withdrawn({},{connected:false}));
 });

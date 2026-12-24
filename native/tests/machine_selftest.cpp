@@ -344,13 +344,21 @@ void feed_hold() {
         finished(rig);
     }
     {
-        // An unacknowledged resume cannot send the next line.
+        // A resume that the controller does not follow cannot send the next line. The job is held again, and another resume answers for it.
         Rig rig("grbl");
+        std::string still;
         run_serial(rig, join({{{0.1, "<Hold:0>", command(rig, "hold")}, {0.1, "ok"}, {0.1, "<Hold:0>", command(rig, "resume")}},
-                              repeat(16, {1, "<Hold:0>"})}),
+                              repeat(16, {1, "<Hold:0>"}),
+                              {{0.1, "<Hold:0>", [&] {
+                                    still = text(rig.status().at("state"));
+                                    CHECK(rig.status().at("error").is_null() && rig.count("M5\n") == 1);
+                                    rig.machine->command("resume", Json::object());
+                                }},
+                               {0.1, "<Run>"}, {0.1, "ok"}, {0.1, "<Idle>"}}}),
                    {"M5", "M5"});
-        CHECK_TEXT(text(rig.status().at("error")), "Resume was not confirmed");
-        CHECK(rig.count("M5\n") == 1);
+        CHECK(still == "Hold");
+        CHECK(rig.count("~") == 2 && rig.count("M5\n") == 2);
+        finished(rig);
     }
     {
         // A feed hold while idle clears before the next job.
@@ -1516,6 +1524,22 @@ void simulated_macros() {
     after({"G2 X10 Y0 I5 J0 F500", "G4 P0"}, 10, 0, 25.4);
     after({"G53 G0 X0"}, -15, 0, 25.4);
     c->disconnect();
+
+    const std::unique_ptr<Machine> m = marlin_machine(MachineOptions());
+    m->connect("simulator");
+    const auto stands = [&](const std::vector<std::string> &lines, double x, double y, double z) {
+        m->start(lines);
+        CHECK(wait_until([&] { return m->status().at("active") == Json(false); }));
+        const Json at = m->setup_report().at("position");
+        CHECK(at.at(0) == Json(x) && at.at(1) == Json(y) && at.at(2) == Json(z));
+    };
+    stands({"G0X5Y2"}, 5, 2, 0);
+    stands({"G01 X10 F500", "G02 X12 Y6 I1 J2"}, 12, 6, 0);
+    stands({"G91", "G0Z3", "G90"}, 12, 6, 3);
+    stands({"G91 G0 X5"}, 12, 6, 3);  // Marlin reads one command on a line
+    stands({"G90", "G28 X"}, 0, 6, 3);
+    stands({"G28"}, 0, 0, 0);
+    m->disconnect();
 }
 
 }  // namespace

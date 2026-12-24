@@ -204,7 +204,10 @@ void add_setup_routes(Studio &studio) {
         s->forget_level();  // work zero moves
         s->device().expect_touch_plate(plate.thickness, plate.wall, plate.radius);
         // A firmware built without the probing move must stop there, not carry on and set a zero it never found.
-        s->device().start_checked(how == "G10" ? in_known_modes(plate.lines) : plate.lines);
+        // The spindle that a macro may have left on is stopped before the cutter is brought down; Marlin has it stopped by M5 alone.
+        std::vector<std::string> program = how == "G10" ? in_known_modes(plate.lines) : plate.lines;
+        if (how != "G10") program.insert(program.begin(), "M5");
+        s->device().start_checked(program);
         json lines = json::array();
         for (const std::string &line : plate.lines) lines.push_back(line);
         json extra = json::object();
