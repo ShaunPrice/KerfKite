@@ -96,10 +96,62 @@ public final class PendantActivityCheck {
         }
     }
 
+    /** The warning that a Stop got no answer stays until something is done about it. */
+    private static void stopWarningStays() throws Exception {
+        try (Receiver receiver = new Receiver()) {
+            Screen screen = new Screen();
+            screen.pair(receiver);
+            receiver.end();
+            screen.tap("Stop");
+            until(() -> screen.says("may not have stopped"), 5000, "a Stop that could not be sent is reported");
+            Thread.sleep(1500);
+            check(Looper.run(() -> screen.says("may not have stopped")), "the next status request took the warning away");
+            screen.leave();
+        }
+        try (Receiver receiver = new Receiver()) {
+            Screen screen = new Screen();
+            screen.pair(receiver);
+            receiver.refusal = 401;
+            Looper.run(() -> { screen.button("Stop").tap(); return null; });
+            until(() -> screen.says("Unpaired"), 3000, "a pairing that ended");
+            check(Looper.run(() -> screen.says("may not have stopped")), "the end of the pairing took the warning away");
+            screen.leave();
+        }
+        // Someone who leaves the screen before the answer is told when they come back.
+        try (Receiver receiver = new Receiver()) {
+            Screen screen = new Screen();
+            screen.pair(receiver);
+            receiver.silent = true;
+            screen.tap("Stop");
+            Looper.run(() -> { screen.activity.pause(); return null; });
+            Thread.sleep(3500);
+            receiver.silent = false;
+            receiver.state = "Run";
+            receiver.active = true;
+            Looper.run(() -> { screen.activity.resume(); return null; });
+            until(() -> screen.says("Machine · Run"), 3000, "the status after coming back");
+            check(Looper.run(() -> screen.says("may not have stopped")), "a Stop that failed while the screen was left was not told");
+            screen.leave();
+        }
+        // The answer to a Stop sent while the status was out of date stays too.
+        try (Receiver receiver = new Receiver()) {
+            Screen screen = new Screen();
+            screen.pair(receiver);
+            receiver.refusal = 500;
+            until(() -> screen.says("Status unavailable"), 5000, "a status that fails");
+            receiver.refusal = 0;
+            screen.tap("Stop");
+            until(() -> screen.says("Machine · Idle"), 3000, "the status after the Stop");
+            check(Looper.run(() -> screen.says("Receiver acknowledged stop.")), "the acknowledgement was cleared at once");
+            screen.leave();
+        }
+    }
+
     private interface Check { void run() throws Exception; }
     public static void main(String[] args) throws Exception {
         boolean passed = true;
-        for (Check one : new Check[]{PendantActivityCheck::stopAgainAfterNoAnswer, PendantActivityCheck::stopWhileLeaving})
+        for (Check one : new Check[]{PendantActivityCheck::stopAgainAfterNoAnswer, PendantActivityCheck::stopWhileLeaving,
+                PendantActivityCheck::stopWarningStays})
             try { one.run(); } catch (AssertionError failed) { passed = false; System.out.println("FAILED " + failed.getMessage()); }
         if (passed) System.out.println("PASS " + checks + " pendant screen checks");
         System.exit(passed ? 0 : 1);

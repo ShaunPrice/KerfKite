@@ -40,8 +40,9 @@ public final class PendantActivity extends Activity {
     private volatile long updated;
     private PendantClient client;
     private JSONObject snapshot;
-    private boolean polling, staleFeedback, startUnresolved;
+    private boolean polling, staleFeedback, startUnresolved, stopUnanswered;
     private String pendingAction;
+    private int sent; // the generation of the last command: its outcome is the one to tell
     private int notices=-1;
     private final Runnable pollTick=this::poll;
     private LinearLayout page,pairFields;
@@ -151,7 +152,7 @@ public final class PendantActivity extends Activity {
     }
     private void forget(String message){
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        ++generation;client=null;updated=0;snapshot=null;pendingAction=null;startUnresolved=false;polling=false;
+        ++generation;client=null;updated=0;snapshot=null;pendingAction=null;startUnresolved=false;polling=stopUnanswered=staleFeedback=false;
         main.removeCallbacksAndMessages(null);link.setText("");pairFields.setVisibility(View.VISIBLE);
         machine.setContentDescription("Machine status: Unpaired");machine.setText("Unpaired");
         position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");attend("");notices=-1;feedback.setText(message);updateControls();
@@ -182,9 +183,11 @@ public final class PendantActivity extends Activity {
         if(disconnect!=null)disconnect.setVisibility(client==null?View.GONE:View.VISIBLE);
     }
     private void stale(String reason){
-        snapshot=null;updated=0;staleFeedback=true;machine.setContentDescription("Live status unavailable");machine.setText("Live status unavailable");
+        snapshot=null;updated=0;machine.setContentDescription("Live status unavailable");machine.setText("Live status unavailable");
         position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");attend("");
-        feedback.setText(reason);updateControls();
+        // That a Stop got no answer matters more than why there is no status now.
+        if(!stopUnanswered){feedback.setText(reason);staleFeedback=true;}
+        updateControls();
     }
     private void showState(JSONObject state){
         if(staleFeedback){feedback.setText("");staleFeedback=false;}
@@ -233,7 +236,7 @@ public final class PendantActivity extends Activity {
                 main.post(()->{
                     if(ticket!=generation || !foreground)return;
                     polling=false;
-                    if(e instanceof PendantClient.PairingExpired)forget(readable(e));
+                    if(e instanceof PendantClient.PairingExpired)forget(stopUnanswered?feedback.getText().toString():readable(e));
                     else{stale("Status unavailable. "+readable(e));schedule(ticket);}
                 });
             }
@@ -278,10 +281,10 @@ public final class PendantActivity extends Activity {
         }
         final String epoch=controlEpoch();
         final long statusTime=updated;
-        final int ticket=++generation;
+        final int ticket=sent=++generation;
         final PendantClient session=client;
         final ExecutorService worker=stop?priority:network;
-        pendingAction=action;polling=false;main.removeCallbacks(pollTick);
+        pendingAction=action;polling=stopUnanswered=staleFeedback=false;main.removeCallbacks(pollTick);
         if("start".equals(action)){
             startUnresolved=true;
             feedback.setText("Start requested. Stop is available while the receiver confirms the job.");
@@ -290,21 +293,26 @@ public final class PendantActivity extends Activity {
         worker.execute(()->{
             // A Stop that was tapped is sent, whatever happened since: another tap, a locked screen, a call.
             if(!stop && (ticket!=generation || !foreground))return;
-            String message;
+            String message;boolean failed=false;
             if(!stop && SystemClock.elapsedRealtime()-statusTime>=FRESH_MS)
                 message="Status expired before sending. Check the current machine state.";
             else try{
                 session.command(action,axis,distance,rate,epoch);
                 message="Receiver acknowledged "+action+".";
             }catch(Exception e){
+                failed=true;
                 message=stop?readable(e)+" The machine may not have stopped. Press Stop again, or use the machine\u2019s own stop.":
                         readable(e)+" Check the machine state before trying another action.";
             }
-            final String result=message;
-            main.post(()->{
-                // A superseding Stop, new pairing, or background transition owns subsequent UI.
-                if(ticket!=generation || !foreground)return;
-                pendingAction=null;updated=0;snapshot=null;feedback.setText(result);updateControls();
+            final String result=message;final boolean unanswered=stop && failed;
+            runOnUiThread(()->{
+                // A superseding Stop, new pairing, or background transition owns subsequent UI. What became of a
+                // Stop is still told to someone who left the screen meanwhile and comes back.
+                if(ticket!=generation || !foreground){
+                    if(stop && ticket==sent && client==session){stopUnanswered=unanswered;feedback.setText(result);}
+                    return;
+                }
+                pendingAction=null;updated=0;snapshot=null;stopUnanswered=unanswered;feedback.setText(result);updateControls();
                 poll(worker); // A delayed ordinary POST cannot obstruct the status check after Stop.
             });
         });

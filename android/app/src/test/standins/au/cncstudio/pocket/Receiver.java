@@ -62,5 +62,7 @@ final class Receiver implements AutoCloseable {
         } catch (Exception gone) { /* the phone gave up */ }
     }
 
-    @Override public void close() throws IOException { socket.close(); }
+    /** The receiver is gone: a connection to it is refused. */
+    void end() throws IOException { socket.close(); }
+    @Override public void close() throws IOException { end(); }
 }
