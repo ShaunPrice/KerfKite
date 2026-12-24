@@ -1,0 +1,3 @@
+# KerfKite project files are data the editors write with LF line ends; a checkout keeps their bytes as they are, so
+# an unchanged project saved by either editor is the same file on every platform.
+*.cncstudio.json -text
