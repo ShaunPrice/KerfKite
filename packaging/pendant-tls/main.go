@@ -49,6 +49,7 @@ import (
 
 const (
 	handshakeTime = 10 * time.Second // as the Python listener's socket timeout
+	answeredTime  = 5 * time.Second  // for the client to close its side once it has the whole answer
 )
 
 // selfSigned makes a certificate signed by its own key (ECDSA P-256) for the hosts, valid from five minutes
@@ -209,6 +210,8 @@ func relay(phone net.Conn, upstream string, limit limits) {
 		if conn, ok := phone.(*tls.Conn); ok {
 			conn.CloseWrite()
 		}
+		// A client whose link has died never closes: it does not keep its place among the connections.
+		phone.SetReadDeadline(time.Now().Add(answeredTime))
 		done <- struct{}{}
 	}()
 	<-done

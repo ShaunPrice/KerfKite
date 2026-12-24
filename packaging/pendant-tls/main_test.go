@@ -247,6 +247,35 @@ func TestStalledConnectionDoesNotBlockOthers(t *testing.T) {
 	}
 }
 
+// A phone whose link dies after its request never closes the connection. Each of its next requests, a Stop
+// among them, is a new one, and must not be refused because the old ones are still counted.
+func TestAnsweredConnectionsMakeRoom(t *testing.T) {
+	address, pin, stop := startRelay(t, "-hosts", "kerfkite-pi", "-max-connections", "2")
+	defer stop()
+	for i := 0; i < 2; i++ {
+		conn, err := pinned(address, pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		io.WriteString(conn, "GET /api/status HTTP/1.1\r\nHost: x\r\n\r\n")
+		if reply, _ := io.ReadAll(conn); !strings.HasSuffix(string(reply), "ok") {
+			t.Fatalf("reply %q", reply)
+		}
+	}
+	for until := time.Now().Add(answeredTime + 5*time.Second); ; time.Sleep(100 * time.Millisecond) {
+		conn, err := pinned(address, pin)
+		if err == nil {
+			if reply := get(t, conn); strings.HasSuffix(reply, "ok") {
+				return
+			}
+		}
+		if time.Now().After(until) {
+			t.Fatal("a request was refused because of connections that had been answered")
+		}
+	}
+}
+
 func TestOperatorCertificate(t *testing.T) {
 	// An operator's certificate and key, as PEM files: served as they are, with no fingerprint announced.
 	directory := t.TempDir()
