@@ -80,7 +80,25 @@ public final class WorkshopActivityCheck {
         screen.leave();
     }
 
+    /** A project can be deleted while another one in the library cannot be read. */
+    private static void deletingBesideADamagedProject() throws Exception {
+        Workshop screen = new Workshop();
+        for (File file : new File(Context.files, "projects").listFiles()) Files.write(file.toPath(), new byte[]{'{'});
+        Looper.run(() -> {
+            screen.button("My projects").tap();
+            Screen.button(Screen.dialog().view, "New project").tap();
+            Screen.dialog().getButton(-1).tap(); // it is named Untitled (2)
+            screen.button("My projects").tap();
+            Screen.button(Screen.dialog().view, "Delete current").tap();
+            Screen.dialog().getButton(-1).tap();
+            return null;
+        });
+        Screen.check(AlertDialog.SHOWN.isEmpty() && !Looper.run(() -> screen.says("Untitled (2)")), "the project could not be deleted");
+        screen.leave();
+    }
+
     public static void main(String[] args) throws Exception {
-        Screen.run("drawing screen checks", WorkshopActivityCheck::decimalComma, WorkshopActivityCheck::deletingOneShape);
+        Screen.run("drawing screen checks", WorkshopActivityCheck::decimalComma, WorkshopActivityCheck::deletingOneShape,
+                WorkshopActivityCheck::deletingBesideADamagedProject);
     }
 }

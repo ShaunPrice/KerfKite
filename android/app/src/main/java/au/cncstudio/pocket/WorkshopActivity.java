@@ -245,7 +245,8 @@ public final class WorkshopActivity extends Activity {
                 .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
             try{
                 DraftLibrary.Entry old=active, replacement=null;Design loaded=null;
-                for(DraftLibrary.Entry next:library.list())if(!next.id.equals(old.id)){replacement=next;loaded=library.load(next);break;}
+                for(DraftLibrary.Entry next:library.list())if(!next.id.equals(old.id))
+                    try{loaded=library.load(next);replacement=next;break;}catch(Exception damaged){/* the next one, then */}
                 if(replacement==null){loaded=new Design();replacement=library.create("Untitled",loaded);}
                 library.delete(old,replacement);activate(replacement,loaded);
             }catch(Exception failure){showError(failure);}
