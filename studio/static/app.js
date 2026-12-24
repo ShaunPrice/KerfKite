@@ -41,7 +41,7 @@ function machiningProject(){window.CNCSolidLinks?.requireCurrent();requireEntere
  * changed, by a project, undo, a preset or the tool library as well, which set the value without an event. */
 const followed=[];
 function follow(id,run){let last;const look=()=>{if($(id).value!==last){last=$(id).value;run();}};followed.push(look);look();}
-function invalidate(){for(const look of followed)look();previewEpoch++;window.stockPreview=null;window.recordHistory?.();preview=null;previewProject=null;$('confirmed').checked=false;$('gcode').textContent='Generate a new preview after editing.';$('summary').textContent=`${objects.length} objects · preview needs generating`;$('playhead').replaceChildren();$('toolpaths').replaceChildren();cancelPhoneArm();}
+function invalidate(){for(const look of followed)look();previewEpoch++;window.stockPreview=null;window.recordHistory?.();preview=null;previewProject=null;$('confirmed').checked=false;$('gcode').textContent='Generate a new preview after editing.';$('summary').textContent=`${objects.length} objects · preview needs generating`;$('playhead').replaceChildren();$('toolpaths').replaceChildren();window.render3D?.();cancelPhoneArm();}
 function drawingPath(paths,height){
  return paths.map(path=>'M'+path.map(([x,y])=>`${x},${height-y}`).join(' L')).join(' ');
 }

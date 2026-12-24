@@ -175,7 +175,7 @@
     const description=`${o.postprocessor} · ${job.mode} · ${o.output_axis} ${angles}° · ${count} posted lines · ${job.segments.length} cutting segments`;
     $('rotaryMetrics').textContent=description;$('rotaryCode').textContent=job.lines.slice(0,120).join('\n')+(count>120?'\n…':'');
     $('summary').textContent=description+' · Wrapped program selected.';$('gcode').textContent=job.lines.join('\n');
-    $('rotaryResult').hidden=false;$('rotaryProgress').value=100;renderToolpaths();drawCylinder();enabled();
+    $('rotaryResult').hidden=false;$('rotaryProgress').value=100;renderToolpaths();window.render3D?.();drawCylinder();enabled();
     report((job.warnings||[]).join(' '));
   });
   run('rotaryExport',()=>{

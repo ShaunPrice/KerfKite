@@ -91,6 +91,12 @@ test('the stock of a job that has changed is not shown as that of the new one',a
  shown=page.press('simulateStock');await page.settle();page.get("add('C',[[[1,1],[5,5]]]);preview=structuredClone(__made);previewProject=JSON.stringify(project())");answered();
  await assert.rejects(shown,/changed/);assert.equal(page.json('window.stockPreview'),null);
 });
+test('the 3D preview is cleared with the toolpath it shows',async()=>{
+ const page=await editor([{name:'A',paths:[square(20)]}],path=>path==='generate'?{lines:['G21'],segments:[[1,1,5,5,-1,null,-1]],bounds:[1,1,5,5],warnings:[],mode:'router'}:undefined);
+ page.set({mode:'router'});page.get('shown=null;render3D=()=>{shown=preview;}');
+ await page.press('preview');assert.equal(page.json('shown.lines.length'),1);
+ page.get('invalidate()');assert.equal(page.json('shown'),null);
+});
 test('the settings of an object are edited without going back to the machine it was set up for',async()=>{
  const page=await editor([{name:'A',paths:[square(20)],operationSettings:{mode:'router',feed:240,depth:3,width:750,height:400,protocol:'marlin',dwell_units:'seconds'}}]);
  page.load('object-properties.js');page.context.CNCToolTabs={open(){}};page.set({width:300,height:200,protocol:'grbl',dwell_units:'',feed:600});page.get('selected=0;draw()');
