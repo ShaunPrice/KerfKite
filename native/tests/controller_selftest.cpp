@@ -8,10 +8,13 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1330,9 +1333,152 @@ void unheard_hold() {
     carried_out(b.firmware, lines);
 }
 
+
+// ---- in any order ---------------------------------------------------------------------------------------------
+
+// Random jobs and commands at random moments, against what has to hold whatever happens: a job is carried out as it is
+// or not at all from where it was stopped, nothing moves or turns after a stop or a fault, and a job that is said to
+// have ended has ended.
+void any_order(unsigned seed) {
+    std::mt19937 random(seed);
+    const auto below = [&](int n) { return static_cast<int>(random() % static_cast<unsigned>(n)); };
+    emulated::GrblSetup setup;
+    setup.homing = below(2);
+    setup.reports_homing = below(2);
+    setup.homing_seconds = 1 + below(5);
+    setup.latency = below(2) ? 0.001 : 0.006;
+    setup.write_seconds = below(4) ? 0.02 : 0.3;
+    GrblBench b(setup, below(4) != 0);
+    b.until([&] { return b.status().at("ready") == Json(true); }, 10);
+    std::vector<std::string> job;
+    size_t from = 0;
+    std::string did;
+    Json notices;
+    bool trouble = false;  // something has happened that may stop a job
+    const auto wrong = [&](const char *what) {
+        ++failures;
+        std::fprintf(stderr, "any_order(%u): %s after%s\n", seed, what, did.substr(did.size() > 300 ? did.size() - 300 : 0).c_str());
+        {
+            Json now = b.status();
+            std::fprintf(stderr, "   firmware %s spindle %d executed %zu+%zu job %zu\n   ", b.firmware.state().c_str(), int(b.firmware.spindle), from, b.firmware.executed.size() - from, job.size());
+            for (const auto &item : now.items()) if (item.key() != "settings" && item.key() != "log") std::fprintf(stderr, "%s=%s ", std::string(item.key()).c_str(), item.value().dump().c_str());
+            const Json &log = now.at("log");
+            for (size_t i = log.size() > 25 ? log.size() - 25 : 0; i < log.size(); ++i) std::fprintf(stderr, "\n      %s", text(log[i]).c_str());
+            std::fprintf(stderr, "\n");
+        }
+    };
+    // Lets time pass; the end of a job, a stop and a hold are looked at when they come.
+    const auto pass = [&](double seconds) {
+        const double end = b.clock.now + seconds;
+        while (b.clock.now < end) {
+            b.pass(0.02);
+            const Json now = b.status();
+            if (now.at("active") == Json(false) && !job.empty()) {
+                bool same = true;
+                std::vector<std::string> bare;
+                for (const std::string &line : job) {
+                    bare.emplace_back();
+                    for (const char c : line)
+                        if (c != ' ') bare.back() += c;
+                }
+                const size_t count = b.firmware.executed.size() - from;
+                for (size_t i = 0; i < count && same; ++i) same = i < bare.size() && b.firmware.executed[from + i] == bare[i];
+                if (!same && text(now.at("error")).compare(0, 6, "error:") != 0) wrong("other lines than the job's");
+                if (now.at("error").is_null() && now.at("notices") == notices) {
+                    if (count != bare.size()) wrong("an unfinished job reported as finished");
+                    if (b.firmware.state() == "Run" || b.firmware.state() == "Jog") wrong("moving at the end of a job");
+                }
+                job.clear();
+            }
+            if (!now.at("error").is_null()) {
+                if (!std::exchange(trouble, true)) wrong("a fault without a cause");
+                // A stop or a fault: at rest a moment later, however long the controller was deaf.
+                b.pass(1.5);
+                const double stood = b.firmware.moved;
+                b.pass(0.5);
+                if (b.firmware.moved != stood) wrong("moving after a stop");
+                if (b.firmware.spindle) wrong("spindle on after a stop");
+            } else if (text(now.at("state")) == "Hold" && did.compare(did.size() - 1, 1, "~") != 0) {
+                const double stood = b.firmware.moved;
+                b.pass(0.2);
+                if (b.firmware.moved != stood && text(b.status().at("state")) == "Hold") wrong("moving in a hold");
+            }
+        }
+    };
+    const auto start = [&](std::vector<std::string> lines, bool checked) {
+        const std::string no = refusal([&] { checked ? b.machine->start_checked(lines) : b.machine->start(lines); });
+        did += no.empty() ? " start" : " (start)";
+        if (!no.empty()) return;
+        job = std::move(lines);
+        from = b.firmware.executed.size();
+        notices = b.status().at("notices");
+    };
+    for (int step = 0; step < 40; ++step) {
+        const auto ask = [&](const char *name, const Json &fields = Json::object()) {
+            const std::string no = refusal([&] { b.command(name, fields); });
+            did += std::string(" ") + (no.empty() ? name : "(" + std::string(name) + ")");
+            return no.empty();
+        };
+        const Json now = b.status();
+        trouble = !now.at("error").is_null() || (trouble && now.at("active") == Json(true));
+        switch (below(16)) {
+        case 0: case 1: case 2: case 3: {
+            std::vector<std::string> lines = {"G21", "G90", "G94", "G54", "G1 F1500", "M3 S1000"};
+            for (int i = 0, n = 1 + below(120); i < n; ++i) {
+                const int kind = below(40);
+                if (kind == 0) lines.push_back("G4 P0." + std::to_string(1 + below(9)));
+                else if (kind < 4) lines.push_back("G10 L20 P1 Z0");
+                else if (kind == 4) lines.push_back("M3 S" + std::to_string(500 + below(500)));
+                else lines.push_back(point(below(3000) / 100.0, below(3000) / 100.0) + (kind < 10 ? " F" + std::to_string(600 + below(3000)) : ""));
+            }
+            if (below(12) == 0) lines.insert(lines.begin() + 6 + below(static_cast<int>(lines.size()) - 6), "G123"), trouble = true;
+            if (below(4)) lines.push_back("M5");
+            start(lines, below(5) == 0);
+            break;
+        }
+        case 4: if (ask("jog", jog(below(2) ? "X" : "Y", below(2) ? 5 : -5, 300 + below(700)))) job.clear(); break;
+        case 5: ask("hold"); break;
+        case 6: ask("resume"); break;
+        case 7: ask("hold"); pass(below(100) / 100.0); ask("resume"); break;
+        case 8: trouble = true; ask("reset"); if (below(3) == 0) ask("reset"); break;
+        case 9: ask(below(2) ? "home" : "unlock"); break;
+        case 10: ask("zero"); break;
+        case 11: did += " door"; b.firmware.open_door(true); pass(below(200) / 100.0); did += " closed"; b.firmware.open_door(false); pass(0.3); ask("resume"); break;
+        case 12: if (below(3) == 0) did += " limit", trouble = true, b.firmware.hit_limit_switch(); break;
+        case 13: { const char button = "!~\x18"[below(3)]; did += std::string(" button") + (button == '\x18' ? "X" : std::string(1, button)); b.firmware.press(button); trouble = trouble || button == '\x18'; break; }
+        case 14: did += " probe"; b.firmware.surface = below(3) ? -2.0 : -500.0; trouble = true; start({"G21", "G91", "G38.2 Z-5 F300", "G10 L20 P1 Z0", "G0 Z2", "G90"}, true); break;
+        default: break;
+        }
+        pass(0.05 + (below(20) ? below(3) ? below(100) / 100.0 : below(500) / 100.0 : 18));
+    }
+    if (b.firmware.overflow || b.firmware.lost) wrong("characters lost");
+    // And from wherever that led, the machine can be brought back and does a job.
+    b.firmware.open_door(false);
+    did += " END";
+    pass(3);
+    if (b.status().at("error").is_null()) {
+        if (text(b.status().at("state")) == "Alarm") refusal([&] { b.command("unlock"); });
+        else refusal([&] { b.command("reset"); });
+    }
+    if (!b.until([&] { return b.status().at("recoverable") == Json(true); }, 15)) wrong("no way back");
+    refusal([&] { b.command("unlock"); });
+    if (!b.state("Idle", 10) || !b.finished(5)) wrong("not idle again");
+    job.clear();
+    start({"G21", "G90", "G1 X3 F1000", "G1 X5", "M5"}, false);
+    if (job.empty()) wrong("no further job");
+    pass(3);
+    if (!job.empty()) wrong("the further job did not end");
+}
+
 }  // namespace
 
-int main() {
+// With two numbers: only any_order, with the seeds from the first to the second.
+int main(int argc, char **argv) {
+    if (argc == 3) {
+        for (int seed = std::atoi(argv[1]); seed <= std::atoi(argv[2]); ++seed) any_order(static_cast<unsigned>(seed));
+        std::printf("%d failed\n", failures);
+        return failures ? 1 : 0;
+    }
     long_cuts();
     short_moves();
     memory_writes();
@@ -1366,6 +1512,7 @@ int main() {
     back_from_a_stop();
     hold_of_a_locked_machine();
     unheard_hold();
+    for (unsigned seed = 1; seed <= 25; ++seed) any_order(seed);
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
