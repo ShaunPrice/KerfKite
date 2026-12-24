@@ -147,11 +147,33 @@ public final class PendantActivityCheck {
         }
     }
 
+    /** A status that is out of date is not shown as if it were live. */
+    private static void oldStatusIsNotShown() throws Exception {
+        try (Receiver receiver = new Receiver()) {
+            Screen screen = new Screen();
+            screen.pair(receiver);
+            receiver.silent = true;
+            screen.tap("X +");
+            until(() -> screen.says("timed out"), 5000, "a jog without an answer");
+            Thread.sleep(1000);
+            check(!Looper.run(() -> screen.says("Machine · Idle")), "a status older than its limit was shown as live");
+            screen.leave();
+        }
+        try (Receiver receiver = new Receiver()) {
+            Screen screen = new Screen();
+            screen.pair(receiver);
+            receiver.silent = true;
+            Looper.run(() -> { screen.activity.pause(); screen.activity.resume(); return null; });
+            check(!Looper.run(() -> screen.says("Machine · Idle")), "the status from before the app was left was shown as live");
+            screen.leave();
+        }
+    }
+
     private interface Check { void run() throws Exception; }
     public static void main(String[] args) throws Exception {
         boolean passed = true;
         for (Check one : new Check[]{PendantActivityCheck::stopAgainAfterNoAnswer, PendantActivityCheck::stopWhileLeaving,
-                PendantActivityCheck::stopWarningStays})
+                PendantActivityCheck::stopWarningStays, PendantActivityCheck::oldStatusIsNotShown})
             try { one.run(); } catch (AssertionError failed) { passed = false; System.out.println("FAILED " + failed.getMessage()); }
         if (passed) System.out.println("PASS " + checks + " pendant screen checks");
         System.exit(passed ? 0 : 1);

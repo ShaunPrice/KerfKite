@@ -38,6 +38,7 @@ public final class PendantActivity extends Activity {
     private volatile int generation;
     private volatile boolean foreground;
     private volatile long updated;
+    private long shown; // when the status on the screen was read; 0 when none is shown
     private PendantClient client;
     private JSONObject snapshot;
     private boolean polling, staleFeedback, startUnresolved, stopUnanswered;
@@ -152,7 +153,7 @@ public final class PendantActivity extends Activity {
     }
     private void forget(String message){
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        ++generation;client=null;updated=0;snapshot=null;pendingAction=null;startUnresolved=false;polling=stopUnanswered=staleFeedback=false;
+        ++generation;client=null;updated=shown=0;snapshot=null;pendingAction=null;startUnresolved=false;polling=stopUnanswered=staleFeedback=false;
         main.removeCallbacksAndMessages(null);link.setText("");pairFields.setVisibility(View.VISIBLE);
         machine.setContentDescription("Machine status: Unpaired");machine.setText("Unpaired");
         position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");attend("");notices=-1;feedback.setText(message);updateControls();
@@ -182,9 +183,13 @@ public final class PendantActivity extends Activity {
         for(Map.Entry<Button,String> entry:commands.entrySet())entry.getKey().setEnabled(rules.permitted(entry.getValue()));
         if(disconnect!=null)disconnect.setVisibility(client==null?View.GONE:View.VISIBLE);
     }
-    private void stale(String reason){
-        snapshot=null;updated=0;machine.setContentDescription("Live status unavailable");machine.setText("Live status unavailable");
+    /** No status is shown any more: what the machine did last is not what it is doing. */
+    private void blank(){
+        shown=0;machine.setContentDescription("Live status unavailable");machine.setText("Live status unavailable");
         position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");attend("");
+    }
+    private void stale(String reason){
+        snapshot=null;updated=0;blank();
         // That a Stop got no answer matters more than why there is no status now.
         if(!stopUnanswered){feedback.setText(reason);staleFeedback=true;}
         updateControls();
@@ -229,7 +234,7 @@ public final class PendantActivity extends Activity {
                 JSONObject state=session.status();
                 main.post(()->{
                     if(ticket!=generation || !foreground)return;
-                    polling=false;snapshot=state;updated=SystemClock.elapsedRealtime();
+                    polling=false;snapshot=state;updated=shown=SystemClock.elapsedRealtime();
                     showState(state);updateControls();schedule(ticket);
                 });
             }catch(Exception e){
@@ -246,7 +251,9 @@ public final class PendantActivity extends Activity {
         main.removeCallbacks(pollTick);main.postDelayed(pollTick,1000);
         long sample=updated;
         if(sample>0)main.postDelayed(()->{
+            // While a command waits for its answer the status goes, and what is said about the command stays.
             if(ticket==generation && sample==updated && !fresh())stale("Waiting for a fresh receiver status.");
+            else if(sample==shown)blank();
         },FRESH_MS);
     }
 
@@ -322,6 +329,7 @@ public final class PendantActivity extends Activity {
         screenAwake.pause();
         foreground=false;++generation;updated=0;snapshot=null;polling=false;pendingAction=null;main.removeCallbacksAndMessages(null);
         if(confirm!=null && confirm.isShowing())confirm.dismiss();
+        if(client!=null)blank();
         updateControls();super.onPause();
     }
     @Override protected void onDestroy(){client=null;network.shutdownNow();priority.shutdown();super.onDestroy();}
