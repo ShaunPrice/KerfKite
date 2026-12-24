@@ -1228,9 +1228,12 @@ void marlin_touch_plate() {
 void switched_off() {
     // A controller with a USB port of its own, switched off and on between two connections: nobody hears its banner, and
     // it counts from where it stands. One that kept its power still knows where it is.
+    // One set to $10=0 gives its position in work coordinates, and where their zero is now and then.
+    for (const bool work : {false, true})
     for (const char *how : {"kept", "off", "off, and stopped", "in a job"}) {
         const bool stopped = std::string(how) == "off, and stopped", job = std::string(how) == "in a job";
         Unplugged<emulated::Grbl> b{emulated::GrblSetup()};
+        if (work) b.firmware.written[10] = 0;
         const auto does = [&](const std::vector<std::string> &lines) {
             b.machine->start(lines);
             return b.until([](const Json &state) { return state.at("active") == Json(false); });

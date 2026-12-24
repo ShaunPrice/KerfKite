@@ -575,7 +575,7 @@ public:
         forget_readback();
         zero_.letters("XYZABCUVW");
         banner_.reset();
-        ever_ready_ = false;
+        ever_ready_ = placed_ = false;
         stopped_by_.reset();
         reset_at_.reset();
         partial_.clear();
@@ -855,6 +855,16 @@ private:
             const std::string axis(item.key());
             if (out.contains(axis)) out[axis] = out[axis].get<double>() - item.value().get<double>();
         }
+        return out;
+    }
+
+    // X, Y and Z of the machine position; empty until a controller that reports work coordinates ($10=0) has said where their zero is.
+    std::vector<double> machine_position() const {
+        std::vector<double> out;
+        if (position_.is_null()) return out;
+        const bool work = position_.at("basis") == json("WPos");
+        if (work && work_offset_.is_null()) return out;
+        for (const char *axis : {"x", "y", "z"}) out.push_back(position_.at(axis).get<double>() + (work ? work_offset_.at(axis).get<double>() : 0));
         return out;
     }
 
@@ -1193,7 +1203,10 @@ private:
     void now_ready() {
         // It stands where one without homing counts from after it was switched on. A controller with a USB port of its own has
         // said its banner before this connection: work zero is then elsewhere on the machine than it was set.
-        if (!ever_ready_ && at_start_ && !was_at_start_ && settings_.contains("22") && settings_["22"] == json(0.0)) zero_.lose();
+        if (!placed_ && !machine_position().empty()) {
+            placed_ = true;
+            if (at_start_ && !was_at_start_ && settings_.contains("22") && settings_["22"] == json(0.0)) zero_.lose();
+        }
         ready_ = ever_ready_ = true;
     }
 
@@ -1258,7 +1271,6 @@ private:
                 if (starts(part, "MPos:") || starts(part, "WPos:")) {
                     const std::vector<double> values = millimetres(part);
                     if (values.size() >= 3 && values.size() <= 9) {
-                        at_start_ = part[0] == 'M' && values[0] == 0 && values[1] == 0 && values[2] == 0;
                         position_count_ = axes_ = static_cast<int>(values.size());
                         json position = json::object();
                         for (size_t k = 0; k < values.size(); ++k) position[std::string(1, names[k])] = values[k];
@@ -1275,6 +1287,8 @@ private:
                     }
                 }
             }
+            const std::vector<double> stands = machine_position();
+            at_start_ = !stands.empty() && std::all_of(stands.begin(), stands.end(), [](double v) { return std::fabs(v) < 1e-6; });
             reported_ = reported == "Door" ? parts[0] : reported;
             if (reported == "Run" || reported == "Jog" || reported == "Home" || reported == "Check") moving_at_ = now;
             if (reported == "Alarm" && active_ && !recovering()) {
@@ -1493,6 +1507,7 @@ private:
     WorkZero zero_;
     int axes_ = 3;  // as many as its last whole report had
     bool at_start_ = false, was_at_start_ = false;  // its last report gave 0 on X, Y and Z; that of the connection before
+    bool placed_ = false;  // it was looked at, once in a connection, whether it stands there
     json work_offset_;
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;
