@@ -1287,6 +1287,11 @@ void http_server() {
     const std::string host = "Host: 127.0.0.1:" + std::to_string(port) + "\r\n";
     CHECK_TEXT(round_trip(port, "GET /api/session HTTP/1.1\r\n" + host + "\r\n"), "HTTP/1.1 200 OK");
     CHECK_TEXT(round_trip(port, "GET /api/session HTTP/1.1\r\n" + host + "\r\n"), "\"token\":\"" + studio.token() + "\"");
+    // Another site cannot put the editor, whose buttons move a machine, in a frame under its own page.
+    for (const char *path : {"/", "/app.js", "/api/session", "/none"}) {
+        CHECK_TEXT(round_trip(port, std::string("GET ") + path + " HTTP/1.1\r\n" + host + "\r\n"), "\r\nContent-Security-Policy: frame-ancestors 'self'\r\n");
+        CHECK_TEXT(round_trip(port, std::string("GET ") + path + " HTTP/1.1\r\n" + host + "\r\n"), "\r\nX-Frame-Options: SAMEORIGIN\r\n");
+    }
     const std::string head = round_trip(port, "HEAD /app.js HTTP/1.1\r\n" + host + "\r\n");
     CHECK_TEXT(head, "Content-Type: text/javascript");
     CHECK(head.find("\r\n\r\n") + 4 == head.size());  // no body

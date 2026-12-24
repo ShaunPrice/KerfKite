@@ -187,6 +187,10 @@ http::Response Studio::handle(const http::Request &request) {
     }();
     take_own_rules();
     http::Response response = dispatch(request);
+    // No other site may show the editor in a frame of its own and have its buttons pressed unseen.
+    response.set("Content-Security-Policy", "frame-ancestors 'self'");
+    response.set("X-Frame-Options", "SAMEORIGIN");
+    response.set("X-Content-Type-Options", "nosniff");
     const std::vector<std::string> rules = take_own_rules();
     if (parity && !rules.empty()) {
         std::string named;
