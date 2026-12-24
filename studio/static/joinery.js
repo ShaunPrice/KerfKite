@@ -295,7 +295,7 @@ $('inlayMake').onclick=task(async()=>{
    message(`V inlay added: a pocket ${depth} mm deep and a mirrored plug that goes in ${start} mm, leaving ${size.glue.toFixed(2)} mm for glue under it and ${above} mm standing out to cut away.${floorFits?'':' The pocket is too narrow for the clearing cutter, so the V-bit cuts all of it.'} The clearing and carving use different cutters: use Manual tool changes for a file for each. The original shape is unchanged: turn its output off if it should not be cut.`);
    return;
  }
- const clearance=Number($('inlayClearance').value);
+ requireEntered(['inlayClearance']);const clearance=Number($('inlayClearance').value);
  if(!(clearance>=0&&clearance<=2))throw Error('Clearance must be between 0 and 2 mm');
  // What the cutter can reach inside the shape, then smaller by the clearance: the plug that fits the pocket.
  const reach=await api('geometry',{action:'offset',objects:[{paths:o.paths}],distance:-tool/2});
@@ -312,7 +312,7 @@ $('inlayMake').onclick=task(async()=>{
  message('Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is unchanged: turn its output off if it should not be cut.');
 });
 $('nestApply').onclick=task(()=>{
- const gap=Number($('nestGap').value),margin=Number($('nestMargin').value);
+ requireEntered(['nestGap','nestMargin']);const gap=Number($('nestGap').value),margin=Number($('nestMargin').value);
  if(!(margin>=0&&margin<=100))throw Error('The margin must be between 0 and 100 mm');
  const indices=objects.map((o,i)=>o.output===false?-1:i).filter(i=>i>=0);
  if(!indices.length)throw Error('There are no objects with output on to nest');

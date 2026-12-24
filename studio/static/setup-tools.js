@@ -128,6 +128,7 @@ $('setupProbeAxes').onchange=()=>{$('setupProbeCorner').hidden=$('setupProbeAxes
 $('setupProbeRun').onclick=task(async()=>{
  if(!$('setupProbeConfirmed').checked)throw Error('Confirm the plate setup first');
  const axes=$('setupProbeAxes').value,request={confirmed:true,axes,thickness:Number($('setupProbeThickness').value),feed:Number($('setupProbeFeed').value)};
+ if(axes==='xyz')requireEntered(['setupProbeWall']);  // 0 is a plate without a wall, and moves X and Y zero
  if(axes==='xyz')Object.assign(request,{wall:Number($('setupProbeWall').value),tool_diameter:Number($('setupProbeTool').value),inset:Number($('setupProbeInset').value)});
  await api('setup/probe',request);
  $('setupProbeConfirmed').checked=false;$('setupProbeState').textContent='Probing; keep clear of the machine';

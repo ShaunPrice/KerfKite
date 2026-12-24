@@ -89,3 +89,11 @@ test('the corner probe is offered the cutter of the job, however it was chosen',
   // What is typed here stays until the job's cutter changes.
   page.$('setupProbeTool').value='3.2';page.get('invalidate()');assert.equal(probe(),3.2);
 });
+test('an emptied plate wall, clearance or gap is asked for, not taken as 0',async()=>{
+  const asked=[],square=[[20,20],[60,20],[60,60],[20,60],[20,20]];
+  const page=new (require('./web-page.cjs').Page)({files:['setup-tools.js','joinery.js'],server:path=>{asked.push(path);if(path==='setup/probe')throw Error('it was sent');return path==='geometry'?{paths:[square]}:undefined;}});await page.settle();
+  page.set({width:300,height:200,setupProbeAxes:'xyz',setupProbeWall:'',inlayKind:'straight',inlayTool:3,inlayClearance:'',nestGap:'',nestMargin:2,nestTurns:'none'});page.$('setupProbeConfirmed').checked=true;
+  page.context.__leaf={name:'Leaf',paths:[square]};page.get('objects=[__leaf];selected=0;invalidate()');asked.length=0;
+  for(const id of ['setupProbeRun','inlayMake','nestApply'])await assert.rejects(page.press(id),/Enter a number for/,id);
+  assert.deepEqual(asked,[]);assert.equal(page.json('objects.length'),1);
+});

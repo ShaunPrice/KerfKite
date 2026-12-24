@@ -22,8 +22,8 @@ if(!r.ok)throw Error(result.error||'Request failed');return result;}
 function task(fn){return async()=>{try{await fn();}catch(e){message(e.message,true);}};}
 function editorSettings(){const p={};for(const k of fields)p[k]=['mode','protocol','operation','dwell_units','lead_shape','laser_pattern','router_entry','pen_lift'].includes(k)?$(k).value:Number($(k).value);return p;}
 // An emptied field reads as 0, which is a setting of its own: no peck, no kerf, no pause. A job is made only of what was entered.
-function requireEntered(){
- for(const k of fields){
+function requireEntered(ids=fields){
+ for(const k of ids){
   const field=$(k);if(field.value!==''||field.type!=='number'||field.closest('.tool-panel [hidden]'))continue;  // a field of another mode is not in use
   throw Error(`Enter a number for "${field.closest('label')?.firstChild.textContent.trim()||k}"`);
  }
