@@ -954,7 +954,7 @@ private:
         }
         if (now - last_status_ > 3) {
             fault("Status timeout; job aborted");
-        } else if (!held_since_ && !(resume_requested_at_ && reported_ == "Hold")) {
+        } else if (!held_since_ && !(resume_requested_at_ && (reported_ == "Hold" || reported_ == "Tool"))) {
             // An acknowledgement may wait for every move before it: M5 is answered when the cut has ended. The
             // controller is overdue when it neither answers nor says it is moving.
             const double answered = std::max(sent_at_, moving_at_), drained = std::max(drain_after_, moving_at_);
@@ -1095,8 +1095,9 @@ private:
         return true;
     }
 
-    std::string motion_status(const std::string &status, double now) {
-        const std::string motion = split(status, ':')[0];
+    std::string motion_status(const std::string &reported, double now) {
+        // grblHAL waits for the tool of an M6 to be changed, and goes on with a cycle start, as from a hold.
+        const std::string status = reported == "Tool" ? "Hold" : reported, motion = split(status, ':')[0];
         if (resume_requested_at_) {
             if (motion == "Run" || motion == "Idle") {
                 resume_requested_at_.reset();

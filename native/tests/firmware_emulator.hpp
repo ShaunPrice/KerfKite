@@ -9,6 +9,7 @@
 #ifndef KERFKITE_TESTS_FIRMWARE_EMULATOR_HPP
 #define KERFKITE_TESTS_FIRMWARE_EMULATOR_HPP
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -216,6 +217,7 @@ struct GrblSetup {
     double max_speed = 5000 / 60.0;
     bool restarts = true;         // resets itself after restoring its settings, as Grbl does
     bool rotary = false;          // a fourth axis, A, in its reports and settings
+    bool changes_tools = false;   // grblHAL: M6 waits in the state "Tool" for a cycle start
     std::vector<std::string> banner = {"", "Grbl 1.1h ['$' for help]"};
 };
 
@@ -254,7 +256,7 @@ public:
     int unheard = 0;               // resets that arrived while it was deaf
 
 private:
-    enum class Wait { None, Room, Sync, Dwell, Probe, Home, Critical };
+    enum class Wait { None, Room, Sync, Dwell, Probe, Home, Critical, Tool };
 
     void boot() {
         rx_.clear();
@@ -280,7 +282,7 @@ private:
         if (moving) {
             reply(state_ == "Home" ? "ALARM:6" : "ALARM:3");
             state_ = "Alarm";
-        } else if (state_ == "Hold" || state_ == "Door") {
+        } else if (state_ == "Hold" || state_ == "Door" || state_ == "Tool") {
             state_ = "Idle";
         }
         boot();
@@ -344,7 +346,8 @@ private:
             else if (state_ == "Home") held_ = true;  // Grbl looks at it when it has finished
         } else if (c == '~') {
             ++resumes;
-            if (state_ == "Hold" && !stopping_) state_ = plan_.empty() ? "Idle" : "Run";
+            if (state_ == "Tool") state_ = "Idle";
+            else if (state_ == "Hold" && !stopping_) state_ = plan_.empty() ? "Idle" : "Run";
             else if (state_ == "Door" && !stopping_ && !door_) door_opened_ = false, state_ = plan_.empty() ? "Idle" : "Run";
         } else {
             return false;
@@ -405,7 +408,7 @@ private:
             asked_ = false;
             status();
         }
-        if (state_ == "Hold" || state_ == "Door") return;  // the main loop stands in the suspend loop
+        if (state_ == "Hold" || state_ == "Door" || state_ == "Tool") return;  // the main loop stands in the suspend loop
         if (state_ == "Run" || state_ == "Jog") {
             const bool any = !plan_.empty();
             travel();
@@ -425,6 +428,10 @@ private:
             if (!plan_.empty()) return;
             wait_ = Wait::None;
             synced();
+            return;
+        case Wait::Tool:
+            wait_ = Wait::None;
+            done();
             return;
         case Wait::Dwell:  // or the EEPROM being written, which ends before the acknowledgement
             if (now < until_) return;
@@ -574,6 +581,11 @@ private:
                 wait_ = Wait::Probe;
                 return;
             }
+        }
+        if (setup_.changes_tools && std::find(m.begin(), m.end(), 6) != m.end()) {
+            state_ = "Tool";
+            wait_ = Wait::Tool;
+            return;
         }
         for (const double code : m) spindle = code == 3 || code == 4 ? true : code == 5 ? false : bool(spindle);
         if (w.count('F')) feed_ = w.at('F') * unit() / 60;

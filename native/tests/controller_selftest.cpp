@@ -1340,6 +1340,22 @@ void held_while_resuming() {
     carried_out(b.firmware, lines);
 }
 
+void tool_change() {
+    // A macro with M6 on a grblHAL that waits for the operator to change the tool: Resume answers for it, whenever.
+    emulated::GrblSetup setup;
+    setup.changes_tools = true;
+    GrblBench b(setup);
+    CHECK(b.ready());
+    const std::vector<std::string> lines = {"G90", "G0 Z20", "T2 M6", "G0 X10", "M5"};
+    b.machine->start(lines);
+    b.pass(60);
+    CHECK(text(b.status().at("state")) == "Hold" && b.status().at("error").is_null() && b.status().at("active") == Json(true));
+    CHECK(b.firmware.at[0] == 0);
+    CHECK(refusal([&] { b.command("resume"); }).empty());
+    CHECK(b.finished(10) && b.status().at("error").is_null() && b.firmware.resets == 0);
+    carried_out(b.firmware, lines);
+}
+
 void hold_of_a_locked_machine() {
     for (const bool during : {false, true}) {
         // Hold, pressed before or while the machine homes, neither stops the homing nor is taken for a hold that failed.
@@ -1696,6 +1712,7 @@ int main(int argc, char **argv) {
     back_from_a_stop();
     opened_while_resuming();
     held_while_resuming();
+    tool_change();
     hold_of_a_locked_machine();
     unheard_hold();
 #ifndef _WIN32
