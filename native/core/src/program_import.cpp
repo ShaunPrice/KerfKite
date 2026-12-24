@@ -337,7 +337,11 @@ std::string without_comments(const std::string &text) {
 }
 
 // A line without its comments, upper-cased. Those in parentheses go first: a ; inside one ends nothing.
-std::string statement_of(const std::string &line) { return upper(split(without_comments(line), ';')[0]); }
+std::string statement_of(const std::string &line) {
+    const size_t open = line.find('('), semicolon = line.find(';');
+    if (open < semicolon && semicolon != std::string::npos) own_rule("a semicolon after a parenthesis in an imported program");
+    return upper(split(without_comments(line), ';')[0]);
+}
 
 struct Word {
     size_t begin, end;
@@ -497,6 +501,7 @@ json gcode(const std::string &text, double default_scale) {
         }
         const bool known = position[0] && position[1] && target[0] && target[1];
         if (motion == 0 || idle || stopped) {
+            if (motion != 0) own_rule("feed moves with the beam or spindle off in an imported program");
             travelled = travelled || (motion != 0 && known);
             flush();
         } else if (!known) {
