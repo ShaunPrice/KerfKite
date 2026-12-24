@@ -147,7 +147,7 @@ levelled = cam('level', {'lines': level_job['lines'], 'height_map': surface, 'ma
 check(
     'probe plan, surface and levelled program',
     (len(plan['lines']), len(levelled), digest('\n'.join(plan['lines'] + levelled) + repr(floats(surface['offsets'])))),
-    (356, 367, 'c8dc676458939e8a'),
+    (359, 367, '39b937f396137c0f'),
 )
 
 # The polygon kernel's operations: an inside and an outside offset, a pocket and a cross-hatch fill at 33.3 degrees.

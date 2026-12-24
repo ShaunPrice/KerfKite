@@ -25,7 +25,7 @@ function show(){
  $('tileState').textContent=`${plan.tiles.length} tiles with cutting in a grid of ${plan.columns} × ${plan.rows}, each ${plan.tile_width} × ${plan.tile_height} mm. The job spans X${plan.bounds[0].toFixed(1)} to X${plan.bounds[2].toFixed(1)} and Y${plan.bounds[1].toFixed(1)} to Y${plan.bounds[3].toFixed(1)}.`;
  for(const tile of plan.tiles){
    const row=document.createElement('div');row.className='buttons';row.dataset.tile=`${tile.column},${tile.row}`;
-   const label=document.createElement('span');label.textContent=`Column ${tile.column+1}, row ${tile.row+1} · from X${tile.origin[0]} Y${tile.origin[1]} · ${tile.cut_length.toFixed(0)} mm of cutting`;
+   const label=document.createElement('span');label.textContent=`Column ${tile.column+1}, row ${tile.row+1} · from X${tile.origin[0]} Y${tile.origin[1]} · ${tile.cut_length.toFixed(0)} mm of cutting${tile.holes?` and ${tile.holes} hole${tile.holes===1?'':'s'}`:''}`;
    const save=document.createElement('button');save.type='button';save.textContent='Export';
    save.onclick=task(()=>{fresh();download(name(tile),tile.lines.join('\n')+'\n');});
    const run=document.createElement('button');run.type='button';run.textContent='Run this tile';

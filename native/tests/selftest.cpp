@@ -252,6 +252,43 @@ static double to_walls(const json &contours, double px, double py) {
     return nearest;
 }
 
+// The passes a depth of cut is taken in: as many as it holds steps, and none twice for a quotient a hair over.
+static void depth_passes() {
+    for (const auto &given : std::vector<std::array<double, 3>>{{2.1, 0.7, 3}, {9.8, 0.7, 14}, {4.2, 0.3, 14}, {1.2, 0.5, 3}, {1, 0.1, 10}, {0.9, 0.3, 3}, {2.101, 0.7, 4}}) {
+        json project = json::parse(R"({"mode":"router","width":100,"height":100,"feed":600,"power":1000,"paths":[[[10,10],[20,10]]]})");
+        project["depth"] = given[0], project["step"] = given[1];
+        const Job job = generate(project);
+        std::string last;
+        std::size_t passes = 0;
+        bool deeper = true;
+        for (const std::string &line : job.lines)
+            if (line.rfind("G1 Z", 0) == 0) deeper = deeper && line != last, last = line, ++passes;
+        expect(passes == static_cast<std::size_t>(given[2]) && deeper, "the passes of a depth of " + text::repr(given[0]) + " in steps of " + text::repr(given[1]));
+        take_own_rules();
+    }
+}
+
+// A hatch draws each of its rows once: a height that is a whole number of rows does not repeat the last.
+static void hatch_rows() {
+    for (const auto &given : std::vector<std::array<double, 3>>{{31.9, 9.3, 0}, {49.1, 11.1, 0}, {10, 10, 0}, {31.2, 9.3, 90}}) {
+        json project = json::parse(R"({"mode":"laser","operation":"fill","width":100,"height":100,"feed":1000,"power":500,"interval":0.1})");
+        const double low = given[0], high = given[0] + given[1];
+        project["hatch_angle"] = given[2];
+        project["paths"] = given[2] == 0 ? json::array({json::array({json::array({10, low}), json::array({20, low}), json::array({20, high}), json::array({10, high}), json::array({10, low})})})
+                                         : json::array({json::array({json::array({low, 10}), json::array({high, 10}), json::array({high, 20}), json::array({low, 20}), json::array({low, 10})})});
+        const Job job = generate(project);
+        const std::size_t along = given[2] == 0 ? 1 : 0;
+        std::vector<double> rows;
+        for (const auto &path : job.prepared_paths) rows.push_back(path[0][along]);
+        std::sort(rows.begin(), rows.end());
+        bool apart = true;
+        for (std::size_t i = 1; i < rows.size(); ++i) apart = apart && std::fabs(rows[i] - rows[i - 1] - 0.1) < 1e-5;
+        expect(rows.size() == static_cast<std::size_t>(std::lround(given[1] / 0.1)) + 1 && apart && std::fabs(rows.front() - low) < 1e-5 && std::fabs(rows.back() - high) < 1e-5,
+               "the rows of a hatch " + text::repr(given[1]) + " mm high");
+        take_own_rules();
+    }
+}
+
 // Whether a point is in the pocket: inside an odd number of its contours.
 static bool in_pocket(const json &contours, double px, double py) {
     bool inside = false;
@@ -753,7 +790,7 @@ static void rotary() {
                "G1 C57.295780 Z40.000000 X-0.500000 F10.000000000\nG0 X3.000000\nG0 X3.000000\n"
                "G0 C19.098593 Z20.000000\nG1 X-0.250000 F61.538461538\n"
                "G1 C57.295780 Z20.000000 X-0.500000 F10.125771076\n"
-               "G1 C57.295780 Z40.000000 X-1.000000 F9.996876464\nG0 X3.000000\nM5\nG94 F200.000000\n",
+               "G1 C57.295780 Z40.000000 X-1.000000 F9.996876464\nG0 X3.000000\nM5\nG94 F200.000000\nM30\n",
            "a job with depths on C for LinuxCNC, in a fixture");
     expect(relief.at("rotary").at("angle_bounds").dump() == "[19.098593171027442,57.29577951308233]" &&
                relief.at("rotary").at("radial_bounds").dump() == "[-1.0,3.0]" &&
@@ -1835,9 +1872,9 @@ int main() {
     // Probe levelling: a plan over the job, a tilted plane as the probed surface, and the job following it.
     const json plan = probe_plan(json{{"bounds", job.bounds}, {"width", 100}, {"height", 50}, {"zero", true}});
     expect(plan["grid"] == json::parse(R"({"x0":8.0,"y0":8.0,"dx":7.25,"dy":8.0,"columns":3,"rows":4})"), "the probe grid");
-    expect(plan["lines"].size() == 4 + 3 * 12 + 1 && plan["lines"][2] == "M5" && plan["lines"][4] == "G0 X8.000 Y8.000" &&
-               plan["lines"][5] == "G38.2 Z-1.000 F25.0" && plan["lines"][6] == "G10 L20 P1 Z0.000" &&
-               plan["lines"][8] == "G0 X15.250 Y8.000" && plan["order"][3] == json::parse("[2,1]"),
+    expect(plan["lines"].size() == 7 + 3 * 12 + 1 && plan["lines"][4] == "G54" && plan["lines"][5] == "M5" && plan["lines"][7] == "G0 X8.000 Y8.000" &&
+               plan["lines"][8] == "G38.2 Z-1.000 F25.0" && plan["lines"][9] == "G10 L20 P1 Z0.000" &&
+               plan["lines"][11] == "G0 X15.250 Y8.000" && plan["order"][3] == json::parse("[2,1]"),
            "the probing program");
     json reports = json::array();
     for (const json &point : plan["points"]) {
@@ -1864,6 +1901,8 @@ int main() {
     }
 
     self_crossing();
+    depth_passes();
+    hatch_rows();
     helical_entries();
     v_carving();
     circuit_boards();

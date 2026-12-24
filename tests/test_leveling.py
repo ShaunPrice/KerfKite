@@ -53,11 +53,12 @@ class ProbePlanTests(unittest.TestCase):
     def test_program_probes_each_point_once_back_and_forth(self):
         plan = leveling.probe_plan({**REQUEST, 'clearance': 3, 'depth': 0.5, 'feed': 40})
         grid, lines = plan['grid'], plan['lines']
-        self.assertEqual(lines[:4], ['G21', 'G90', 'M5', 'G0 Z3.000'])  # the spindle is off before any move
-        self.assertEqual(len(lines), 4 + 3 * len(plan['points']))
+        # In the work offset the job is cut in, and the spindle is off before any move.
+        self.assertEqual(lines[:7], ['G21', 'G90', 'G17', 'G94', 'G54', 'M5', 'G0 Z3.000'])
+        self.assertEqual(len(lines), 7 + 3 * len(plan['points']))
         for index, (x, y) in enumerate(plan['points']):
             self.assertEqual(
-                lines[4 + 3 * index : 7 + 3 * index], [f'G0 X{x:.3f} Y{y:.3f}', 'G38.2 Z-0.500 F40.0', 'G0 Z3.000']
+                lines[7 + 3 * index : 10 + 3 * index], [f'G0 X{x:.3f} Y{y:.3f}', 'G38.2 Z-0.500 F40.0', 'G0 Z3.000']
             )
         self.assertEqual(
             sorted(map(tuple, plan['order'])),
@@ -73,9 +74,15 @@ class ProbePlanTests(unittest.TestCase):
         zeroed = leveling.probe_plan({**REQUEST, 'zero': True})
         plate = leveling.probe_plan({**REQUEST, 'zero': True, 'plate': 1.5})
         self.assertNotIn('G10', ' '.join(plain['lines']))
-        self.assertEqual(zeroed['lines'][:8], plain['lines'][:6] + ['G10 L20 P1 Z0.000', 'G0 Z2.000'])
-        self.assertEqual(zeroed['lines'][8:], plain['lines'][7:])  # only the first point sets zero
-        self.assertEqual(plate['lines'][6], 'G10 L20 P1 Z1.500')
+        self.assertEqual(zeroed['lines'][:11], plain['lines'][:9] + ['G10 L20 P1 Z0.000', 'G0 Z2.000'])
+        self.assertEqual(zeroed['lines'][11:], plain['lines'][10:])  # only the first point sets zero
+        self.assertEqual(plate['lines'][9], 'G10 L20 P1 Z1.500')
+        # After that contact the tool is at the plate's thickness: a lower clearance would drive it into the plate.
+        thick = leveling.probe_plan({**REQUEST, 'zero': True, 'plate': 12, 'clearance': 12.5})
+        self.assertEqual(thick['lines'][9:11], ['G10 L20 P1 Z12.000', 'G0 Z12.500'])
+        for clearance in (2, 12, 12.4):
+            with self.assertRaisesRegex(ValueError, 'more than the touch plate'):
+                leveling.probe_plan({**REQUEST, 'zero': True, 'plate': 12, 'clearance': clearance})
         for key in ('points', 'order', 'grid'):
             self.assertEqual(zeroed[key], plain[key])
 
@@ -259,6 +266,20 @@ class LevelProgramTests(unittest.TestCase):
         for x, y, z in self.moves(out):
             self.assertAlmostEqual(z, -0.1 + 0.01 * x - 0.004 * y - zero, delta=0.0011)  # a plane is followed exactly
         self.assertEqual(out[-2:], job['lines'][-2:])
+
+    def test_a_job_probed_to_its_own_bounds_can_be_levelled(self):
+        # The program rounds its coordinates to thousandths, here a little past the bounds the grid was laid on.
+        project = dict(
+            mode='router', protocol='grbl', width=100, height=80, feed=600, plunge=80, power=12000, safe=4, depth=0.2, step=0.2,
+            paths=[[[10.0006, 10.0004], [40.0006, 30.0006]]],
+        )  # fmt: skip
+        job = generate(project)
+        plan = leveling.probe_plan({'width': 100, 'height': 80, 'bounds': job['bounds'], 'margin': 0, 'spacing': 10})
+        surface = probed(plan, lambda x, y: 0.01 * x)
+        lines = leveling.level(job['lines'], surface)['lines']
+        self.assertIn('G1 Z-0.200 F80.0', lines)
+        with self.assertRaisesRegex(ValueError, 'outside the probed area'):
+            leveling.level([line.replace('X40.001', 'X40.003') for line in job['lines']], surface)
 
 
 @unittest.skipUnless(HAS_CORE, 'kerfkite-cam is not built: set KERFKITE_CAM or build native/ into build/native')
