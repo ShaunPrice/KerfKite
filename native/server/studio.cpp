@@ -194,7 +194,7 @@ http::Allowance Studio::body_limit(const http::Request &request) const {
     const std::string *given = request.header("x-studio-token");
     const bool ours = given && same_secret(*given, token_);
     if (request.path == "/api/simulate") return {request.media_type() == kStockMedia ? kStockBinary : kStockJson, ours};
-    return {kMaxContent, ours};
+    return {kMaxContent, ours, request.path == "/api/command" || request.path == "/api/status" || request.path == "/api/disconnect"};
 }
 
 // With KERFKITE_PARITY set in its environment, the server names in a header the core's own rules it answered a
@@ -289,7 +289,7 @@ void tell(int number) {
         first_told = now;
         const char byte = 1;
         if (::write(told[1], &byte, 1) != 1) std::_Exit(1);
-    } else if (now - first >= 3 || now < first) {
+    } else if (now - first >= 4 || now < first) {
         std::signal(number, SIG_DFL);
         ::raise(number);
     }

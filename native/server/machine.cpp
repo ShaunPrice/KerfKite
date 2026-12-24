@@ -180,6 +180,16 @@ void stand_aside(const std::atomic<int> &waiting) {
     std::this_thread::yield();
 }
 
+// Waits for what a transport's loop does, for so many seconds of the wall's clock at the most.
+bool within(double seconds, const std::function<bool()> &done) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+    while (!done()) {
+        if (std::chrono::steady_clock::now() >= end) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+}
+
 // What Grbl's numbered messages mean (error:N answers a line, ALARM:N locks the machine).
 const char *error_meaning(int number) {
     switch (number) {
@@ -237,6 +247,11 @@ std::vector<std::pair<char, double>> words_of(const std::string &line) {
     std::vector<std::pair<char, double>> out;
     for (size_t i = 0; i < line.size();) {
         const char letter = line[i++];
+        if (letter == ';') break;
+        if (letter == '(') {  // a comment says nothing to the machine
+            i = line.find(')', i);
+            if (i == std::string::npos) break;
+        }
         if (letter < 'A' || letter > 'Z') continue;
         const size_t end = std::min(line.find_first_not_of("+-.0123456789 ", i), line.size());
         double value = 0;
@@ -474,10 +489,9 @@ bool turning(const std::string &line, bool before) {
 
 // Whether the work coordinates in use are others than G54's after a line, when they were as given before.
 bool elsewhere(const std::string &line, bool before) {
-    for (size_t at = line.find('G'); at != std::string::npos; at = line.find('G', at + 1)) {
-        const double g = std::strtod(line.c_str() + at + 1, nullptr);
-        if (g >= 54 && g < 60) before = g != 54;
-    }
+    if (line.find('5') == std::string::npos) return before;
+    for (const auto &word : words_of(upper(line)))
+        if (word.first == 'G' && word.second >= 54 && word.second < 60) before = word.second != 54;
     return before;
 }
 
@@ -603,23 +617,45 @@ public:
         // Allow USB-reset boot banners to settle before querying configuration.
         ask_at_ = options_.clock() + 2;
         stop_ = false;
-        thread_ = std::thread([this] { loop(); });
+        ended_ = false;
+        thread_ = std::thread([this] {
+            loop();
+            ended_ = true;
+        });
     }
 
+    // What moves or turns is stopped first, and the port stays open until the controller has confirmed it: a reset that it
+    // did not hear is sent again, and a port that closes at once can lose what was still on its way out.
     void disconnect() override {
+        {
+            Turn hold(m_, waiting_);
+            if (link_ && connected_) {
+                try {
+                    if (active_ || (turning_ && reported_ != "Idle")) {
+                        if (active_) zero_.lose();
+                        clear();
+                        ready_ = false;
+                        forget_readback();
+                        soft_reset();
+                        turning_ = false;
+                    } else if (turning_) {
+                        // Left on by a macro: without a connection nobody could turn it off. One that holds reads no line.
+                        send("M5", options_.clock());
+                    }
+                } catch (...) {
+                }
+            }
+        }
+        if (thread_.get_id() != std::this_thread::get_id())
+            within(2.5, [this] {
+                Turn hold(m_, waiting_);
+                return ended_ || !link_ || !connected_ || (!reset_at_ && sent_.empty());
+            });
         {
             Turn hold(m_, waiting_);
             stop_ = true;
             if (link_) {
                 try {
-                    if (active_) {
-                        link_->write("\x18");
-                        zero_.lose();
-                    } else if (turning_) {
-                        // Left on by a macro: without a connection nobody could turn it off. One that holds reads no line.
-                        link_->write(reported_ == "Idle" ? "M5\n" : "\x18");
-                    }
-                    turning_ = false;
                     link_->close();
                 } catch (...) {
                 }
@@ -1518,7 +1554,7 @@ private:
     bool elsewhere_ = false;  // a macro left it in the coordinates of G55 to G59
     std::unique_ptr<Link> link_;
     std::thread thread_;
-    std::atomic<bool> stop_{false};
+    std::atomic<bool> stop_{false}, ended_{true};
     bool connected_ = false, simulated_ = false, active_ = false, paused_ = false, draining_ = false, ready_ = false;
     std::string state_ = "Disconnected";
     json position_;
@@ -1639,17 +1675,38 @@ public:
         initialized_ = simulated_;
         since_ = options_.clock();
         stop_ = false;
-        thread_ = std::thread([this] { loop(); });
+        ended_ = false;
+        thread_ = std::thread([this] {
+            loop();
+            ended_ = true;
+        });
     }
 
+    // As Grbl's: the port stays open until the firmware has halted, or has said something after the M5.
     void disconnect() override {
+        long asked = 0;
+        bool awaited = false;
+        {
+            Turn hold(m_, waiting_);
+            if (link_ && connected_) {
+                asked = heard_;
+                try {
+                    if (active_) error_.reset(), fault("Disconnected during a job; M112 sent");
+                    else if (turning_ && !error_) write("M5\n"), awaited = true, turning_ = false;  // left on by a macro
+                } catch (...) {
+                }
+            }
+        }
+        if (thread_.get_id() != std::this_thread::get_id())
+            within(2.5, [&] {
+                Turn hold(m_, waiting_);
+                return ended_ || !link_ || !connected_ || (stops_left_ <= 0 && (!awaited || heard_ != asked));
+            });
         {
             Turn hold(m_, waiting_);
             stop_ = true;
             if (link_) {
                 try {
-                    if (active_) write("\n"), write("M112\n");
-                    else if (turning_ && !error_) write("M5\n"), turning_ = false;  // left on by a macro
                     link_->close();
                 } catch (...) {
                 }
@@ -2098,6 +2155,7 @@ private:
                         else fault("Oversized firmware response");
                         receive_buffer_.clear();
                     } else if (!receive_buffer_.empty() && receive_buffer_.back() == '\n') {
+                        ++heard_;
                         receive(strip(ascii(receive_buffer_)));
                         receive_buffer_.clear();
                     }
@@ -2148,7 +2206,7 @@ private:
     std::atomic<int> waiting_{0};
     WorkZero zero_;
     std::thread thread_;
-    std::atomic<bool> stop_{false};
+    std::atomic<bool> stop_{false}, ended_{true};
     std::unique_ptr<Link> link_;
     bool connected_ = false, simulated_ = false, ready_ = false, active_ = false, paused_ = false, resend_handshake_ = false;
     std::string state_ = "Disconnected";
@@ -2162,6 +2220,7 @@ private:
     long number_ = 0, total_ = 0, acked_ = 0;
     double progress_ = 0, sent_at_ = 0;
     int resends_ = 0, stops_left_ = 0;
+    long heard_ = 0;  // the lines it has said
     bool turning_ = false;  // the spindle or laser may be on
     bool broken_off_ = false;  // a job was running when the link was lost
     bool initialized_ = false;  // the line numbers were begun, boot_delay_ after since_: the connection, or its "start"

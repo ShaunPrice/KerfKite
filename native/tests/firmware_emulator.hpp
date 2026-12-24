@@ -527,8 +527,12 @@ private:
 
     void execute() {
         std::string line;
-        for (const char c : current_)
-            if (c > ' ') line += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        char comment = 0;  // as Grbl leaves them out: (...) and what follows a ;
+        for (const char c : current_) {
+            if (comment) comment = comment == '(' && c == ')' ? 0 : comment;
+            else if (c == '(' || c == ';') comment = c;
+            else if (c > ' ') line += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
         current_ = line;
         if (line.empty()) {
             reply("ok");

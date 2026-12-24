@@ -1056,7 +1056,9 @@ void home_from_the_phone() {
         Json body = Json::object();
         body["action"] = name;
         body["request_id"] = "1d6b7c1e-0f3a-4c5b-8d2e-7a9b0c1d2e" + std::to_string(serial++);
-        body["control_epoch"] = phone("GET", "/api/status").at("control_epoch");
+        const Json seen = phone("GET", "/api/status");
+        body["control_epoch"] = seen.at("control_epoch");
+        body["as_of"] = seen.at("as_of");
         if (name == "jog") {
             body["axis"] = "X";
             body["distance"] = 1;
@@ -1649,7 +1651,7 @@ void unheard_hold() {
 
 void left_turning() {
     // A macro that started the spindle, or lit a laser, and then the connection given up: nobody could turn it off.
-    for (const char *line : {"M3 S1000", "M4 S200", "G1 X1 F600 M3 S500"}) {
+    for (const char *line : {"M3 S1000", "M4 S200", "G1 X1 F600 M3 S500", "M3 S900 ; M5 later", "m3 s900 (M5 later)"}) {
         GrblBench b;
         CHECK(b.ready());
         b.machine->start({line});
@@ -1767,9 +1769,10 @@ void told_to_end() {
             }
             std::_Exit(0);
         }
-        // The least of a Grbl: it answers, and says that it runs.
+        // The least of a Grbl: it answers, and says that it runs. The first reset it is sent goes unheard once.
         std::string line;
         bool started = false, stopped = false;
+        int unheard = round == 1 ? 1 : 0;
         const auto say = [&](const std::string &text) { CHECK(::write(controller, text.data(), text.size()) == static_cast<ssize_t>(text.size())); };
         const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
         while (!stopped && std::chrono::steady_clock::now() < until) {
@@ -1777,8 +1780,10 @@ void told_to_end() {
             char c = 0;
             if (::poll(&waiting, 1, 50) <= 0) continue;
             if (::read(controller, &c, 1) != 1) break;  // closed, and not a word before
-            if (c == '\x18') stopped = true;
-            else if (c == '?') say(started ? "<Run|MPos:0,0,0>\n" : "<Idle|MPos:0,0,0>\n");
+            if (c == '\x18') {
+                stopped = started && unheard-- <= 0;
+                if (stopped) say("\r\nGrbl 1.1h ['$' for help]\r\n");
+            } else if (c == '?') say(started ? "<Run|MPos:0,0,0>\n" : "<Idle|MPos:0,0,0>\n");
             else if (c != '\n') line += c;
             else {
                 if (line == "$$") say("$30=1000\n$32=0\n");
@@ -1793,9 +1798,9 @@ void told_to_end() {
             }
         }
         CHECK(started && stopped);
-        ::close(controller);
         int status = -1;
         CHECK(::waitpid(child, &status, 0) == child);
+        ::close(controller);
         CHECK(again >= 0 || (WIFEXITED(status) && WEXITSTATUS(status) == 0));  // the second may come when the machine has stopped
     }
     // Started to outlast its terminal, as nohup does, it stays when the terminal closes and still ends when told to.
