@@ -325,6 +325,18 @@ class OtherHeadsTests(unittest.TestCase):
                     # Nothing is burnt twice and nothing is left out.
                     self.assertAlmostEqual(total, total_whole, delta=0.05)
 
+    def test_what_lies_on_the_edge_two_tiles_share_is_cut_once(self):
+        # A fill with upright rows every 0.5 mm has one at X200, where both tiles burnt it. So with a contour's side on
+        # an edge, and a hole drilled on a corner, which four tiles have in common.
+        settings = dict(paths=[[[150, 20], [250, 20], [250, 140], [150, 140], [150, 20]]], interval=0.5, hatch_angle=90)
+        for changes in (dict(operation='fill', **settings), dict(paths=[[[20, 20], [200, 20], [200, 150], [20, 150], [20, 20]], [[300, 100], [500, 280]]])):
+            job = generate(self.project('laser', **changes))
+            answer = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})
+            self.assertAlmostEqual(sum(tile['cut_length'] for tile in answer['tiles']), job['cut_length'], delta=0.05)
+        job = generate(self.project('router', operation='drill', tool_diameter=3, paths=[[[200, 150], [200, 150]], [[400, 200], [400, 200]]]))
+        answer = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})
+        self.assertEqual([(t['column'], t['row'], t['holes']) for t in answer['tiles']], [(0, 0, 1), (1, 1, 1)])
+
     def test_a_laser_tile_that_holds_the_whole_job_is_the_job(self):
         job = generate(self.project('laser'))
         answer = call('tile', {'lines': job['lines'], 'tile_width': 600, 'tile_height': 300})
@@ -333,7 +345,6 @@ class OtherHeadsTests(unittest.TestCase):
     def test_a_knife_job_is_divided_as_a_cutter_job(self):
         job = generate(self.project('knife'))
         whole = follow(job['lines'])
-        # Tile sizes whose edges no cut runs along: a cut along a shared edge is made in both tiles.
         for width, height in ((200, 150), (170, 110)):
             with self.subTest(tile=(width, height)):
                 answer = call('tile', {'lines': job['lines'], 'tile_width': width, 'tile_height': height})
