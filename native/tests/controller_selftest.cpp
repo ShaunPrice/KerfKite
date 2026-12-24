@@ -1062,6 +1062,20 @@ void left_behind() {
     s.studio.device().disconnect();
 }
 
+void held_at_the_machine() {
+    // The feed hold button of a machine that stands idle: Resume answers for it, as for the safety door.
+    GrblBench b;
+    CHECK(b.ready());
+    b.firmware.press('!');
+    CHECK(b.state("Hold", 2));
+    b.pass(30);
+    CHECK(b.status().at("error").is_null());
+    CHECK(refusal([&] { b.command("resume"); }).empty());
+    CHECK(b.state("Idle", 2));
+    b.machine->start({"G90", "G1 X10 F600", "M5"});
+    CHECK(b.finished(10) && b.status().at("error").is_null() && b.firmware.resets == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -1087,6 +1101,7 @@ int main() {
     positions();
     lost_position();
     left_behind();
+    held_at_the_machine();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

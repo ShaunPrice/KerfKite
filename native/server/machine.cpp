@@ -1030,8 +1030,9 @@ private:
             hold_requested_at_.reset();
             held_since_.reset();
         }
-        if ((active_ && motion == "Hold" && !paused_) || (motion == "Door" && !paused_)) {
-            // A controller-panel feed hold, or its safety door, must also stop host transmission.
+        if ((motion == "Hold" || motion == "Door") && !paused_) {
+            // A controller-panel feed hold, or its safety door, must also stop host transmission. So must one that
+            // took hold as the job ended, or of an idle machine: Resume answers for it.
             paused_ = true;
             hold_requested_at_ = now;
         }
