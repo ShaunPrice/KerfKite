@@ -16,7 +16,10 @@ using namespace detail;
 
 namespace {
 
-const double EDGE = 1e-6;  // how far outside the probed area a point may fall through rounding
+const double EDGE = 1e-6;  // how far outside an edge a point may fall through rounding
+// The program is written to thousandths, so a cut along the job's own bounds can lie that much outside an area probed
+// to exactly those bounds. There the height of the area's edge is used.
+const double PROBED_EDGE = 0.0005 + EDGE;
 
 double need(const json &object, const char *key, const std::string &name, double low, double high) {
     return number(get(object, key), name, low, high, text::repr(low), text::repr(high));
@@ -289,7 +292,7 @@ std::vector<std::string> level_program(const std::vector<std::string> &lines, co
         return ValueError("Line " + std::to_string(index + 1) + " cannot be levelled (" + why + "): " + text);
     };
     const auto inside = [&](double x, double y, size_t index) {
-        if (x < map.x0 - EDGE || x > map.x1() + EDGE || y < map.y0 - EDGE || y > map.y1() + EDGE)
+        if (x < map.x0 - PROBED_EDGE || x > map.x1() + PROBED_EDGE || y < map.y0 - PROBED_EDGE || y > map.y1() + PROBED_EDGE)
             throw ValueError("Line " + std::to_string(index + 1) + " cuts at X" + fixed3(x) + " Y" + fixed3(y) +
                              ", outside the probed area; probe a larger area");
     };

@@ -260,6 +260,20 @@ class LevelProgramTests(unittest.TestCase):
             self.assertAlmostEqual(z, -0.1 + 0.01 * x - 0.004 * y - zero, delta=0.0011)  # a plane is followed exactly
         self.assertEqual(out[-2:], job['lines'][-2:])
 
+    def test_a_job_probed_to_its_own_bounds_can_be_levelled(self):
+        # The program rounds its coordinates to thousandths, here a little past the bounds the grid was laid on.
+        project = dict(
+            mode='router', protocol='grbl', width=100, height=80, feed=600, plunge=80, power=12000, safe=4, depth=0.2, step=0.2,
+            paths=[[[10.0006, 10.0004], [40.0006, 30.0006]]],
+        )  # fmt: skip
+        job = generate(project)
+        plan = leveling.probe_plan({'width': 100, 'height': 80, 'bounds': job['bounds'], 'margin': 0, 'spacing': 10})
+        surface = probed(plan, lambda x, y: 0.01 * x)
+        lines = leveling.level(job['lines'], surface)['lines']
+        self.assertIn('G1 Z-0.200 F80.0', lines)
+        with self.assertRaisesRegex(ValueError, 'outside the probed area'):
+            leveling.level([line.replace('X40.001', 'X40.003') for line in job['lines']], surface)
+
 
 @unittest.skipUnless(HAS_CORE, 'kerfkite-cam is not built: set KERFKITE_CAM or build native/ into build/native')
 class RequestTests(unittest.TestCase):
