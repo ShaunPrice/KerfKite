@@ -185,20 +185,27 @@ type limits struct {
 	proxy          bool
 }
 
-// answering is a client's connection that says when the server's answer to it begins.
-type answering struct {
+// How far a connection has come.
+const (
+	asking = iota
+	answering
+	answered // all of the answer is on its way: it waits for the client to close
+)
+
+// place is a client's connection and how far it has come.
+type place struct {
 	net.Conn
-	began func()
+	stage atomic.Int32
 }
 
-func (a answering) Write(p []byte) (int, error) {
-	a.began()
-	return a.Conn.Write(p)
+func (p *place) Write(b []byte) (int, error) {
+	p.stage.Store(answering)
+	return p.Conn.Write(b)
 }
 
-// relay passes one client's connection to the server's listener on the loopback interface; began is called when the
-// server's answer begins.
-func relay(phone net.Conn, upstream string, limit limits, began func()) {
+// relay passes one client's connection to the server's listener on the loopback interface.
+func relay(p *place, upstream string, limit limits) {
+	phone := p.Conn
 	defer phone.Close()
 	if conn, ok := phone.(*tls.Conn); ok {
 		phone.SetDeadline(time.Now().Add(handshakeTime))
@@ -227,7 +234,8 @@ func relay(phone net.Conn, upstream string, limit limits, began func()) {
 		done <- struct{}{}
 	}()
 	go func() {
-		io.Copy(answering{phone, began}, listener)
+		io.Copy(p, listener)
+		p.stage.Store(answered)
 		if conn, ok := phone.(*tls.Conn); ok {
 			conn.CloseWrite()
 		}
@@ -239,14 +247,10 @@ func relay(phone net.Conn, upstream string, limit limits, began func()) {
 	<-done
 }
 
-// serve relays the listener's connections, limit.maxConnections at once. When there are as many, the one that has
-// waited the longest without an answer is closed for the next: connections that send no request must not keep out one
-// that has something to ask, the pendant's Stop above all.
+// serve relays the listener's connections, limit.maxConnections at once. When there are as many, one is closed for the
+// next: the first that has its answer and did not close, else the one that has waited the longest without an answer,
+// else the oldest. Nobody may keep out a connection that has something to ask, the pendant's Stop above all.
 func serve(listener net.Listener, upstream string, limit limits) {
-	type place struct {
-		phone    net.Conn
-		answered atomic.Bool
-	}
 	var mu sync.Mutex
 	var places []*place // in order of arrival
 	for {
@@ -260,20 +264,21 @@ func serve(listener net.Listener, upstream string, limit limits) {
 		}
 		mu.Lock()
 		if len(places) >= limit.maxConnections {
-			oldest := slices.IndexFunc(places, func(p *place) bool { return !p.answered.Load() })
-			if oldest < 0 {
-				mu.Unlock()
-				phone.Close()
-				continue
+			gone := 0
+			for _, stage := range []int32{answered, asking} {
+				if at := slices.IndexFunc(places, func(p *place) bool { return p.stage.Load() == stage }); at >= 0 {
+					gone = at
+					break
+				}
 			}
-			go places[oldest].phone.Close()
-			places = slices.Delete(places, oldest, oldest+1)
+			go places[gone].Close()
+			places = slices.Delete(places, gone, gone+1)
 		}
-		p := &place{phone: phone}
+		p := &place{Conn: phone}
 		places = append(places, p)
 		mu.Unlock()
 		go func() {
-			relay(phone, upstream, limit, func() { p.answered.Store(true) })
+			relay(p, upstream, limit)
 			mu.Lock()
 			defer mu.Unlock()
 			if at := slices.Index(places, p); at >= 0 {
