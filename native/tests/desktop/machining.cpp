@@ -424,6 +424,11 @@ void guide() {
     b.press("sample-save");
     CHECK(b.words("sample-status").contains("missing or invalid"));
     b.find<QPlainTextEdit>("sample-notes")->setPlainText("Slight edge lift.");
+    const QString store = b.folder.filePath("material-samples.json");
+    CHECK(QDir().mkpath(store));  // nothing can be written there
+    b.press("sample-save");
+    CHECK(b.words("sample-status").contains("could not be saved") && b.find<QPlainTextEdit>("sample-notes")->toPlainText() == "Slight edge lift.");
+    CHECK(QDir().rmdir(store));
     b.press("sample-save");
     CHECK(b.words("sample-status").contains("saved") && b.editor().store().read("material-samples").at("samples").size() == 1);
     if (!pictures.isEmpty()) window->grab().save(pictures + "/machining-guide.png");
