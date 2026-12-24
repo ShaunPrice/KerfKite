@@ -374,7 +374,7 @@ void still_wanted(Studio &studio, unsigned stops) {
     if (studio.device().stops() != stops) throw RuntimeError("Not sent: the machine was stopped first.");
 }
 std::vector<std::string> in_known_modes(const std::vector<std::string> &lines) {
-    std::vector<std::string> out = {"G17", "G94", "G54"};
+    std::vector<std::string> out = {"G17", "G94", "G54", "M5"};
     out.insert(out.end(), lines.begin(), lines.end());
     return out;
 }

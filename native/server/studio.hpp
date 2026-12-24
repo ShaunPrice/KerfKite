@@ -120,7 +120,7 @@ void add_machine_routes(Studio &studio);
 unsigned stops_before(Studio &studio, const http::Request &request);
 void still_wanted(Studio &studio, unsigned stops);
 // A probing program for a Grbl-family controller, begun as every job is: a macro may have left another work
-// coordinate system or inverse-time feed behind, and work zero is set in G54.
+// coordinate system or inverse-time feed behind, or the spindle on, and work zero is set in G54.
 std::vector<std::string> in_known_modes(const std::vector<std::string> &lines);
 // Solid features of kind step: tessellated through the add-on, after cad_exchange.step_manifold's checks.
 void use_step_mesher(const std::shared_ptr<StepExchange> &step);
