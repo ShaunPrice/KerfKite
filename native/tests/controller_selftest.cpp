@@ -1217,6 +1217,18 @@ void marlin_dwell() {
     CHECK_TEXT(text(m.status().at("error")), "timeout");
 }
 
+void first_reason() {
+    // What stopped Marlin stays on show when the firmware says that it has stopped.
+    MarlinBench m;
+    CHECK(m.ready());
+    m.machine->start({"G1 X100 F600"});
+    m.pass(1);
+    m.command("reset");
+    m.pass(5);
+    CHECK_TEXT(text(m.status().at("error")), "emergency abort requested");
+    CHECK(m.firmware.resets == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -1249,6 +1261,7 @@ int main() {
     stop_that_cannot_be_written();
     connect_in_a_job();
     marlin_dwell();
+    first_reason();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

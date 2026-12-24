@@ -1553,6 +1553,7 @@ public:
         Turn hold(m_, waiting_);
         if (!connected_) throw RuntimeError("Connect first");
         if (action == "reset") {
+            error_.reset();  // every Stop is sent
             fault("M112 emergency abort requested");
             return;
         }
@@ -1732,7 +1733,12 @@ private:
         strict_ = false;
     }
 
+    // Stops the firmware and keeps the first reason: a firmware that is stopped says so with an error of its own.
     void fault(const std::string &message) {
+        if (error_) {
+            log_.append(message);
+            return;
+        }
         error_ = message + "; reconnect required. Motion stop is not confirmed.";
         log_.append(*error_);
         ready_ = false;
@@ -1962,6 +1968,7 @@ private:
             }
         } catch (const std::exception &e) {
             std::lock_guard<std::recursive_mutex> hold(m_);
+            error_.reset();
             fault(std::string("Serial connection failed: ") + e.what());
             connected_ = false;
         }
