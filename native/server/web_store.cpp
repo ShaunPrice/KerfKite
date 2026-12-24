@@ -22,6 +22,7 @@
 #include <unistd.h>
 #endif
 
+#include "ip_address.hpp"
 #include "kerfkite/errors.hpp"
 #include "os_crypto.hpp"
 #include "os_random.hpp"
@@ -62,6 +63,20 @@ std::string ascii_lower(std::string text) {
     for (char &c : text)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     return text;
+}
+
+// The network whose failed logins are counted together: an IPv4 address, and an IPv6 address's first 64 bits, of which
+// one customer has all the addresses. A client reached over both (::ffff:192.0.2.5) counts as its IPv4 address.
+std::string login_network(const std::string &address) {
+    IpAddress ip;
+    if (!parse_ip_address(address, ip) || !ip.v6) return address;
+    static const unsigned char mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    if (std::equal(mapped, mapped + 12, ip.bytes)) {
+        std::string out;
+        for (int i = 12; i < 16; ++i) out += (out.empty() ? "" : ".") + std::to_string(ip.bytes[i]);
+        return out;
+    }
+    return hex(std::string(reinterpret_cast<const char *>(ip.bytes), 8)) + "/64";
 }
 
 // werkzeug.security.gen_salt: characters drawn evenly from the letters and digits.
@@ -425,7 +440,8 @@ LoginResult WebStore::check_login(const std::string &given, const std::string &p
     LoginResult result;
     const double start = now();
     const std::string name = ascii_lower(given);
-    const std::vector<std::string> keys = {"ip:" + address, "user:" + first_code_points(name, 64)};
+    const std::string network = "ip:" + login_network(address);
+    const std::vector<std::string> keys = {network, "user:" + first_code_points(name, 64)};
     std::string stored;
     bool known = false;
     // An attempt is reserved before hashing, so concurrent requests cannot pass the limit.
@@ -477,7 +493,7 @@ LoginResult WebStore::check_login(const std::string &given, const std::string &p
         session.last_seen = later;
         r.sessions.push_back(session);
         // Only this successful reservation is released; unrelated failed attempts stay.
-        const auto ip = r.attempts.find("ip:" + address);
+        const auto ip = r.attempts.find(network);
         if (ip != r.attempts.end()) ip->second.count = std::max<long long>(0, ip->second.count - 1);
         r.attempts.erase("user:" + name);
         result.ok = true;

@@ -299,6 +299,11 @@ void accounts() {
     CHECK(!limited.ok && limited.limited);
     const LoginResult address = store.check_login("dave", "\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4", "203.0.113.60");
     CHECK(!address.ok && address.limited);  // the address has had ten
+    CHECK(store.check_login("nobody", "x", "::ffff:203.0.113.60").limited);  // the same client over IPv6
+    // An IPv6 client has a network of addresses, which count as one.
+    for (int i = 0; i < 10; ++i) CHECK(!store.check_login("name" + std::to_string(i), "x", "2001:db8:1:2::" + std::to_string(i)).limited);
+    CHECK(store.check_login("nobody", "x", "2001:db8:1:2:ffff::9").limited);
+    CHECK(!store.check_login("nobody", "x", "2001:db8:1:3::9").limited);
     CHECK(!store.check_login("nobody", "a password of fifteen", "192.0.2.200").ok);
     CHECK(!store.check_login("dave", std::string(300, 'x'), "192.0.2.201").ok);
 
