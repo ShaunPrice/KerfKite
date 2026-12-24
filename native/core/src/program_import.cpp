@@ -388,6 +388,13 @@ json gcode(const std::string &text, double default_scale) {
         heights.clear();
     };
     const std::vector<std::string> lines = split_lines(text);
+    // A feed move at S0, in a program that uses the power elsewhere, or after M5 draws nothing: a laser travels so between
+    // its cuts and past the ends of an engraving's lines.
+    const bool powered = std::any_of(lines.begin(), lines.end(), [](const std::string &line) {
+        const std::vector<Word> words = words_of(without_comments(upper(split(line, ';')[0])));
+        return std::any_of(words.begin(), words.end(), [](const Word &word) { return word.key == 'S' && read_float(word.number) > 0; });
+    });
+    bool idle = false, stopped = false, started = false, travelled = false;
     for (size_t index = 1; index <= lines.size(); ++index) {
         const auto fail = [&](const std::string &why) { return ValueError("G-code line " + std::to_string(index) + ": " + why); };
         std::string raw = upper(split(lines[index - 1], ';')[0]);
@@ -442,12 +449,17 @@ json gcode(const std::string &text, double default_scale) {
             if (!text::rounded(args['F'] * scale, 5, feed)) throw std::logic_error("A feed beyond the exact range of round()");
             add_distinct(feeds, feed);
         }
-        if (has('S')) add_distinct(speeds, args['S']);
+        if (has('S')) {
+            add_distinct(speeds, args['S']);
+            idle = powered && args['S'] == 0;
+        }
         if (has('T')) {
             if (args['T'] < 0 || std::trunc(args['T']) != args['T']) throw fail("invalid tool number");
             selected = static_cast<long long>(args['T']);
         }
         for (const double m : mcodes) {
+            if (m == 3 || m == 4) started = true, stopped = false;
+            if (m == 5) stopped = started;
             if (m == 2 || m == 30) {
                 ended = true;
             } else if (m == 6) {
@@ -479,7 +491,8 @@ json gcode(const std::string &text, double default_scale) {
             if (std::fabs(value) > 1e6) throw fail("coordinate outside the supported range");
         }
         const bool known = position[0] && position[1] && target[0] && target[1];
-        if (motion == 0) {
+        if (motion == 0 || idle || stopped) {
+            travelled = travelled || (motion != 0 && known);
             flush();
         } else if (!known) {
             if (motion == 2 || motion == 3) throw fail("arc has no established start position");
@@ -552,6 +565,7 @@ json gcode(const std::string &text, double default_scale) {
         drawing.warnings.push_back("Source S range " + general(range.front()) + "–" + general(range.back()) +
                                    ". Power/RPM requires a matching controller configuration.");
     }
+    if (travelled) drawing.warnings.push_back("Feed moves with the beam or spindle off (S0 or M5) omitted.");
     if (assumed_start) drawing.warnings.push_back("Initial feed with unknown XY start excluded; subsequent positioned geometry retained.");
     if (used_fallback) drawing.warnings.push_back("Motion before a units command interpreted at " + general(default_scale) + " mm per unit.");
     drawing.warnings.push_back(

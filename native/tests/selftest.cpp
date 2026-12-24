@@ -1306,6 +1306,12 @@ static void program_imports() {
     expect(square.at("mode") == json("router") && cut.at("name") == json("Toolpath"), "posted G-code is a router drawing");
     expect(cut.at("paths").at(0).at(0) == json::array({0.0, 0.0}) && cut.at("depths").at(0).at(0) == json(-1.0), "a contour starts where the plunge ended");
     expect(square.at("presets").at(0).at("name") == json("Posted feed \xc2\xb7 300 mm/min"), "a posted feed is a preset, written as Python's {:g}");
+    // Where a laser is off it draws nothing, though it moves at a feed; a program that never states a power is drawn whole.
+    const json beam = read("part.nc", "G21 G90\nM4 S0\nG0 X0 Y0\nG1 X10 S500 F900\nG1 X20 S0\nG1 X30 S400\nM5\nG1 X40\nM4\nG1 X50\n");
+    expect(beam.at("objects").size() == 3 && beam.at("objects").at(0).at("paths").at(0) == json::parse("[[0.0, 0.0], [10.0, 0.0]]") &&
+               beam.at("objects").at(1).at("paths").at(0) == json::parse("[[20.0, 0.0], [30.0, 0.0]]") && beam.at("objects").at(2).at("paths").at(0) == json::parse("[[40.0, 0.0], [50.0, 0.0]]"),
+           "feed moves at S0 and after M5 are travel");
+    expect(read("part.nc", "G21 G90\nM3 S0\nG0 X0 Y0\nG1 X10 F900\nG1 X20\n").at("objects").at(0).at("paths").at(0).size() == 3, "a program at S0 throughout keeps its cuts");
     const json inch = read("part.nc", "G0 X0 Y0\nG1 X1 Y0 F12.3456789", "in");
     expect(inch.at("objects").at(0).at("paths").at(0).at(1) == json::array({25.4, 0.0}), "motion before a units command takes the chosen unit");
     expect(inch.at("presets").at(0).at("settings").at("feed") == json(313.58024), "a feed is rounded to five places");
