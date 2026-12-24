@@ -1328,6 +1328,14 @@ void step_with_open_cascade() {
         const double meshed = parsed(client.post("/api/solid-cad", with(Json::object(), "model", ball))).at("volume").get<double>();
         CHECK(std::fabs(volume - each.second) < 1 && std::fabs(volume - meshed) < 0.01 * meshed);
     }
+    // The bounds are those of the shape that is left, not of the faces before they were cut.
+    const Json rest = with(Json::object(), "model", Json::parse(R"({"version": 1, "features": [
+        {"id": "a", "kind": "sphere", "radius": 9.6, "rotation": [0, 0, 128.16], "origin": [-5.48, 2.94, 2.46]},
+        {"id": "b", "kind": "sphere", "op": "cut", "radius": 6.97, "rotation": [90, 133.09, -144.1], "origin": [-5.82, -4.27, 4.45]},
+        {"id": "c", "kind": "box", "op": "cut", "size": [16.72, 8.98, 14.35], "rotation": [0, 126.64, 163.49], "origin": [4.47, -5.57, -5.18]}]})"));
+    const Json own = parsed(client.post("/api/solid-cad", rest)).at("bounds");
+    const Json exact = parsed(client.post("/api/solid-cad/step/import", with(Json::object(), "content", Json(base64_text(client.post("/api/solid-cad/step/export", rest).body))))).at("bounds");
+    for (size_t i = 0; i < 6; ++i) CHECK(std::fabs(own.at(i).get<double>() - exact.at(i).get<double>()) < 0.05);
     const http::Response sheet = client.post("/api/solid-cad/step/export", surface);
     CHECK(sheet.status == 200);
     const Json face = parsed(client.post("/api/solid-cad/step/import", with(Json::object(), "content", Json(base64_text(sheet.body)))));

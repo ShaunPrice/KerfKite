@@ -193,10 +193,12 @@ Json mesh_shape(const TopoDS_Shape &shape) {
     // np.linalg.norm of the diagonal, as NumPy's dot product (OpenBLAS) sums the squares: with fused multiply-adds.
     const double dx = box[3] - box[0], dy = box[4] - box[1], dz = box[5] - box[2];
     const double diagonal = std::sqrt(std::fma(dz, dz, std::fma(dy, dy, dx * dx)));
-    BRepMesh_IncrementalMesh mesher(shape, std::max(0.02, diagonal / 1500), Standard_False, 0.18, Standard_False);
+    const double deflection = std::max(0.02, diagonal / 1500);
+    BRepMesh_IncrementalMesh mesher(shape, deflection, Standard_False, 0.18, Standard_False);
     if (!mesher.IsDone()) throw Refusal("Could not tessellate this STEP shape");
     Json vertices = Json::array(), triangles = Json::array();
     size_t count = 0, triangle_count = 0;
+    Bnd_Box meshed;
     for (const TopoDS_Shape &sub : faces) {
         const TopoDS_Face face = TopoDS::Face(sub);
         TopLoc_Location location;
@@ -208,6 +210,7 @@ Json mesh_shape(const TopoDS_Shape &shape) {
         for (int i = 1; i <= mesh->NbNodes(); ++i) {
             const gp_Pnt p = mesh->Node(i).Transformed(trsf);
             vertices.push_back(Json::array({p.X(), p.Y(), p.Z()}));
+            meshed.Add(p);
             ++count;
         }
         const bool reversed = face.Orientation() == TopAbs_REVERSED;
@@ -219,6 +222,13 @@ Json mesh_shape(const TopoDS_Shape &shape) {
             ++triangle_count;
         }
     }
+    // Open CASCADE's bounds of a face that was cut can reach past it by a millimetre and more. The mesh is within the
+    // deflection of the shape: where they differ by more, the mesh is right. A relief is given these as its size.
+    meshed.SetGap(0);
+    double reach[6];
+    meshed.Get(reach[0], reach[1], reach[2], reach[3], reach[4], reach[5]);
+    for (int i = 0; i < 6; ++i)
+        if (std::fabs(box[i] - reach[i]) > 2 * deflection) box[i] = reach[i];
     const std::vector<TopoDS_Shape> solids = components(shape, TopAbs_SOLID);
     size_t solid_faces = 0;
     for (const TopoDS_Shape &solid : solids) solid_faces += components(solid, TopAbs_FACE).size();
