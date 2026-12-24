@@ -29,6 +29,9 @@
 // * The distance to the wall is polygon::BoundaryDistance: exact up to one square root and one division.
 // * The tangent of half the bit's angle comes from the kernel's series for sine and cosine, not from the C
 //   library, so the depths are the same on every platform.
+// * Where a wall turns into the region and the region is wider there than the bit cuts, the Voronoi edges on the two
+//   sides of the corner part from each other, and the wedge between them would stay standing: the corner gets a fan of
+//   pieces of its own (fans). The reference left the wedge.
 // * Pieces that share an end are joined into longer paths, which the reference never did: it lifted the
 //   tool between every two pieces. From an end where an odd number of pieces meet, taken in order of x and
 //   then y, a path follows at each junction the unused piece that continues most nearly straight (of two
@@ -44,6 +47,7 @@
 #include <initializer_list>
 #include <numeric>
 
+#include "kerfkite/cam.hpp"  // own_rule
 #include "operations.hpp"
 #include "polygon/kernel.hpp"
 
@@ -118,6 +122,63 @@ std::vector<Point> samples(const PolygonSet &g, double resolution) {
                               a.y + static_cast<Coord>(std::floor(t * static_cast<double>(b.y - a.y) + 0.5))});
         }
     });
+    return result;
+}
+
+// Lines from each corner that turns into the region, `reach` long and at most `resolution` apart at their far ends, with
+// what joins those ends. A line is only made where the corner is the nearest wall all along it: elsewhere the pieces from
+// the medial axis are deep enough to cut the corner's wall. Directions are halved between, with + - * / and square roots.
+std::vector<polygon::Segment> fans(const PolygonSet &g, double reach, double resolution, const polygon::LineClipper &clipper, const polygon::BoundaryDistance &wall) {
+    using Direction = std::array<double, 2>;
+    std::vector<polygon::Segment> result;
+    const auto unit = [](double x, double y) {
+        const double length = std::sqrt(x * x + y * y);
+        return Direction{x / length, y / length};
+    };
+    const auto ring_fans = [&](const Ring &ring, bool shell) {
+        const std::size_t n = ring.size();
+        const double side = (polygon::signed_area(ring) > 0) == shell ? 1 : -1;  // 1: the region is on the left
+        for (std::size_t i = 0; i < n; ++i) {
+            const Point &before = ring[i ? i - 1 : n - 1], &corner = ring[i], &after = ring[i + 1 == n ? 0 : i + 1];
+            const Direction in = unit(static_cast<double>(corner.x - before.x), static_cast<double>(corner.y - before.y));
+            const Direction out = unit(static_cast<double>(after.x - corner.x), static_cast<double>(after.y - corner.y));
+            if (!((in[0] * out[1] - in[1] * out[0]) * side < 0)) continue;
+            // How far apart two lines are at their far ends. The wedge between the edges either side is as wide as this.
+            const auto apart = [reach](const Direction &a, const Direction &b) {
+                const double x = b[0] - a[0], y = b[1] - a[1];
+                return std::sqrt(x * x + y * y) * reach;
+            };
+            if (!(apart(in, out) > resolution / 2)) continue;
+            // From square to the one edge, through the middle, to square to the other.
+            std::vector<Direction> ways = {{-side * in[1], side * in[0]}, unit(in[0] - out[0], in[1] - out[1]), {-side * out[1], side * out[0]}};
+            while (apart(ways[0], ways[1]) > resolution) {
+                std::vector<Direction> finer;
+                for (std::size_t k = 0; k + 1 < ways.size(); ++k) {
+                    finer.push_back(ways[k]);
+                    finer.push_back(unit(ways[k][0] + ways[k + 1][0], ways[k][1] + ways[k + 1][1]));
+                }
+                finer.push_back(ways.back());
+                ways.swap(finer);
+                if (result.size() + ways.size() > kPointLimit) throw ValueError("Job exceeds 200,000 cutting segments");
+            }
+            bool joined = false;
+            Point last{};
+            for (std::size_t k = 1; k + 1 < ways.size(); ++k) {
+                const Point end = polygon::to_grid(polygon::PointMm{polygon::to_mm(corner.x) + ways[k][0] * reach, polygon::to_mm(corner.y) + ways[k][1] * reach});
+                const bool clear = wall.to(end) / polygon::kUnitsPerMm >= reach - resolution / 100 && !clipper.clip(end, corner).empty();
+                if (clear) {
+                    result.push_back({corner, end});
+                    if (joined && !(last == end)) result.push_back({last, end});
+                    last = end;
+                }
+                joined = clear;
+            }
+        }
+    };
+    for (const polygon::Polygon &part : g) {
+        ring_fans(part.shell, true);
+        for (const Ring &hole : part.holes) ring_fans(hole, false);
+    }
     return result;
 }
 
@@ -327,45 +388,51 @@ VCarve vcarve_paths(const PolygonSet &g, double resolution, double angle, double
 
     std::vector<Piece> pieces;
     std::size_t steps = 0;
+    std::vector<polygon::Segment> parts;
     for (const polygon::VoronoiEdge &edge : edges)
-        for (const polygon::Segment &part : clipper.clip(edge.ends[0], edge.ends[1])) {
-            const double length = span(part[0], part[1]) / polygon::kUnitsPerMm;
-            if (length < resolution * 0.1) continue;
-            const double divided = std::ceil(length / resolution);
-            const Coord count = divided > 1 ? static_cast<Coord>(divided) : 1;
-            // A piece of more steps than a job may hold is not kept: it is only looked along, to learn
-            // whether it cuts at all.
-            const bool kept = static_cast<std::size_t>(count) <= kPointLimit;
-            Piece piece;
-            if (kept) {
-                piece.points.reserve(static_cast<std::size_t>(count) + 1);
-                piece.depths.reserve(static_cast<std::size_t>(count) + 1);
-            }
-            const Coord dx = part[1].x - part[0].x, dy = part[1].y - part[0].y;
-            double lowest = 0;
-            for (Coord i = 0; i <= count; ++i) {
-                const Point p{part[0].x + polygon::detail::narrow(polygon::detail::round_divide(polygon::detail::multiply(dx, i), Int128(count))),
-                              part[0].y + polygon::detail::narrow(polygon::detail::round_divide(polygon::detail::multiply(dy, i), Int128(count)))};
-                // r = min(radius, max(0, distance - resolution)); z = -min(max_depth, r / tan)
-                double r = wall.to(p) / polygon::kUnitsPerMm - resolution;
-                if (!(r > 0)) r = 0;
-                if (radius < r) r = radius;
-                double deep = r / tangent;
-                if (max_depth < deep) deep = max_depth;
-                const double z = -deep;
-                if (i == 0 || z < lowest) lowest = z;
-                if (kept) {
-                    piece.points.push_back(p);
-                    piece.depths.push_back(start > 0 ? z - start : z);
-                } else if (lowest < -1e-4) {
-                    break;
-                }
-            }
-            if (!(lowest < -1e-4)) continue;
-            steps += static_cast<std::size_t>(count);
-            if (steps > kPointLimit) throw ValueError("Job exceeds 200,000 cutting segments");
-            pieces.push_back(std::move(piece));
+        for (const polygon::Segment &part : clipper.clip(edge.ends[0], edge.ends[1])) parts.push_back(part);
+    // The bit is at its full depth, or its full width, this far from a wall.
+    const std::vector<polygon::Segment> corners = fans(g, std::min(radius, max_depth * tangent) + resolution, resolution, clipper, wall);
+    if (!corners.empty()) own_rule("a V-carve round a corner that turns into a wide place");
+    parts.insert(parts.end(), corners.begin(), corners.end());
+    for (const polygon::Segment &part : parts) {
+        const double length = span(part[0], part[1]) / polygon::kUnitsPerMm;
+        if (length < resolution * 0.1) continue;
+        const double divided = std::ceil(length / resolution);
+        const Coord count = divided > 1 ? static_cast<Coord>(divided) : 1;
+        // A piece of more steps than a job may hold is not kept: it is only looked along, to learn
+        // whether it cuts at all.
+        const bool kept = static_cast<std::size_t>(count) <= kPointLimit;
+        Piece piece;
+        if (kept) {
+            piece.points.reserve(static_cast<std::size_t>(count) + 1);
+            piece.depths.reserve(static_cast<std::size_t>(count) + 1);
         }
+        const Coord dx = part[1].x - part[0].x, dy = part[1].y - part[0].y;
+        double lowest = 0;
+        for (Coord i = 0; i <= count; ++i) {
+            const Point p{part[0].x + polygon::detail::narrow(polygon::detail::round_divide(polygon::detail::multiply(dx, i), Int128(count))),
+                          part[0].y + polygon::detail::narrow(polygon::detail::round_divide(polygon::detail::multiply(dy, i), Int128(count)))};
+            // r = min(radius, max(0, distance - resolution)); z = -min(max_depth, r / tan)
+            double r = wall.to(p) / polygon::kUnitsPerMm - resolution;
+            if (!(r > 0)) r = 0;
+            if (radius < r) r = radius;
+            double deep = r / tangent;
+            if (max_depth < deep) deep = max_depth;
+            const double z = -deep;
+            if (i == 0 || z < lowest) lowest = z;
+            if (kept) {
+                piece.points.push_back(p);
+                piece.depths.push_back(start > 0 ? z - start : z);
+            } else if (lowest < -1e-4) {
+                break;
+            }
+        }
+        if (!(lowest < -1e-4)) continue;
+        steps += static_cast<std::size_t>(count);
+        if (steps > kPointLimit) throw ValueError("Job exceeds 200,000 cutting segments");
+        pieces.push_back(std::move(piece));
+    }
 
     std::vector<Trail> trails = join(pieces);
     arrange(trails);

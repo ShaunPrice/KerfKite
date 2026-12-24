@@ -167,6 +167,15 @@ class TilingTests(unittest.TestCase):
         self.assertTrue(down)
         self.assertEqual({line.split()[-1] for line in down}, {'F200.0'})
 
+    def test_each_operation_re_enters_a_tile_at_its_own_plunge_feed(self):
+        # Two layers with plunge feeds of their own: the second came down at the first one's.
+        settings = dict(mode='router', width=600, height=300, feed=900, power=12000, safe=5, depth=1.5, step=1.5)
+        for feeds in ((500, 60), (60, 500)):
+            job = generate({**settings, 'operations': [dict(plunge=f, paths=[[[20, 50 + f / 10], [520, 50 + f / 10]]]) for f in feeds]})
+            tile = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})['tiles'][1]
+            down = [line for line in tile['lines'] if line.startswith('G1 Z')]
+            self.assertEqual(down, [f'G1 Z-1.500 F{f}.0' for f in feeds])
+
     def test_drilled_holes_are_in_their_tiles(self):
         # A contour in the first tile, and holes drilled by the same cutter there, further out than any contour, and
         # in two pecks. A hole is no length of cutting, and was left out with its tile.
@@ -191,6 +200,19 @@ class TilingTests(unittest.TestCase):
         out = self.job(paths=[[[200, 50], [300, 50]]], path_depths=None)
         answer = call('tile', {'lines': out['lines'], 'tile_width': 200, 'tile_height': 150})
         self.assertEqual([(t['column'], t['holes']) for t in answer['tiles']], [(1, 0)])
+
+    def test_the_far_edge_of_a_job_a_whole_number_of_tiles_wide_is_cut(self):
+        # Three tiles of 8 inches are 609.6 mm, but 2 * 203.2 + 203.2 is a hair less: the job's last edge was in no tile.
+        # So it is with 3 * 33.3 each way, and for a laser.
+        frame = lambda x, y: [[[10, 10], [x, 10], [x, y], [10, y], [10, 10]]]
+        job = self.job(width=700, paths=frame(609.6, 90), path_depths=None)
+        answer = self.check(job, 203.2, 100)
+        self.assertEqual((answer['columns'], answer['rows']), (3, 1))
+        job = self.job(paths=frame(99.9, 99.9), path_depths=None)
+        self.assertEqual(self.check(job, 33.3, 33.3)['columns'], 3)
+        burnt = generate(dict(mode='laser', width=700, height=300, feed=900, power=600, paths=frame(609.6, 99.9)))
+        answer = call('tile', {'lines': burnt['lines'], 'tile_width': 203.2, 'tile_height': 33.3})
+        self.assertAlmostEqual(sum(tile['cut_length'] for tile in answer['tiles']), burnt['cut_length'], delta=0.05)
 
     def test_what_cannot_be_tiled_is_refused_with_its_line(self):
         lines = self.job()['lines']
@@ -312,6 +334,18 @@ class OtherHeadsTests(unittest.TestCase):
                     # Nothing is burnt twice and nothing is left out.
                     self.assertAlmostEqual(total, total_whole, delta=0.05)
 
+    def test_what_lies_on_the_edge_two_tiles_share_is_cut_once(self):
+        # A fill with upright rows every 0.5 mm has one at X200, where both tiles burnt it. So with a contour's side on
+        # an edge, and a hole drilled on a corner, which four tiles have in common.
+        settings = dict(paths=[[[150, 20], [250, 20], [250, 140], [150, 140], [150, 20]]], interval=0.5, hatch_angle=90)
+        for changes in (dict(operation='fill', **settings), dict(paths=[[[20, 20], [200, 20], [200, 150], [20, 150], [20, 20]], [[300, 100], [500, 280]]])):
+            job = generate(self.project('laser', **changes))
+            answer = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})
+            self.assertAlmostEqual(sum(tile['cut_length'] for tile in answer['tiles']), job['cut_length'], delta=0.05)
+        job = generate(self.project('router', operation='drill', tool_diameter=3, paths=[[[200, 150], [200, 150]], [[400, 200], [400, 200]]]))
+        answer = call('tile', {'lines': job['lines'], 'tile_width': 200, 'tile_height': 150})
+        self.assertEqual([(t['column'], t['row'], t['holes']) for t in answer['tiles']], [(0, 0, 1), (1, 1, 1)])
+
     def test_a_laser_tile_that_holds_the_whole_job_is_the_job(self):
         job = generate(self.project('laser'))
         answer = call('tile', {'lines': job['lines'], 'tile_width': 600, 'tile_height': 300})
@@ -320,7 +354,6 @@ class OtherHeadsTests(unittest.TestCase):
     def test_a_knife_job_is_divided_as_a_cutter_job(self):
         job = generate(self.project('knife'))
         whole = follow(job['lines'])
-        # Tile sizes whose edges no cut runs along: a cut along a shared edge is made in both tiles.
         for width, height in ((200, 150), (170, 110)):
             with self.subTest(tile=(width, height)):
                 answer = call('tile', {'lines': job['lines'], 'tile_width': width, 'tile_height': height})

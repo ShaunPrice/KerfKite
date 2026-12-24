@@ -389,7 +389,8 @@ json level_request(const json &request) {
 
 namespace {
 
-// The part of the move from (x0, y0) to (x1, y1) inside a rectangle, as parameters along it; false when none is.
+// The part of the move from (x0, y0) to (x1, y1) inside a tile, as parameters along it; false when none is. Two tiles
+// share an edge: a move along it, or a hole on it, belongs to the tile whose far edge it is, and is not cut twice.
 bool clip(double x0, double y0, double x1, double y1, const double box[4], double &enter, double &leave) {
     enter = 0;
     leave = 1;
@@ -397,7 +398,7 @@ bool clip(double x0, double y0, double x1, double y1, const double box[4], doubl
     const double q[4] = {x0 - box[0], box[2] - x0, y0 - box[1], box[3] - y0};
     for (int k = 0; k < 4; ++k) {
         if (p[k] == 0) {
-            if (q[k] < 0) return false;
+            if (q[k] < 0 || (q[k] == 0 && k % 2 == 0 && box[k / 2] > 0)) return false;
         } else {
             const double t = q[k] / p[k];
             if (p[k] < 0) enter = std::max(enter, t);
@@ -405,6 +406,12 @@ bool clip(double x0, double y0, double x1, double y1, const double box[4], doubl
         }
     }
     return enter <= leave;
+}
+
+// Whether the tile has the point, by the same rule.
+bool holds(const double box[4], double x, double y) {
+    double enter = 0, leave = 1;
+    return clip(x, y, x, y, box, enter, leave);
 }
 
 struct Tile {
@@ -430,7 +437,6 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
     const auto refuse = [](size_t index, const std::string &text, const char *why) -> ValueError {
         return ValueError("Line " + std::to_string(index + 1) + " cannot be tiled (" + why + "): " + text);
     };
-    const auto inside = [&](double x, double y) { return x >= box[0] - EDGE && x <= box[2] + EDGE && y >= box[1] - EDGE && y <= box[3] + EDGE; };
     const auto at = [&](double x, double y) { return "X" + fixed3(x - box[0]) + " Y" + fixed3(y - box[1]); };
     // The cut goes on outside the tile: the tool must not stay down in the work, since it travels to the next cut.
     const auto leave_tile = [&] {
@@ -464,8 +470,9 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
         }
         if (!has_x && !has_y && !has_z) throw refuse(index, text, "a move with no axis");
         if (!feed.empty() && (has_x || has_y)) last_feed = feed;
-        // A ramp or helix job writes its plunges with their X and Y, which do not change.
-        if (cutting && plunge_feed.empty() && !feed.empty() && have_xy && x == px && y == py && z < pz) plunge_feed = feed;
+        // The feed of the job's latest plunge: each operation has its own. A ramp or helix job writes its plunges with their
+        // X and Y, which do not change.
+        if (cutting && plunge <= 0 && !feed.empty() && have_xy && x == px && y == py && z < pz) plunge_feed = feed;
         if (!cutting) {
             if (has_z) {
                 // A rapid in Z is the job's retract: every tile makes it, so the tool is clear before it travels.
@@ -479,7 +486,7 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
                 out.push_back(text);
             } else {
                 if (!have_clear || pz < clear - EDGE) throw refuse(index, text, "a rapid across the work below the clearance height");
-                if (inside(x, y)) {
+                if (holds(box, x, y)) {
                     out.push_back("G0 " + at(x, y));
                     there = true;
                 } else {
@@ -490,7 +497,7 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
             // A plunge or a change of depth where the tool stands.
             if (!have_xy) throw refuse(index, text, "a plunge before any position is set");
             if (plunge_feed.empty() && !feed.empty()) plunge_feed = feed;
-            if (inside(px, py)) {
+            if (holds(box, px, py)) {
                 if (!there) {
                     out.push_back("G0 " + at(px, py));
                     there = true;
@@ -547,7 +554,6 @@ void tile_laser_program(const std::vector<std::string> &lines, const double box[
     const auto refuse = [](size_t index, const std::string &text, const char *why) -> ValueError {
         return ValueError("Line " + std::to_string(index + 1) + " cannot be tiled (" + why + "): " + text);
     };
-    const auto inside = [&](double x, double y) { return x >= box[0] - EDGE && x <= box[2] + EDGE && y >= box[1] - EDGE && y <= box[3] + EDGE; };
     const auto at = [&](double x, double y) { return "X" + fixed3(x - box[0]) + " Y" + fixed3(y - box[1]); };
     const auto dark = [&] {
         if (lit) out.push_back("M5");
@@ -594,7 +600,7 @@ void tile_laser_program(const std::vector<std::string> &lines, const double box[
         if (!cutting || beam.empty()) {
             // Travel, with the beam out.
             dark();
-            there = inside(x, y);
+            there = holds(box, x, y);
             if (there) out.push_back((cutting ? "G1 " : "G0 ") + at(x, y) + (cutting ? last_feed + " S0" : std::string()));
         } else {
             if (!have_xy) throw refuse(index, text, "a cut before the start position is set");
@@ -702,7 +708,11 @@ json tile_request(const json &request) {
             tile.column = column;
             tile.row = row;
             const double x0 = width * static_cast<double>(column), y0 = height * static_cast<double>(row);
-            const double box[4] = {x0, y0, x0 + width, y0 + height};
+            // A tile ends at the very number where the next begins. The last column and row reach the job's far edge, which
+            // the product can fall a hair short of: 3 * 203.2 is less than 609.6, and a cut along that edge would be in
+            // no tile.
+            const double x1 = width * static_cast<double>(column + 1), y1 = height * static_cast<double>(row + 1);
+            const double box[4] = {x0, y0, column + 1 == columns ? std::max(x1, bounds[2]) : x1, row + 1 == rows ? std::max(y1, bounds[3]) : y1};
             if (laser) tile_laser_program(program, box, tile);
             else tile_program(program, box, plunge, tile);
             if (tile.cut <= EDGE && !tile.holes) continue;

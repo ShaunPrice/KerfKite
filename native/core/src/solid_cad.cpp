@@ -1611,6 +1611,7 @@ json step_part(const json &request) {
     }
     json out = json::object();
     out["features"] = steps;
+    out["volume"] = built.solid.info.at("volume");
     return out;
 }
 
