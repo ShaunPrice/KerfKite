@@ -1251,6 +1251,22 @@ void back_from_a_stop() {
         CHECK(b.firmware.resets == 1);
     }
     {
+        // Stopped with the door still open: the controller holds again after its reset, and tells nothing of itself.
+        GrblBench b;
+        CHECK(b.ready());
+        b.machine->start({"G90", "G1 X100 F600"});
+        b.pass(1);
+        b.firmware.open_door(true);
+        CHECK(b.state("Door open", 2));
+        b.pass(1);
+        b.command("reset");
+        b.pass(25);
+        const double stood = b.firmware.moved;
+        b.firmware.open_door(false);
+        returns(b);
+        CHECK(b.firmware.moved < stood + 10.1);
+    }
+    {
         // Stopped, and the machine's own hold button pressed.
         GrblBench b;
         CHECK(b.ready());

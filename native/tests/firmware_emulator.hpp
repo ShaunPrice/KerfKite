@@ -265,7 +265,7 @@ private:
         for (double &axis : shift) axis = 0;
         spindle = false;
         held_ = stopping_ = cancel_ = false;
-        door_opened_ = false;
+        door_opened_ = door_;  // still open: it holds again at once
         for (const std::string &row : setup_.banner) reply(row);
         if (state_ != "Alarm") state_ = "Idle";
         else reply("[MSG:'$H'|'$X' to unlock]");

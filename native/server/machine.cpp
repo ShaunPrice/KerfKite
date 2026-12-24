@@ -534,6 +534,7 @@ public:
         reset_at_.reset();
         partial_.clear();
         inches_ = false;
+        restarted_ = false;
         window_ = kWindow;
         simulated_ = port == "simulator";
         ready_ = simulated_;
@@ -596,6 +597,7 @@ public:
         acked_ = 0;
         progress_ = 0;
         active_ = true;
+        restarted_ = false;
         strict_ = false;
         single_.clear();
         state_ = "Run";
@@ -770,7 +772,7 @@ private:
     bool readback() const { return !reset_at_ && settings_.contains("30") && settings_.contains("32") && sent_.empty() && init_remaining_.empty() && !ask_at_; }
     bool recoverable() const {
         return connected_ && link_ && !active_ && readback() && options_.clock() - last_status_ <= 2 &&
-               (reported_ == "Alarm" || reported_ == "Idle" || (error_ && (reported_ == "Hold" || reported_ == "Door:0")));
+               (reported_ == "Alarm" || reported_ == "Idle" || (error_ && restarted_ && (reported_ == "Hold" || reported_ == "Door:0")));
     }
 
     // The controller has restarted, or is about to: what it said about itself is asked for again.
@@ -888,6 +890,7 @@ private:
     // writing its memory does not hear it, so without a banner it is sent again.
     void soft_reset() {
         resets_left_ = 3;
+        restarted_ = false;
         reset_at_ = options_.clock();
         zero_.reset();
         write("\x18");
@@ -1204,6 +1207,9 @@ private:
                 fault("The controller went into alarm; job aborted");
                 return;
             }
+            // Stopped, and holding again since its reset: it reads nothing, not even the question for its settings. There is
+            // nothing left that it could go on with.
+            if (error_ && restarted_ && !active_ && !sent_.empty() && (reported_ == "Hold" || reported_ == "Door:0") && parts[0] != "Hold:1") write("~");
             if (reported == "Alarm" && !ever_ready_) zero_.lose();  // locked before this connection: nothing says since when
             if (!error_ && !(reported == "Alarm" && recovering())) state_ = motion_status(parts[0], now);
             if (draining_ && reported == "Idle" && receive_sequence_ > drain_sequence_ && !error_) {
@@ -1306,6 +1312,7 @@ private:
             if (restarted && !error_) fault("Unexpected controller reset; check the machine, then use Unlock or Home");
             forget_readback();
             reset_at_.reset();
+            restarted_ = true;
             ask_at_ = now + 0.2;
         }
     }
@@ -1393,6 +1400,7 @@ private:
     std::optional<double> ask_at_;  // when to ask for the settings, after a connection or a reset
     std::optional<double> reset_at_;  // when a reset was sent that no banner has confirmed
     int resets_left_ = 0;
+    bool restarted_ = false;        // its banner has come, and nothing has been started since
     bool ever_ready_ = false;       // a banner before that is the boot, after it an unexpected reset
     std::vector<std::string> identification_;
     std::optional<std::string> banner_, spindle_type_, error_, notice_, stopped_by_;
