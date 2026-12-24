@@ -1585,6 +1585,24 @@ void other_coordinates() {
     b.pass(6);
     CHECK(b.firmware.offset[0] == 30 && b.firmware.offset[1] == 20);
     CHECK(b.status().at("work_position").at("x") == Json(5.0) && b.status().at("work_position").at("y") == Json(0.0));
+    // Also when the controller was left in them before this connection.
+    Unplugged<emulated::Grbl> u{emulated::GrblSetup()};
+    const auto does = [&](const std::vector<std::string> &lines) {
+        u.machine->start(lines);
+        return u.until([](const Json &state) { return state.at("active") == Json(false); });
+    };
+    u.machine->connect("FAKE");
+    CHECK(u.ready() && does({"G0 X30 Y20", "G55"}));
+    u.out = true;
+    CHECK(u.until([](const Json &state) { return state.at("connected") == Json(false); }));
+    u.out = false;
+    u.machine->connect("FAKE");
+    CHECK(u.ready());
+    u.machine->command("zero", Json::object());
+    CHECK(u.until([](const Json &state) { return state.at("active") == Json(false); }));
+    const double since = u.clock.now;
+    CHECK(u.until([&](const Json &) { return u.clock.now > since + 6; }));
+    CHECK(u.firmware.offset[0] == 30 && u.machine->status().at("work_position").at("x") == Json(0.0));
 }
 
 void hold_of_a_locked_machine() {

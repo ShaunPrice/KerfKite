@@ -580,7 +580,8 @@ public:
         reset_at_.reset();
         partial_.clear();
         inches_ = false;
-        restarted_ = relative_ = elsewhere_ = false;
+        restarted_ = relative_ = false;
+        elsewhere_ = port != "simulator";  // until it restarts, or is told: nobody knows what was used before
         unit_ = 1;
         window_ = kWindow;
         simulated_ = port == "simulator";
