@@ -76,3 +76,24 @@ test('a setting being typed stays when another one is written, and goes when the
   assert.equal(field('100').value,'82.5');assert.equal(field('101').value,'90');
   show(true);assert.equal(field('100').value,'80');
 });
+test('the corner probe is offered the cutter of the job, however it was chosen',async()=>{
+  const {Page}=require('./web-page.cjs');
+  const page=new Page({files:['setup-tools.js','joinery.js'],server(){}}),probe=()=>Number(page.$('setupProbeTool').value);
+  await page.settle();
+  assert.equal(probe(),3.175);
+  // Half the cutter's diameter goes into the X and Y zero. None of these change the field by an event of its own.
+  page.open({settings:{mode:'router',tool_diameter:3.175},objects:[]});page.$('tool_diameter').value='6';page.get('invalidate()');assert.equal(probe(),6);
+  page.$('undo').onclick();assert.equal(probe(),3.175);page.$('redo').onclick();assert.equal(probe(),6);
+  page.$('tool_diameter').value='2';page.get('invalidate()');assert.equal(probe(),2);
+  assert.equal(Number(page.$('dogboneRadius').value),1.05);assert.equal(Number(page.$('inlayTool').value),2);
+  // What is typed here stays until the job's cutter changes.
+  page.$('setupProbeTool').value='3.2';page.get('invalidate()');assert.equal(probe(),3.2);
+});
+test('an emptied plate wall, clearance or gap is asked for, not taken as 0',async()=>{
+  const asked=[],square=[[20,20],[60,20],[60,60],[20,60],[20,20]];
+  const page=new (require('./web-page.cjs').Page)({files:['setup-tools.js','joinery.js'],server:path=>{asked.push(path);if(path==='setup/probe')throw Error('it was sent');return path==='geometry'?{paths:[square]}:undefined;}});await page.settle();
+  page.set({width:300,height:200,setupProbeAxes:'xyz',setupProbeWall:'',inlayKind:'straight',inlayTool:3,inlayClearance:'',nestGap:'',nestMargin:2,nestTurns:'none'});page.$('setupProbeConfirmed').checked=true;
+  page.context.__leaf={name:'Leaf',paths:[square]};page.get('objects=[__leaf];selected=0;invalidate()');asked.length=0;
+  for(const id of ['setupProbeRun','inlayMake','nestApply'])await assert.rejects(page.press(id),/Enter a number for/,id);
+  assert.deepEqual(asked,[]);assert.equal(page.json('objects.length'),1);
+});

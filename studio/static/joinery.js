@@ -241,7 +241,7 @@ host.append(panel);
 const task=root.task||(fn=>fn);
 const toolRadius=()=>Number($('tool_diameter')?.value)/2||1.5875;
 const syncTool=()=>{$('dogboneRadius').value=Math.ceil((toolRadius()+.05)*100-1e-9)/100;$('inlayTool').value=Number($('tool_diameter')?.value)||3.175;};
-syncTool();$('tool_diameter')?.addEventListener('change',syncTool);root.addEventListener('cnc-project-loaded',syncTool);
+follow('tool_diameter',syncTool);root.addEventListener('cnc-project-loaded',syncTool);
 const closed=path=>path.length>3&&Math.abs(path[0][0]-path.at(-1)[0])<1e-6&&Math.abs(path[0][1]-path.at(-1)[1])<1e-6;
 $('dogboneApply').onclick=task(()=>{
  const o=selectedObject(),radius=Number($('dogboneRadius').value);
@@ -261,14 +261,15 @@ $('inlayMake').onclick=task(async()=>{
  const o=selectedObject(),tool=Number($('inlayTool').value);
  if(!(tool>=.1&&tool<=50))throw Error('Cutter diameter must be between 0.1 and 50 mm');
  if(!o.paths.every(closed))throw Error('An inlay needs closed outlines');
- const settings=editorSettings(),layer=window.CNCDesignLayers?.activeId?.()||'default',base={designLayerId:layer};
+ const settings=enteredSettings(),layer=window.CNCDesignLayers?.activeId?.()||'default',base={designLayerId:layer};
  const b=bounds(o.paths);
  if($('inlayKind').value==='v'){
    const angle=Number($('inlayAngle').value),vDiameter=Number($('inlayVDiameter').value),depth=Number($('inlayDepth').value),start=Number($('inlayStart').value),above=Number($('inlayAbove').value);
    // Fine sampling for both carves: the walls have to meet.
    const resolution=Math.max(.1,Math.min(Number(settings.v_resolution)||.2,.2));
    const size=vInlay(angle,vDiameter,depth,start,above,resolution);
-   const offset=async(paths,distance)=>(await api('geometry',{action:'offset',objects:[{paths}],distance}).catch(()=>({paths:[]}))).paths||[];
+   // Only a floor too narrow for the cutter is no floor. Anything else has to stop here: without its surround the plug itself is cleared away.
+   const offset=async(paths,distance)=>(await api('geometry',{action:'offset',objects:[{paths}],distance}).catch(error=>{if(distance<0&&/empty geometry/.test(error.message))return {paths:[]};throw error;})).paths;
    // The plug is the shape seen from the back: mirrored left to right, beside the shape, inside a border that
    // bounds the stock cut away round it.
    const margin=size.plugOutset+tool*1.5+1,shift=b[2]-b[0]+2*margin+4;
@@ -294,7 +295,7 @@ $('inlayMake').onclick=task(async()=>{
    message(`V inlay added: a pocket ${depth} mm deep and a mirrored plug that goes in ${start} mm, leaving ${size.glue.toFixed(2)} mm for glue under it and ${above} mm standing out to cut away.${floorFits?'':' The pocket is too narrow for the clearing cutter, so the V-bit cuts all of it.'} The clearing and carving use different cutters: use Manual tool changes for a file for each. The original shape is unchanged: turn its output off if it should not be cut.`);
    return;
  }
- const clearance=Number($('inlayClearance').value);
+ requireEntered(['inlayClearance']);const clearance=Number($('inlayClearance').value);
  if(!(clearance>=0&&clearance<=2))throw Error('Clearance must be between 0 and 2 mm');
  // What the cutter can reach inside the shape, then smaller by the clearance: the plug that fits the pocket.
  const reach=await api('geometry',{action:'offset',objects:[{paths:o.paths}],distance:-tool/2});
@@ -311,7 +312,7 @@ $('inlayMake').onclick=task(async()=>{
  message('Pocket and plug added with their own operations. Set the pocket depth and a plug depth a little greater, then preview. The original shape is unchanged: turn its output off if it should not be cut.');
 });
 $('nestApply').onclick=task(()=>{
- const gap=Number($('nestGap').value),margin=Number($('nestMargin').value);
+ requireEntered(['nestGap','nestMargin']);const gap=Number($('nestGap').value),margin=Number($('nestMargin').value);
  if(!(margin>=0&&margin<=100))throw Error('The margin must be between 0 and 100 mm');
  const indices=objects.map((o,i)=>o.output===false?-1:i).filter(i=>i>=0);
  if(!indices.length)throw Error('There are no objects with output on to nest');

@@ -121,7 +121,7 @@
     const settings=Object.fromEntries(Object.entries({x:'GridX',y:'GridY',rows:'GridRows',cols:'GridCols',size:'CellSize',gap:'Gap',feedMin:'FeedMin',feedMax:'FeedMax',powerMin:'PowerMin',powerMax:'PowerMax',maxS:'MaxS',interval:'Hatch'}).map(([k,id])=>[k,read('material'+id)]));
     const cells=workshop.materialGrid({...settings,pattern:$('materialPattern').value,bedWidth:read('width'),bedHeight:read('height')});
     if(objects.length+cells.length>100)throw Error('This grid would exceed the 100-operation job limit.');
-    laserSettings();objects.push(...cells);selected=objects.length-1;invalidate();draw();
+    laserSettings();const designLayerId=window.CNCDesignLayers?.activeId?.()||'default';objects.push(...cells.map(cell=>({designLayerId,...cell})));selected=objects.length-1;invalidate();draw();
     message(cells.length+' material test cells added. Each object lists its feed and power. Preview before exporting.');
   });
 })();

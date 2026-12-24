@@ -28,7 +28,7 @@ async function post(route,data){
 // ---- a page ----
 const app=source('app.js');
 const cut=(from,to)=>{const a=app.indexOf(from),b=app.indexOf(to,a);assert.ok(a>=0&&b>a,from);return app.slice(a,b);};
-const shared=cut('const fields=','function message')+cut('function editorSettings','function project()')+cut('function shape()','function insertPrimitive')+cut('function bounds(','$(\'move\')')
+const shared=cut('const fields=','function message')+cut('function editorSettings','function project()')+cut('const followed=[]','function invalidate()')+cut('function shape()','function insertPrimitive')+cut('function bounds(','$(\'move\')')
   +cut('function add(','function shape()');
 const base={stock_thickness:10,operation:'line',tool_diameter:3.175,stepover:1,kerf:.1,interval:.2,hatch_angle:0,crosshatch:0,v_angle:60,v_resolution:.5,knife_offset:.25,knife_lead:1,dwell_units:'',
   protocol:'grbl',width:750,height:400,mode:'router',feed:600,power:1000,depth:1,step:.5,safe:5,plunge:100,passes:1,lead_in:0,lead_out:0,start_power:100,end_power:100,ramp_in:0,ramp_out:0,
@@ -309,8 +309,8 @@ test('tiles, clearance and the simulated stock',{skip:none},async()=>{
     assert.deepEqual(ask([['fixtures.contacts',[report]]])[0].value,report.events.map(event=>vm.runInNewContext(piece('item.textContent = ',';'),{event})));
   }
   // The stock of a preview: the request the 3D preview's button makes.
-  const advanced=source('advanced-editor.js'),a=advanced.indexOf("await api('simulate',")+"await api('simulate',".length,literal=advanced.slice(a,advanced.indexOf(');render3D()',a));
-  const setup=advanced.slice(advanced.indexOf('const tool=preview.simulation_tool'),advanced.indexOf('window.stockPreview=await'));
+  const advanced=source('advanced-editor.js'),a=advanced.indexOf("await api('simulate',")+"await api('simulate',".length,literal=advanced.slice(a,advanced.indexOf(');if(preview!==made)',a));
+  const setup=advanced.slice(advanced.indexOf('const tool=preview.simulation_tool'),advanced.indexOf('const stock=await'));
   for(const change of [{},{operation:'vcarve',v_angle:90},{operation:'drill',tool_diameter:30}]){
     const s={...settings,...change},preview=await post('generate',assemble(s,change.operation?[{name:'a',paths:[Array.from({length:65},(_,i)=>[40+15*Math.cos(i*Math.PI/32),40+15*Math.sin(i*Math.PI/32)]).map((p,i,all)=>i===64?all[0]:p)]}]:objects));
     const want=vm.runInNewContext(`${setup};(${literal})`,{preview,$:id=>({value:id==='reliefTool'?'ball':s[id]})});

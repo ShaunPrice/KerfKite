@@ -52,7 +52,9 @@
      reset:connected,
    };
  }
- const api={position,notice,allowed,withdrawn,zeroQuestion};
+ // Laid over the last status when the server does not answer: only a hold and a stop are still offered.
+ const UNKNOWN={state:'Unknown',position:null,work_position:null,recoverable:false};
+ const api={position,notice,allowed,withdrawn,zeroQuestion,UNKNOWN};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  else root.KerfKiteMachineStatus=api;
 })(typeof window!=='undefined'?window:globalThis);

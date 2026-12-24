@@ -26,7 +26,7 @@ $('makeRoughing').onclick=task(async()=>{
  if($('reliefFile').files[0]!==file)throw Error('The relief source changed. Add the roughing passes again.');
  const [bx,by,mx,my]=bounds(result.paths);
  if(bx<0||by<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('The roughing passes exceed the work area.');
- const settings=editorSettings();
+ const settings=enteredSettings();
  // Rounded up: a step a hair under the deepest pass would cut every pass twice.
  const whole=Math.max(.01,Math.ceil(-result.lowest*1000-1e-6)/1000);
  // The passes carry their own levels, so the job takes each in one go: its step down is the whole depth.

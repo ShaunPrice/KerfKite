@@ -161,7 +161,7 @@
     if(!$('rotaryConfirmed').checked)throw Error('Confirm the independent rotary drive, degree calibration, work zero and fixture in Rotary.');
     return {rotary:o,rotary_confirmed:true};
   }
-  window.KerfKiteRotary={clear,current,request};
+  window.KerfKiteRotary={clear,current,request,withdraw(){$('rotaryConfirmed').checked=false;enabled();}};
   run('rotaryPreview',async()=>{
     invalidate();const jobRevision=revision,epoch=previewEpoch;
     const o=options(), project=machiningProject(),document=JSON.stringify(project);

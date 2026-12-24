@@ -27,7 +27,7 @@ function harness(){
  const context={$,console,File,TextEncoder,crypto:require('node:crypto').webcrypto,Option:function(text,value){return {text,value};},CustomEvent:function(type,o){return {type,detail:o.detail};},document:{createElement:element,querySelector:element,addEventListener(){}},setTimeout:()=>1,clearTimeout(){},indexedDB:{open(){const req={result:database};setImmediate(()=>req.onsuccess());return req;}},objects:[{name:'Shape',paths:[[[0,0],[10,0],[10,10],[0,0]]]}],selected:0,project:()=>({mode:'router',depth:1}),invalidate(){},draw(){},message(){},download(...args){context.downloaded=args;},artifact:kind=>({name:kind,content:'old'}),task:fn=>fn,confirm:()=>true,studioReady:Promise.resolve({web_mode:true,username:'alice'}),addEventListener:(name,fn)=>listeners.set(name,fn),dispatchEvent:e=>events.push(e),loadFile:async function(file){const d=JSON.parse(await file.text());if(d.invalid)throw Error('Invalid project geometry');context.objects=d.objects;}};
  context.window=context;vm.createContext(context);vm.runInContext(fs.readFileSync('studio/static/projects.js','utf8'),context);return {context,records,events,$,listeners,gate};
 }
-const settle=()=>new Promise(resolve=>setTimeout(resolve,15));
+const settle=async()=>{for(let i=0;i<50;i++)await new Promise(setImmediate);};  // turns of the loop, not time: a loaded machine takes longer
 test('portable saves preserve named metadata and extras; failed loads do not replace extras',async()=>{
  const {context:c,$,events}=harness();await settle();$('projectName').value='Test gear';c.projectExtras={business:{price:12},rotary:{diameter:30}};
  const d=JSON.parse(c.artifact('project').content);assert.equal(d.metadata.name,'Test gear');assert.equal(d.extras.business.price,12);assert.equal(d.objects.length,1);
@@ -54,4 +54,44 @@ test('edits during an awaited save remain dirty and are not claimed by the store
  const row=[...records.values()][0];assert.equal(row.document.objects[0].name,'Shape');assert.equal(row.document.metadata.name,'Saved title');
  assert.equal(c.objects[0].name,'Edited during save');assert.equal(c.projectMetadata.name,'New unsaved title');
  let prevented=false;listeners.get('beforeunload')({preventDefault(){prevented=true;}});assert.equal(prevented,true);
+});
+
+// The whole editor over a page of stand-ins (web-page.cjs), with its project library's scripts.
+const {Page}=require('./web-page.cjs');
+async function editor(){
+ const page=new Page({files:['transfer.js','projects.js']});await page.settle();
+ const outline=x=>[[x,x],[x+10,x],[x+10,x+10],[x,x]];
+ return Object.assign(page,{
+  file:(name,change={})=>({format:'pi-cnc-studio/1',settings:page.json('editorSettings()'),objects:[{name,paths:[outline(10)]}],metadata:{id:name,name},extras:{},...change}),
+  async load(project){page.context.__file=new File([JSON.stringify(project)],'x.cncstudio.json');await page.get("loadFile(__file,'project')");},
+  names:()=>page.json('objects.map(o=>o.name)'),
+ });
+}
+test('undo never brings back the project that was open before',async()=>{
+ const page=await editor();
+ await page.load(page.file('First'));page.get("add('More',[[[1,1],[5,5]]])");
+ await page.load(page.file('Second'));assert.deepEqual(page.names(),['Second']);
+ page.$('undo').onclick();page.$('undo').onclick();
+ assert.deepEqual(page.names(),['Second']);assert.equal(page.json('projectMetadata').id,'Second');  // Save would have put First in its place
+ page.get("add('New here',[[[1,1],[5,5]]])");page.$('undo').onclick();assert.deepEqual(page.names(),['Second']);
+ page.$('redo').onclick();assert.deepEqual(page.names(),['Second','New here']);
+ page.get('CNCProjects.newProject()');page.$('undo').onclick();assert.deepEqual(page.names(),[]);
+});
+test('a setting a project does not name is the first value, not the last project\'s',async()=>{
+ const page=await editor(),{ask,skip}=require('./desktop-functions.cjs'),first=page.json('editorSettings()'),defaults=page.json('fieldDefaults');
+ assert.deepEqual(first,Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,typeof v==='number'?v:String(v)])));
+ if(!skip){const [{value}]=ask([['document.save',[{format:'pi-cnc-studio/1',objects:[]}]]]);for(const [k,v] of Object.entries(defaults))assert.equal(value.settings[k],v,k);}  // the window's too
+ page.set({kerf:.9,depth:18,tool_diameter:12,stock_thickness:19,passes:7,pen_lift:'servo',laser_dash:9});page.get('invalidate()');
+ await page.load(page.file('Older',{settings:{mode:'router',width:300,height:200,feed:500,power:9000,depth:null}}));
+ assert.deepEqual(page.json('editorSettings()'),{...first,width:300,height:200,feed:500,power:9000});
+ page.set({depth:18});await page.load(page.file('Drawing only',{settings:undefined}));assert.deepEqual(page.names(),['Drawing only']);assert.deepEqual(page.json('editorSettings()'),first);
+ for(const settings of ['x',[1]])await assert.rejects(page.load(page.file('Bad',{settings})),/Invalid project settings/);
+ assert.deepEqual(page.names(),['Drawing only']);
+});
+test('a project with damaged layers is refused, and the open one stays whole',async()=>{
+ const page=await editor();await page.load(page.file('Good'));
+ for(const designLayers of [[{id:'x'}],[],'x',null,[{id:'cut',name:'Cut',color:'#112233',visible:true,output:true,settings:{}}]]){
+  await assert.rejects(page.load(page.file('Damaged',{extras:{designLayers}})),/layers cannot be read/);
+  assert.deepEqual(page.names(),['Good']);assert.equal(page.json('projectMetadata').name,'Good');assert.equal(page.json('machiningProject().operations.length'),1);
+ }
 });

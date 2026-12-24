@@ -12,16 +12,30 @@ function message(text,error=false){$('message').textContent=text;$('message').cl
 async function api(path,data,stops=api.stops){const tabProject=data?.project||data;const needsEntry=op=>op?.mode==='router'&&op.router_entry&&op.router_entry!=='plunge';if(!offline&&['generate','arm','run','rotary','tool-changes'].includes(path)&&(needsEntry(tabProject)||tabProject?.operations?.some(op=>needsEntry({...tabProject,...op})))&&!window.studioSession?.router_entries)throw Error('Restart Studio before posting ramp or helical entries with this editor.');const patterned=op=>op?.mode==='laser'&&(op.laser_pattern&&op.laser_pattern!=='continuous'||op.lead_shape&&op.lead_shape!=='straight'&&(op.lead_in||op.lead_out));if(!offline&&['generate','arm','run','rotary','tool-changes'].includes(path)&&(patterned(tabProject)||tabProject?.operations?.some(op=>patterned({...tabProject,...op})))&&!window.studioSession?.laser_patterns)throw Error('Restart Studio and reload before using laser cut patterns and curved leads.');const needsTabs=tabProject?.tabs||tabProject?.operations?.some(op=>op?.tabs);if(!offline&&needsTabs&&['generate','rotary','tool-changes'].includes(path)&&!window.studioSession?.holding_tabs)throw Error('Restart CNC Studio and reload to enable holding tabs; this server cannot preserve them.');if(path==='generate'&&!offline&&(data?.operation&&data.operation!=='line'||data?.operations||data?.path_powers)&&!window.studioSession?.advanced_cam)throw Error('Restart CNC Studio and reload to enable the new CAM operations');if(path==='generate'&&data?.path_depths&&!offline&&!window.studioSession?.depth_paths)throw Error('Restart CNC Studio and reload the editor to enable the new varying-depth CAM');if(offline){if(path==='simulate')return CNCOffline.simulate(data);if(path==='rotary')return CNCRotary.generate(data.project,data.options);if(path==='generate')return CNCOffline.generate(data);if(path==='session')return {token:'',offline:true,depth_paths:true};if(path==='profiles')return [{id:'offline',name:'Local file editor',width:750,height:400,firmware:'Offline design'}];if(path==='ports')return [];throw Error('This advanced design operation requires the app server; basic CAM and G-code work offline.');}
 const packedStock=path==='simulate' && window.studioSession?.stock_wire_v1;
 const body=packedStock?KerfKiteStockWire.encode(data):(data===undefined?undefined:JSON.stringify(data));
-const r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':packedStock?KerfKiteStockWire.mime:'application/json','X-Studio-Token':token,...(data===undefined||stops===undefined?{}:{'X-KerfKite-Stops':String(stops)})},body});const result=await r.json();
+const r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':packedStock?KerfKiteStockWire.mime:'application/json','X-Studio-Token':token,...(data===undefined||stops===undefined?{}:{'X-KerfKite-Stops':String(stops)})},body,
+  // What the page asks all the time and is answered at once: without an end to the wait, one lost answer would leave the last status on show.
+  ...(['status','arm/check'].includes(path)?{signal:AbortSignal.timeout(4000)}:{})});const result=await r.json();
 // The next request is for the machine as it is after the stop, whether or not the controller took it.
 if(path==='command'&&data?.action==='reset')await api('status').catch(()=>{});
 if(path==='status'&&Number.isInteger(result.stops))api.stops=Math.max(result.stops,api.stops??0);
 if(!r.ok)throw Error(result.error||'Request failed');return result;}
 function task(fn){return async()=>{try{await fn();}catch(e){message(e.message,true);}};}
 function editorSettings(){const p={};for(const k of fields)p[k]=['mode','protocol','operation','dwell_units','lead_shape','laser_pattern','router_entry','pen_lift'].includes(k)?$(k).value:Number($(k).value);return p;}
+// An emptied field reads as 0, which is a setting of its own: no peck, no kerf, no pause. A job is made only of what was entered.
+function requireEntered(ids=fields){
+ for(const k of ids){
+  const field=$(k);if(field.value!==''||field.type!=='number'||field.closest('.tool-panel [hidden]'))continue;  // a field of another mode is not in use
+  throw Error(`Enter a number for "${field.closest('label')?.firstChild.textContent.trim()||k}"`);
+ }
+}
+function enteredSettings(){requireEntered();return editorSettings();}
 function project(){const p=editorSettings();p.paths=objects.flatMap(o=>o.paths);if(p.mode==='laser'&&objects.some(o=>o.powers))p.path_powers=objects.flatMap(o=>o.paths.map((path,i)=>o.powers?.[i]?.map(v=>v*p.power)||path.map(()=>p.power)));if(p.mode==='router'&&objects.some(o=>o.depths))p.path_depths=objects.flatMap(o=>o.paths.map((path,i)=>o.depths?.[i]||path.map(()=>-p.depth)));return p;}
-function machiningProject(){window.CNCSolidLinks?.requireCurrent();return project();}
-function invalidate(){previewEpoch++;window.stockPreview=null;window.recordHistory?.();preview=null;previewProject=null;$('confirmed').checked=false;$('gcode').textContent='Generate a new preview after editing.';$('summary').textContent=`${objects.length} objects · preview needs generating`;$('playhead').replaceChildren();$('toolpaths').replaceChildren();cancelPhoneArm();}
+function machiningProject(){window.CNCSolidLinks?.requireCurrent();requireEntered();return project();}
+/* Another panel's field that takes a setting's value until something else is typed there: run() sets it whenever the setting has
+ * changed, by a project, undo, a preset or the tool library as well, which set the value without an event. */
+const followed=[];
+function follow(id,run){let last;const look=()=>{if($(id).value!==last){last=$(id).value;run();}};followed.push(look);look();}
+function invalidate(){for(const look of followed)look();previewEpoch++;window.stockPreview=null;window.recordHistory?.();preview=null;previewProject=null;$('confirmed').checked=false;$('gcode').textContent='Generate a new preview after editing.';$('summary').textContent=`${objects.length} objects · preview needs generating`;$('playhead').replaceChildren();$('toolpaths').replaceChildren();cancelPhoneArm();}
 function drawingPath(paths,height){
  return paths.map(path=>'M'+path.map(([x,y])=>`${x},${height-y}`).join(' L')).join(' ');
 }
@@ -53,16 +67,18 @@ function bounds(paths){
  }
  return [x,y,right,top];
 }
-$('move').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[x,y]=shape(),o=objects[selected],[bx,by]=bounds(o.paths);o.paths=o.paths.map(p=>p.map(([px,py])=>[px-bx+x,py-by+y]));invalidate();draw();});
-$('scale').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[,,w,h]=shape(),o=objects[selected];if(o.gear)throw Error('Change the selected gear module in Properties to resize it');const[x,y,mx,my]=bounds(o.paths);o.paths=o.paths.map(p=>p.map(([px,py])=>[x+(px-x)*w/(mx-x||1),y+(py-y)*h/(my-y||1)]));invalidate();draw();});
+$('move').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[x,y]=shape(),[bx,by]=bounds(objects[selected].paths);objects=CNCLayout.apply(objects,[{index:selected,dx:x-bx,dy:y-by}]);invalidate();draw();});
+// A gear is drawn from its module, and depths are right only at the size they were worked out for: stretched, a relief is gouged.
+function checkResize(o){if(o.gear)throw Error('Change the selected gear module in Properties to resize it');if(o.surface||o.depths)throw Error('This object has depths for its size. Make it again at the size you want.');}
+$('scale').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[,,w,h]=shape(),o=objects[selected];checkResize(o);const[x,y,mx,my]=bounds(o.paths);o.paths=o.paths.map(p=>p.map(([px,py])=>[x+(px-x)*w/(mx-x||1),y+(py-y)*h/(my-y||1)]));invalidate();draw();});
 $('remove').onclick=()=>{if(selected>=0)objects.splice(selected,1);selected=-1;invalidate();draw();};
 function download(name,text,type='text/plain'){const u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 $('saveProject').onclick=()=>download('design.cncstudio.json',JSON.stringify({format:'pi-cnc-studio/1',settings:project(),objects},null,2),'application/json');
 let fileMode='svg';$('svgImport').onclick=()=>{fileMode='svg';$('file').accept='.svg';$('file').click();};$('loadProject').onclick=()=>{fileMode='project';$('file').accept='.json';$('file').click();};
-async function loadFile(file,kind){if(!file)return;if(file.size>4000000)throw Error('File exceeds 4 MB');const text=await file.text();if(kind==='project'){const d=JSON.parse(text);if(d.format!=='pi-cnc-studio/1'||!Array.isArray(d.objects)||d.objects.some(o=>!Array.isArray(o.paths)||typeof o.name!=='string'))throw Error('Invalid project file');const ps=d.objects.flatMap(o=>o.paths);if(ps.length>3000||ps.flat().length>100000||ps.some(p=>!Array.isArray(p)||p.length<2||p.some(pt=>!Array.isArray(pt)||pt.length!==2||pt.some(n=>typeof n!=='number'||!Number.isFinite(n)||Math.abs(n)>2000))))throw Error('Invalid project geometry');for(const o of d.objects)for(const[key,lo,hi]of[['depths',-50,0],['powers',0,1]])if(o[key]!==undefined&&(!Array.isArray(o[key])||o[key].length!==o.paths.length||o[key].some((values,i)=>!Array.isArray(values)||values.length!==o.paths[i].length||values.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi))))throw Error('Invalid vertex '+key);const hasMachining=ps.length>0 && (!Array.isArray(d.settings?.operations)||d.settings.operations.length>0);let camProblem='';if(!offline&&hasMachining)try{await api('generate',{...d.settings,paths:d.objects.flatMap(o=>o.paths),path_depths:d.settings.mode==='router'&&d.objects.some(o=>o.depths)?d.objects.flatMap(o=>o.paths.map((path,i)=>o.depths?.[i]||path.map(()=>-d.settings.depth))):undefined});}catch(e){
+async function loadFile(file,kind){if(!file)return;if(file.size>4000000)throw Error('File exceeds 4 MB');const text=await file.text();if(kind==='project'){const d=JSON.parse(text);if(d?.format!=='pi-cnc-studio/1'||!Array.isArray(d.objects)||d.objects.some(o=>!Array.isArray(o?.paths)||typeof o.name!=='string'))throw Error('Invalid project file');const own=d.settings??{};if(typeof own!=='object'||Array.isArray(own))throw Error('Invalid project settings');const settings={...fieldDefaults,...Object.fromEntries(Object.entries(own).filter(([,value])=>value!==null))};const ps=d.objects.flatMap(o=>o.paths);if(ps.length>3000||ps.flat().length>100000||ps.some(p=>!Array.isArray(p)||p.length<2||p.some(pt=>!Array.isArray(pt)||pt.length!==2||pt.some(n=>typeof n!=='number'||!Number.isFinite(n)||Math.abs(n)>2000))))throw Error('Invalid project geometry');for(const o of d.objects)for(const[key,lo,hi]of[['depths',-50,0],['powers',0,1]])if(o[key]!==undefined&&(!Array.isArray(o[key])||o[key].length!==o.paths.length||o[key].some((values,i)=>!Array.isArray(values)||values.length!==o.paths[i].length||values.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi))))throw Error('Invalid vertex '+key);const hasMachining=ps.length>0 && (!Array.isArray(settings.operations)||settings.operations.length>0);let camProblem='';if(!offline&&hasMachining)try{await api('generate',{...settings,paths:d.objects.flatMap(o=>o.paths),path_depths:settings.mode==='router'&&d.objects.some(o=>o.depths)?d.objects.flatMap(o=>o.paths.map((path,i)=>o.depths?.[i]||path.map(()=>-settings.depth))):undefined});}catch(e){
 // The drawing is sound and is opened: a pocket without its closed contour, or a cutter too large for a shape, is
 // for the operator to put right, and could not be from a file that will not open.
-camProblem=e.message;}for(const k of fields){if(d.settings[k]!==undefined)$(k).value=d.settings[k];else if(['lead_in','lead_out','ramp_in','ramp_out'].includes(k))$(k).value=0;else if(['start_power','end_power'].includes(k))$(k).value=100;else if(k==='dwell_units')$(k).value='';else if(k==='operation')$(k).value='line';else if(k==='drill_peck')$(k).value=0;else if(k==='drill_point_angle')$(k).value=118;else if(k==='router_entry')$(k).value='plunge';else if(k==='entry_angle')$(k).value=3;else if(k==='entry_radius')$(k).value=1;else if(Object.hasOwn(laserFieldDefaults,k))$(k).value=laserFieldDefaults[k];}objects=d.objects;selected=-1;modeUI();invalidate();draw();if(camProblem)message(`Project opened. Its machining settings need attention before a preview: ${camProblem}`,true);else message('Project opened');}else{importSVG(text,file.name);}}
+camProblem=e.message;}for(const k of fields)$(k).value=settings[k];objects=d.objects;selected=-1;modeUI();invalidate();draw();if(camProblem)message(`Project opened. Its machining settings need attention before a preview: ${camProblem}`,true);else message('Project opened');}else{importSVG(text,file.name);}}
 $('file').onchange=task(async()=>{const file=$('file').files[0];$('file').value='';await loadFile(file,fileMode);});
 function importSVG(text,name){
   const paths=KerfKiteSvg.parse(text,{box:shape(),physical:$('svgSizing').value==='physical',
@@ -70,6 +86,8 @@ function importSVG(text,name){
   add(name,paths);
   message('SVG imported with '+paths.length+' separate '+(paths.length===1?'path':'paths')+'.');
 }
+// The first values of index.html. A project that does not name a setting gets these, not what the project open before it had.
+const fieldDefaults={stock_thickness:10,operation:'line',tool_diameter:3.175,stepover:1,kerf:.1,interval:.2,hatch_angle:0,crosshatch:0,v_angle:60,v_resolution:.5,knife_offset:.25,knife_lead:1,dwell_units:'',protocol:'grbl',width:750,height:400,mode:'router',feed:600,power:1000,depth:1,step:.5,safe:5,plunge:100,passes:1,lead_in:0,lead_out:0,start_power:100,end_power:100,ramp_in:0,ramp_out:0,lead_shape:'straight',laser_pattern:'continuous',laser_dash:3,laser_gap:1,laser_bridge_count:4,drill_peck:0,drill_point_angle:118,router_entry:'plunge',entry_angle:3,entry_radius:1,pen_lift:'z',pen_dwell:.2,pen_up_power:0,pen_nib:0,pen_nib_angle:45,pen_tip:.4};
 const laserFieldDefaults={lead_shape:'straight',laser_pattern:'continuous',laser_dash:3,laser_gap:1,laser_bridge_count:4};
 function showLaserPattern(){
   const pattern=$('laser_pattern').value;
@@ -93,10 +111,14 @@ async function generateDesignPreview(){invalidate();const epoch=previewEpoch,p=m
 $('preview').onclick=task(generateDesignPreview);
 $('export').onclick=task(()=>{if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');download('engraving.nc',preview.lines.join('\n')+'\n');});
 function scrub(){if(!preview)return;const n=Math.max(1,Math.ceil(preview.segments.length*Number($('scrub').value)/100));const s=preview.segments[n-1],circle=document.createElementNS(NS,'circle');circle.setAttribute('cx',s[2]);circle.setAttribute('cy',Number($('height').value)-s[3]);circle.setAttribute('r','1.7');circle.setAttribute('fill','#c77829');$('playhead').replaceChildren(circle);}$('scrub').oninput=scrub;
-$('connect').onclick=task(async()=>{await api('connect',{port:$('port').value,protocol:$('protocol').value});message('Connection requested');});$('disconnect').onclick=task(()=>api('disconnect',{}));
-$('run').onclick=task(async()=>{if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');if(!$('confirmed').checked)throw Error('Confirm machine setup first');const p=machiningProject();await api('run',{project:p,...reviewedRunOptions(p),...(window.KerfKiteLeveling?.runOptions()||{}),confirmed:true});$('confirmed').checked=false;message('Job submitted; monitor the controller status');});
+// Both ticks are the operator's word for the machine as it was: the rotary panel's names its work zero as well.
+function withdrawConfirmation(){$('confirmed').checked=false;window.KerfKiteRotary?.withdraw();}
+$('connect').onclick=task(async()=>{withdrawConfirmation();await api('connect',{port:$('port').value,protocol:$('protocol').value});message('Connection requested');});$('disconnect').onclick=task(()=>{withdrawConfirmation();return api('disconnect',{});});
+// The tick is the operator's word for one job: it is taken with the press, whatever comes of it, so that a second press sends nothing.
+let runInFlight=false;
+$('run').onclick=task(async()=>{if(runInFlight)throw Error('The job is already being submitted.');if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');if(!$('confirmed').checked)throw Error('Confirm machine setup first');const p=machiningProject(),request={project:p,...reviewedRunOptions(p),...(window.KerfKiteLeveling?.runOptions()||{}),confirmed:true};$('confirmed').checked=false;runInFlight=true;try{await api('run',request);}finally{runInFlight=false;}message('Job submitted; monitor the controller status');});
 for(const b of document.querySelectorAll('[data-command]'))b.onclick=task(async()=>{const action=b.dataset.command;const question={home:'Home the machine? The axes will move to their switches.',zero:KerfKiteMachineStatus.zeroQuestion(latest),unlock:'Unlock the controller? Check first that the machine is clear and safe to move. Its position may have been lost: set work zero again, or home it.'}[action];if(question&&!confirm(question))return;await api('command',{action});});
-for(const b of document.querySelectorAll('[data-jog]'))b.onclick=task(()=>{const[axis,sign]=b.dataset.jog.split(',');return api('command',{action:'jog',axis,distance:Number(sign)*Number($('jogDistance').value),feed:Number($('jogFeed').value)});});
+for(const b of document.querySelectorAll('[data-jog]'))b.onclick=task(()=>{const[axis,sign]=b.dataset.jog.split(','),distance=Number($('jogDistance').value);if(!(distance>0))throw Error('Enter a jog distance above 0 mm. The button gives the direction.');return api('command',{action:'jog',axis,distance:Number(sign)*distance,feed:Number($('jogFeed').value)});});
 $('demo').onclick=()=>{objects=[{name:'Workshop badge',paths:[[[30,30],[130,30],[130,90],[30,90],[30,30]],[[40,40],[120,40],[120,80],[40,80],[40,40]]]},{name:'Diamond',paths:[[[80,48],[105,60],[80,72],[55,60],[80,48]]]}];selected=0;invalidate();draw();};
 /* What stands in the way stays beside the machine's controls. The message line says it once, when it changes, so
  * that the answers to what the operator does next can be read there. */
@@ -110,24 +132,28 @@ function showMachineNotice(){
   if(notices>shownNotices&&latest.notice)message(`The controller refused the command: ${latest.notice}`,true);
   shownNotices=notices;
 }
+function showMachineControls(){
+  const can=KerfKiteMachineStatus.allowed(latest),live=CNCProtocols.get($('protocol').value).live_transport;
+  $('position').textContent=KerfKiteMachineStatus.position(latest);
+  $('run').disabled=!live||!can.run||latest.protocol!==$('protocol').value;
+  for(const button of document.querySelectorAll('[data-command]'))button.disabled=!live||!can[button.dataset.command];
+  for(const button of document.querySelectorAll('[data-jog]'))button.disabled=!live||!can.jog;
+}
 async function poll(){
   try {
     const before=latest;latest=await api('status');
-    if(KerfKiteMachineStatus.withdrawn(before,latest))$('confirmed').checked=false;
+    if(KerfKiteMachineStatus.withdrawn(before,latest))withdrawConfirmation();
     $('state').textContent=(latest.simulated?'SIMULATOR · ':'')+(latest.state||'Disconnected')+' · '+(latest.protocol||'grbl');
     $('progress').value=latest.progress||0;
     $('log').textContent=(latest.log||[]).join('\n');
-    const can=KerfKiteMachineStatus.allowed(latest),live=CNCProtocols.get($('protocol').value).live_transport;
-    $('position').textContent=KerfKiteMachineStatus.position(latest);
-    $('run').disabled=!live||!can.run||latest.protocol!==$('protocol').value;
-    for(const button of document.querySelectorAll('[data-command]'))button.disabled=!live||!can[button.dataset.command];
-    for(const button of document.querySelectorAll('[data-jog]'))button.disabled=!live||!can.jog;
+    showMachineControls();
     showMachineNotice();
     await checkPhoneArm();
   } catch(e) {
+    // Where the machine is and what it does is not known now. A machine that was connected keeps Feed hold and Reset.
+    latest={...latest,...KerfKiteMachineStatus.UNKNOWN};
     $('state').textContent='Server unavailable';
-    $('run').disabled=true;
-    document.querySelector('[data-command="resume"]').disabled=true;
+    showMachineControls();
     cancelPhoneArm();
   }
   setTimeout(poll,700);
@@ -144,7 +170,7 @@ $('canvas').addEventListener('pointerdown',e=>{
  if(!handle&&index===undefined){selected=-1;draw();return;}
  if(index!==undefined)selected=Number(index);
  const o=objects[selected];if(!o)return;
- if(handle&&o.gear){message('Change the selected gear module in Properties to resize it',true);return;}
+ if(handle)try{checkResize(o);}catch(error){message(error.message,true);return;}
  const placement=window.KerfPlacement,indices=!handle&&placement?placement.members(objects,selected):[selected];
  const box=placement?placement.extent(objects,indices):bounds(o.paths), start=canvasPoint(e);
  const candidates=placement&&$('placement-vertices').checked?placement.candidates(indices):[];
@@ -315,9 +341,10 @@ $('armPhone').onclick=task(async()=>{
   } finally {armInFlight=false;}
 });
 
-function addGenerated(name,paths,properties){const[x,y,mx,my]=bounds(paths);if(x<0||y<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('Shape exceeds the work area; reduce its size or change X/Y');add(name,paths,properties);}
-$('polygon').onclick=task(()=>{const[x,y,width,height]=shape(),sides=Number($('polygonSides').value),options={x,y,width,height,sides,bore:Number($('polygonBore').value),rotation:Number($('shapeRotation').value)};addGenerated(`${sides}-sided polygon`,CNCShapes.polygon(options));objects[selected].polygon=options;draw();});
+function checkInBed(paths){const[x,y,mx,my]=bounds(paths);if(x<0||y<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('Shape exceeds the work area; reduce its size or change X/Y');}
+function addGenerated(name,paths,properties){checkInBed(paths);add(name,paths,properties);}
+$('polygon').onclick=task(()=>{const[x,y,width,height]=shape(),sides=Number($('polygonSides').value),options={x,y,width,height,sides,bore:Number($('polygonBore').value),rotation:Number($('shapeRotation').value)};addGenerated(`${sides}-sided polygon`,CNCShapes.polygon(options),{polygon:options});});
 function gearOptions(){return {x:$('shapeX').value,y:$('shapeY').value,teeth:$('gearTeeth').value,module:$('gearModule').value,pressureAngle:$('gearPressure').value,backlash:$('gearBacklash').value,bore:$('gearBore').value,rotation:$('shapeRotation').value};}
 function gearSize(){const m=Number($('gearModule').value),z=Number($('gearTeeth').value);$('gearDiameter').value=(m*(z+2)).toFixed(3);}
 for(const id of ['gearTeeth','gearModule'])$(id).addEventListener('input',gearSize);gearSize();
-$('gear').onclick=task(()=>{const options=gearOptions();addGenerated(`Involute gear · ${options.teeth} teeth`,CNCShapes.gear(options));objects[selected].gear=options;draw();message('Involute gear added. Use matching module and pressure angle for the mating gear. Cutting requires cutter/kerf compensation in CAM.');});
+$('gear').onclick=task(()=>{const options=gearOptions();addGenerated(`Involute gear · ${options.teeth} teeth`,CNCShapes.gear(options),{gear:options});message('Involute gear added. Use matching module and pressure angle for the mating gear. Cutting requires cutter/kerf compensation in CAM.');});

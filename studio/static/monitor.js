@@ -3,6 +3,10 @@ const el=id=>document.getElementById(id);
 const fragment=new URLSearchParams(location.hash.slice(1));
 let token=fragment.get('token')||sessionStorage.getItem('cnc-monitor-token')||'';
 if(fragment.has('token')){sessionStorage.setItem('cnc-monitor-token',token);history.replaceState(null,'',location.pathname);}
+// A new pairing link opened over this page changes only its fragment: start again with it.
+addEventListener('hashchange',()=>{if(new URLSearchParams(location.hash.slice(1)).has('token'))location.reload();});
+// Whether the server has said that this pairing cannot work the machine. Until it does, Stop is offered.
+let withoutControls=false;
 let stopped=false, pendingAction=null, lastState=null, submission=0, stoppedEpoch=null;
 let pollRevision=0, pollTimer;
 el('forget').onclick=()=>{stopped=true;token='';sessionStorage.removeItem('cnc-monitor-token');location.reload();};
@@ -18,6 +22,7 @@ async function poll(){
   const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),4000);
   try{
     const response=await fetch('/api/status',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:abort.signal});
+    if(response.status===401&&request===pollRevision&&!lastState)withoutControls=true;
     if(!response.ok)throw Error(response.status===401?'Pairing expired. Open a new link from the Pi.':'Monitor unavailable');
     const s=await response.json();
     if(request!==pollRevision)return;
@@ -64,7 +69,8 @@ function guidance(s){
 }
 
 function updateControls(s){
-  el('controls').hidden=!s?.controls&&el('controls').hidden;
+  if(s)withoutControls=!s.controls;
+  if(token&&!withoutControls)el('controls').hidden=false;
   const available=!!(s?.connected&&s.controls);
   el('armed').textContent=s?.controls&&!s.control_epoch?'Update the workstation server to use phone job controls.':
     s?.armed?'Preview armed on the workstation':'No job armed; prepare it on the workstation';

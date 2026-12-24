@@ -123,11 +123,12 @@ const settle=async()=>{for(;;){await new Promise(r=>setTimeout(r,300));const sta
 
 // ---- touch plate ----
 const syncTool=()=>{$('setupProbeTool').value=Number($('tool_diameter')?.value)||3.175;};
-syncTool();$('tool_diameter')?.addEventListener('change',syncTool);
+follow('tool_diameter',syncTool);
 $('setupProbeAxes').onchange=()=>{$('setupProbeCorner').hidden=$('setupProbeAxes').value!=='xyz';};
 $('setupProbeRun').onclick=task(async()=>{
  if(!$('setupProbeConfirmed').checked)throw Error('Confirm the plate setup first');
  const axes=$('setupProbeAxes').value,request={confirmed:true,axes,thickness:Number($('setupProbeThickness').value),feed:Number($('setupProbeFeed').value)};
+ if(axes==='xyz')requireEntered(['setupProbeWall']);  // 0 is a plate without a wall, and moves X and Y zero
  if(axes==='xyz')Object.assign(request,{wall:Number($('setupProbeWall').value),tool_diameter:Number($('setupProbeTool').value),inset:Number($('setupProbeInset').value)});
  await api('setup/probe',request);
  $('setupProbeConfirmed').checked=false;$('setupProbeState').textContent='Probing; keep clear of the machine';
@@ -217,7 +218,7 @@ $('setupSurfaceAdd').onclick=task(()=>{
  const width=Number($('setupSurfaceWidth').value),height=Number($('setupSurfaceHeight').value),tool=Number($('setupSurfaceTool').value),depth=number($('setupSurfaceDepth').value,'Depth to remove',.05,5);
  if(width>Number($('width').value)||height>Number($('height').value))throw Error('The area is larger than the work area');
  const made=surfacing(width,height,tool,Number($('setupSurfaceStep').value));
- const settings=editorSettings();
+ const settings=enteredSettings();
  objects=[...objects,{designLayerId:window.CNCDesignLayers?.activeId?.()||'default',name:'Spoilboard surfacing',paths:[made.path],operationSettings:{...settings,mode:'router',operation:'line',tool_diameter:tool,depth,step:depth}}];
  selected=objects.length-1;invalidate();draw();
  message(`Surfacing job added: ${made.passes} passes ${made.pitch} mm apart, ${depth} mm deep. It uses the CAM feed and spindle speed; preview it before running.`);

@@ -1,5 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {position,notice,allowed,withdrawn,zeroQuestion}=require('../../studio/static/machine-status.js');
+const {Page}=require('./web-page.cjs');
 const idle={connected:true,state:'Idle',active:false,error:null,recoverable:true,position_lost:false,protocol:'grbl'};
 
 test('the position is shown in work coordinates when the controller has said enough',()=>{
@@ -61,4 +62,112 @@ test('A controller that has not told its settings yet is offered only the stop',
   assert.match(notice(status).text,/^Reading the controller's settings/);
   const ready={...status,ready:true};
   assert.ok(allowed(ready).run&&allowed(ready).zero&&allowed(ready).jog&&allowed(ready).home);assert.equal(notice(ready).text,'');
+});
+
+// The page itself, with a stand-in for the workstation server that answers for one machine.
+function connected(change={}){
+  const machine={connected:true,simulated:true,protocol:'grbl',active:false,error:null,state:'Idle',position_lost:false,stops:0,work_position:{x:1,y:2,z:3},...change},sent=[];
+  const page=new Page({server:(path,body)=>{
+    if(['session','profiles','ports'].includes(path))return;
+    if(path==='status')return page.status?page.status():machine;
+    sent.push([path,body]);
+    if(path==='generate')return {lines:['G21','M5'],segments:[[0,0,1,1,-1,null,-1]],cut_length:1,cut_minutes:1,warnings:[],mode:'router',bounds:[0,0,1,1]};
+    return page.answer?.(path,body)??{};
+  }});
+  return Object.assign(page,{machine,sent,of:path=>sent.filter(([p])=>p===path).map(([,body])=>body)});
+}
+const button=(page,name)=>page.elements.find(e=>e.dataset.command===name||e.dataset.jog===name);
+async function previewed(page){
+  await page.settle();
+  page.get("add('Square',[[[10,10],[20,10],[20,20],[10,10]]])");
+  await page.press('preview');assert.equal(page.$('run').disabled,false);
+}
+test('a server that stops answering is not shown as an idle machine',async()=>{
+  const page=connected(),ends=[];page.context.AbortSignal={timeout:ms=>{const end=new AbortController();ends.push([ms,end]);return end.signal;}};
+  await previewed(page);
+  assert.equal(page.$('position').textContent,'Work  X 1.000  Y 2.000  Z 3.000');assert.equal(button(page,'X,1').disabled,false);
+  page.status=()=>new Promise(()=>{});  // the answer never comes
+  await page.run(700);
+  const [ms,end]=ends.at(-1);assert.equal(ms,4000);end.abort(Error('timeout'));await page.settle();
+  assert.equal(page.$('state').textContent,'Server unavailable');assert.equal(page.$('position').textContent,'Position unavailable');
+  for(const name of ['home','zero','unlock','resume','X,1','Z,-1'])assert.ok(button(page,name).disabled,name);
+  assert.ok(page.$('run').disabled);
+  for(const name of ['hold','reset'])assert.ok(!button(page,name).disabled,name);  // the machine may still be moving
+  page.status=null;await page.run(700);
+  assert.match(page.$('state').textContent,/Idle/);assert.equal(page.$('run').disabled,false);assert.equal(button(page,'home').disabled,false);
+});
+test('a job is submitted once for one tick, however often Run is pressed',async()=>{
+  const page=connected();await previewed(page);
+  await assert.rejects(page.press('run'),/Confirm machine setup first/);
+  page.$('confirmed').checked=true;
+  let answered;page.answer=path=>path==='run'?new Promise(done=>{answered=done;}):{};
+  const first=page.$('run').onclick();
+  await assert.rejects(page.press('run'),/already being submitted/);
+  await page.settle();answered({lines:2});await first;
+  assert.equal(page.of('run').length,1);assert.match(page.$('message').textContent,/Job submitted/);
+  await assert.rejects(page.press('run'),/Confirm machine setup first/);  // a second job needs its own word
+  // Nor does a refused job leave the tick behind.
+  page.$('confirmed').checked=true;page.answer=()=>{throw Error('Controller must be idle');};
+  await assert.rejects(page.press('run'),/Controller must be idle/);assert.equal(page.$('confirmed').checked,false);
+});
+test('the confirmations are not kept for a machine connected since, however quickly',async()=>{
+  const page=connected();page.context.MutationObserver=class{observe(){}};page.load('rotary-editor.js');
+  await previewed(page);
+  // The status is asked for every 700 ms: a new connection within that time is never seen as a gap.
+  for(const name of ['connect','disconnect']){
+    page.$('confirmed').checked=page.$('rotaryConfirmed').checked=true;
+    await page.press(name);assert.ok(!page.$('confirmed').checked&&!page.$('rotaryConfirmed').checked,name);
+  }
+  page.$('confirmed').checked=page.$('rotaryConfirmed').checked=true;
+  page.machine.position_lost=true;await page.run(700);
+  assert.ok(!page.$('confirmed').checked&&!page.$('rotaryConfirmed').checked);
+});
+test('a jog button never moves the other way',async()=>{
+  const page=connected();await previewed(page);
+  const press=async name=>{page.$('message').className='';await button(page,name).onclick();if(page.$('message').className)throw Error(page.$('message').textContent);};
+  for(const typed of ['-5','','0']){page.$('jogDistance').value=typed;await assert.rejects(press('X,1'),/above 0 mm/);await assert.rejects(press('Z,-1'),/above 0 mm/);}
+  assert.equal(page.of('command').length,0);
+  page.$('jogDistance').value='5';await press('X,1');await press('Z,-1');
+  assert.deepEqual(page.of('command'),[{action:'jog',axis:'X',distance:5,feed:300},{action:'jog',axis:'Z',distance:-5,feed:300}]);
+});
+test('a tile is not cut level while the probed surface is to be followed',async()=>{
+  const page=connected();await previewed(page);
+  page.load('tiling.js');
+  page.answer=path=>{
+    if(path==='tile')return {tile_width:300,tile_height:200,columns:1,rows:1,bounds:[0,0,1,1],tiles:[{column:0,row:0,origin:[0,0],cut_length:1,lines:['M5']}]};
+    return {lines:1};
+  };
+  await page.press('tilePlan');
+  const run=page.$('tileList').children[0].children.at(-1);assert.equal(run.textContent,'Run this tile');
+  page.context.KerfKiteLeveling={runOptions:()=>({leveled:true})};
+  page.$('confirmed').checked=true;await run.onclick();
+  assert.equal(page.of('run')[0].leveled,true);assert.deepEqual(page.of('run')[0].tile,{width:300,height:200,column:0,row:0});  // which the server refuses
+  assert.equal(page.$('confirmed').checked,false);
+});
+
+// The phone monitor, over stand-ins. answer(path, token) gives the server's {status, body}, or throws.
+function monitor(hash,answer){
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),read=name=>fs.readFileSync(path.join(__dirname,'../../studio/static',name),'utf8');
+  const made=new Map(),listeners={},timers=[],store={},html=read('monitor.html'),location={hash,pathname:'/monitor.html',reload(){location.reloaded=true;}};
+  const el=id=>{if(!made.has(id))made.set(id,{hidden:new RegExp(`id="${id}"[^>]*\\shidden`).test(html),textContent:'',dataset:{}});return made.get(id);};
+  const buttons=['start','pause','resume','stop'].map(action=>Object.assign(el(action),{dataset:{action}}));
+  const context=vm.createContext({URLSearchParams,AbortController,location,confirm:()=>true,setTimeout(run,ms){timers.push({run,ms});},clearTimeout(){},history:{replaceState(){location.hash='';}},
+    sessionStorage:{getItem:key=>store[key]??null,setItem(key,value){store[key]=value;},removeItem(key){delete store[key];}},addEventListener(type,run){(listeners[type]??=[]).push(run);},
+    document:{getElementById:el,querySelectorAll:()=>buttons},fetch:async(to,{headers})=>{const {status=200,body={}}=answer(to,headers.Authorization);return {ok:status===200,status,json:async()=>body};}});
+  vm.runInContext(read('monitor.js'),context);
+  const settle=async()=>{for(let i=0;i<20;i++)await new Promise(setImmediate);};
+  return {el,location,settle,again:async()=>{timers.findLast(timer=>timer.ms===1000).run();await settle();},open:to=>{location.hash=to;for(const run of listeners.hashchange??[])run({});}};
+}
+test('the phone offers Stop although its first look at the machine fails',async()=>{
+  let status={status:503};const page=monitor('#token=new',()=>status);await page.settle();
+  assert.equal(page.el('controls').hidden,false);assert.equal(page.el('stop').disabled,false);assert.equal(page.el('start').disabled,true);
+  // Not where nothing is paired, or the pairing is refused, or the server gives this phone no controls.
+  for(const [hash,answer] of [['',{}],['#token=old',{status:401}],['#token=look',{body:{...idle,controls:false}}]]){
+    status=answer;const other=monitor(hash,()=>status);await other.settle();assert.equal(other.el('controls').hidden,true,hash);
+  }
+  status={status:503};const seen=monitor('#token=look',()=>status={body:{...idle,controls:true}});await seen.settle();await seen.again();assert.equal(seen.el('controls').hidden,false);
+});
+test('a new pairing link opened over an expired monitor is taken',async()=>{
+  const page=monitor('#token=old',()=>({status:401}));await page.settle();assert.match(page.el('fresh').textContent,/Pairing expired/);
+  page.open('#elsewhere');assert.ok(!page.location.reloaded);page.open('#token=new');assert.ok(page.location.reloaded);
 });

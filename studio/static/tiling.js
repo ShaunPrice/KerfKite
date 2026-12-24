@@ -32,8 +32,10 @@ function show(){
    run.onclick=task(async()=>{
      fresh();
      if(!$('confirmed').checked)throw Error('On the Control tab, tick the check that work zero, tool, mode and clearances are right for this tile');
-     const result=await api('run',{project:machiningProject(),confirmed:true,tile:{width:plan.tile_width,height:plan.tile_height,column:tile.column,row:tile.row}});
+     // A tile cannot follow a probed surface. It is asked for as it is ticked, so that the server says so instead of cutting it level.
+     const request={project:machiningProject(),confirmed:true,...(window.KerfKiteLeveling?.runOptions()||{}),tile:{width:plan.tile_width,height:plan.tile_height,column:tile.column,row:tile.row}};
      $('confirmed').checked=false;
+     const result=await api('run',request);
      message(`Tile column ${tile.column+1}, row ${tile.row+1} submitted: ${result.lines} lines. Work zero must be at this tile's front-left corner.`);
    });
    row.append(label,save);if(!(typeof webMode!=='undefined'&&webMode))row.append(run);list.append(row);
