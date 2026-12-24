@@ -70,3 +70,10 @@ test('an assignment keeps how the pen is lifted',()=>{
   assert.equal(f.obj.operationSettings.pen_lift,'servo',button);
  }
 });
+test('the list and the work area show at once what the operation buttons and a preset changed',async()=>{
+ const page=new (require('./web-page.cjs').Page)();await page.settle();page.set({width:300,height:200,operation:'outside'});page.get("add('Plate',[[[10,10],[20,10],[20,20],[10,10]]])");
+ const listed=()=>page.$('objects').children.map(row=>row.textContent);
+ await page.press('assignOperation');assert.deepEqual(listed(),['1. Plate · outside']);await page.press('toggleOutput');assert.deepEqual(listed(),['1. [OFF] Plate · outside']);
+ await page.press('toggleOutput');await page.press('clearOperation');assert.deepEqual(listed(),['1. Plate']);
+ page.get("presets.Small={width:'120',height:'90'}");page.set({materialPreset:'Small'});page.$('materialPreset').onchange();assert.equal(page.$('dimensions').textContent,'120 × 90 mm');
+});
