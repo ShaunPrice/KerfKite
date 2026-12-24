@@ -247,6 +247,50 @@ func TestStalledConnectionDoesNotBlockOthers(t *testing.T) {
 	}
 }
 
+func TestIdleConnectionsLeaveRoom(t *testing.T) {
+	// Every place taken by connections that ask nothing, half of them with their handshake done: a request still
+	// gets its answer, again and again.
+	address, pin, stop := startRelay(t, "-hosts", "kerfkite-pi", "-max-connections", "4")
+	defer stop()
+	for i := 0; i < 4; i++ {
+		if idle, err := net.Dial("tcp", address); err == nil {
+			defer idle.Close()
+		}
+		if idle, err := pinned(address, pin); err == nil {
+			defer idle.Close()
+		}
+	}
+	for i := 0; i < 6; i++ {
+		conn, err := pinned(address, pin)
+		if err != nil {
+			t.Fatalf("request %d found no place: %v", i, err)
+		}
+		if reply := get(t, conn); !strings.HasSuffix(reply, "ok") {
+			t.Fatalf("reply %d %q", i, reply)
+		}
+	}
+}
+
+func TestAnsweredClientMayNotStay(t *testing.T) {
+	// A client that keeps its connection open after the answer gives its place up shortly, not after -connection-time.
+	address, pin, stop := startRelay(t, "-hosts", "kerfkite-pi")
+	defer stop()
+	conn, err := pinned(address, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+	if reply, _ := io.ReadAll(conn); !strings.HasSuffix(string(reply), "ok") {
+		t.Fatalf("reply %q", reply)
+	}
+	raw := conn.NetConn()
+	raw.SetReadDeadline(time.Now().Add(20 * time.Second))
+	if _, err := raw.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Fatalf("the relay kept the connection: %v", err)
+	}
+}
+
 func TestOperatorCertificate(t *testing.T) {
 	// An operator's certificate and key, as PEM files: served as they are, with no fingerprint announced.
 	directory := t.TempDir()
