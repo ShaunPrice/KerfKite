@@ -661,7 +661,7 @@ void MainWindow::send(const char *path, Json data, const std::function<void(cons
 
 // What the operator has said of the machine as it stands: another controller, a lost position or a job makes it untrue.
 void MainWindow::withdraw() {
-    for (const char *name : {"confirmed", "setupProbeConfirmed", "levelConfirmed"})
+    for (const char *name : {"confirmed", "rotaryConfirmed", "setupProbeConfirmed", "levelConfirmed"})
         if (auto *said = findChild<QCheckBox *>(name)) said->setChecked(false);
 }
 

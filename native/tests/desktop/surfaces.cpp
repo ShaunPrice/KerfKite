@@ -357,6 +357,8 @@ void rotary() {
     b.find<QCheckBox>("confirmed")->setChecked(true);
     b.press("run");
     CHECK(b.says("Job sent") && idle(b));
+    // Its tick names the work zero, and is for one job as the other is.
+    CHECK(!b.find<QCheckBox>("rotaryConfirmed")->isChecked());
     // The ordinary preview is the flat job again.
     CHECK(previewed(b) && !b.editor().preview().contains("rotary") && !view->isVisible() && !b.button("rotaryExport")->isEnabled());
     b.press("connect");

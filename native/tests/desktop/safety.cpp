@@ -292,6 +292,48 @@ void the_word_is_for_this_job() {
     b.workstation.close();
 }
 
+// The rotary panel's tick names the work zero too.
+void the_word_for_a_cylinder() {
+    emulated::GrblSetup setup;
+    setup.rotary = true;
+    Machine m(setup);
+    struct Hal : Machine::Link {  // says of itself that it is a grblHAL with a rotary axis
+        using Link::Link;
+        std::string readline(size_t limit) override {
+            if (!more.empty()) {
+                const std::string line = more.front();
+                more.erase(more.begin());
+                return line;
+            }
+            const std::string line = Link::readline(limit);
+            if (line.compare(0, 5, "[OPT:") == 0) more = {"[FIRMWARE:grblHAL]\r\n", "[AXS:4:XYZA]\r\n", "$376=1\r\n", "$113=1000\r\n", "$123=100\r\n"};
+            return line;
+        }
+        std::vector<std::string> more;
+    };
+    m.options.open = [&m](const std::string &) { return std::make_unique<Hal>(m); };
+    Bench b(true, m.options);
+    b.editor().act([&] {
+        b.document().edit([](Document::Parts &p) {
+            for (const auto &[name, value] : {std::pair{"width", 40}, {"height", 40}, {"safe", 3}}) p.settings[name] = value;
+            p.settings["protocol"] = "grblhal";
+            p.objects = Json::parse(R"([{"name":"Wrapped","paths":[[[3,0],[6,15.7],[3,31.4]]]}])");
+            p.extras["rotary"] = Json{{"diameter", 10}, {"postprocessor", "grblhal"}};
+        });
+    });
+    ready(b);
+    b.press("rotaryPreview");
+    auto *said = b.find<QCheckBox>("rotaryConfirmed");
+    CHECK(b.until([&] { return said->isEnabled(); }));
+    said->setChecked(true);
+    CHECK(b.button("rotaryRun")->isEnabled());
+    // The steps of an axis changed, and with them where the work zero is. The machine is seen idle before and after.
+    CHECK(asked(b, "POST", "/api/setup/setting", Json{{"confirmed", true}, {"key", "100"}, {"value", 90}}).contains("ok"));
+    CHECK(b.until([&] { return bool_of(b.editor().status(), "position_lost") && b.button("zero")->isEnabled(); }));
+    CHECK(!said->isChecked());
+    b.workstation.close();
+}
+
 // The workstation refuses by itself what the window's buttons do not offer.
 void refused_twice() {
     Machine m;
@@ -622,6 +664,7 @@ void test_safety() {
     nothing_after_a_stop();
     stop_above_every_dialog();
     the_word_is_for_this_job();
+    the_word_for_a_cylinder();
     refused_twice();
     unplugged();
     leaving();
