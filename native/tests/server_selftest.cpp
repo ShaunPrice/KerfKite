@@ -287,6 +287,73 @@ void simulator_run() {
     CHECK(parsed(client.get("/api/status")).at("connected") == Json(false));
 }
 
+// A stop is answered at once while a job is being worked out, and that job is not started after it.
+void stop_comes_first() {
+    Studio studio(options());
+    Client client{studio};
+    CHECK(client.post("/api/connect", Json::parse(R"({"port": "simulator"})")).status == 200);
+    Json run = Json::object();
+    run["confirmed"] = true;
+    run["phone_arm_challenge"] = true;
+    Json project = sample();
+    project["depth"] = 9.5;
+    project["step"] = 0.1;
+    Json paths = Json::array();
+    for (int y = 0; y < 19; ++y) {
+        Json path = Json::array();
+        for (int x = 0; x < 100; ++x) path.push_back(Json::array({Json(5 + x * 0.9), Json(5 + y * 4.5 + (x % 2) * 0.5)}));
+        paths.push_back(std::move(path));
+    }
+    project["paths"] = std::move(paths);
+    run["project"] = std::move(project);
+    const auto lines = [&] { return parsed(client.get("/api/status")).at("log").size(); };
+    for (const char *path : {"/api/run", "/api/arm"}) {
+        // The stop comes at a different part of the calculation in each turn, by how long this computer takes for it.
+        const auto begun = std::chrono::steady_clock::now();
+        CHECK(client.post(path, run).status == 200);
+        const std::chrono::duration<double> whole = std::chrono::steady_clock::now() - begun;
+        CHECK(client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200 && idle(client));
+        int refused = 0;
+        for (int turn = 0; turn < 24 && refused < 3; ++turn) {
+            const size_t log = lines();
+            http::Response started;
+            std::thread asked([&] { started = client.post(path, run); });
+            std::this_thread::sleep_for(whole * (turn % 6 + 1) / 8.0);
+            CHECK(client.get("/api/status").status == 200 && client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200);
+            asked.join();
+            CHECK(parsed(client.get("/api/status")).at("active") == Json(false));
+            if (started.status == 200) continue;  // before the calculation or after it: it was started, and then stopped
+            ++refused;
+            CHECK_TEXT(error_of(started), "stopped first");
+            CHECK(lines() == log);
+        }
+        CHECK(refused > 0);
+        CHECK(idle(client));
+    }
+    // What a window had in its queue when the stop was pressed is not sent after it, whatever it is.
+    const Json jog = Json::parse(R"({"action": "jog", "axis": "X", "distance": 5, "feed": 600})");
+    const std::string before = std::to_string(studio.device().stops());
+    const auto late = [&](const char *path, const Json &body, const std::string &stops) {
+        http::Request r = request("POST", path, body.dump());
+        r.headers.emplace_back("x-studio-token", studio.token());
+        r.headers.emplace_back("x-kerfkite-stops", stops);
+        return studio.handle(r);
+    };
+    CHECK(late("/api/command", jog, before).status == 200 && idle(client));
+    CHECK(client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200);
+    const std::vector<std::pair<const char *, const char *>> all = {
+        {"/api/command", R"({"action": "jog", "axis": "X", "distance": 5, "feed": 600})"}, {"/api/command", R"({"action": "home"})"},
+        {"/api/command", R"({"action": "zero"})"}, {"/api/head", R"({"mode": "router", "confirmed": true})"},
+        {"/api/setup/probe", R"({"confirmed": true, "axes": "z", "thickness": 12})"}, {"/api/setup/setting", R"({"confirmed": true, "key": "100", "value": 80})"},
+        {"/api/setup/macro", R"({"confirmed": true, "lines": ["G0 X1"]})"}};
+    const auto log = lines();
+    for (const auto &each : all) CHECK_TEXT(error_of(late(each.first, Json::parse(each.second), before)), "stopped first");
+    CHECK_TEXT(error_of(late("/api/run", run, before)), "stopped first");
+    CHECK_TEXT(error_of(late("/api/arm", run, before)), "stopped first");
+    CHECK(lines() == log);
+    CHECK(late("/api/command", Json::parse(R"({"action": "reset"})"), before).status == 200);  // a stop always is
+}
+
 void synthetic_controller() {
     std::vector<std::string> written;
     {
@@ -359,6 +426,11 @@ void levelling() {
     CHECK(client.post("/api/command", Json::parse(R"({"action": "zero"})")).status == 200);
     CHECK(parsed(client.get("/api/level")).at("surface").is_null());
     CHECK_TEXT(error_of(client.post("/api/run", run)), "Probe the stock surface before");
+    // Heights and places measured with other steps per millimetre are not those of the machine any more.
+    CHECK(idle(client));
+    studio.level_surface = Json::parse(R"({"offsets": [0, 0.1]})");
+    CHECK(client.post("/api/setup/setting", Json::parse(R"({"confirmed": true, "key": "100", "value": 81})")).status == 200);
+    CHECK(studio.level_surface.is_null());
 }
 
 void phone_start() {
@@ -595,6 +667,19 @@ void phone_jobs() {
         const http::Response legacy = phone.post("/api/action", Json::parse(R"({"action": "resume"})"));
         CHECK(legacy.status == 400);
         CHECK_TEXT(error_of(legacy), "Update");
+    }
+    {
+        // A surface probed at the workstation belongs to its work zero: what moves that from the phone forgets it.
+        for (const char *action : {"zero", "home", "stop"}) {
+            Studio studio(options());
+            Phone phone(studio);
+            studio.level_surface = Json::parse(R"({"offsets": [0, 0.1]})");
+            Json body = Json::parse(R"({"request_id": "6f1f4b5e-3c3a-4b1e-9a77-2f1f1d6c0a12"})");
+            body["action"] = action;
+            body["control_epoch"] = phone.epoch();
+            CHECK(phone.post(std::string(action) == "stop" ? "/api/action" : "/api/pendant", body).status == 200);
+            CHECK(studio.level_surface.is_null());
+        }
     }
     {
         // Ending the pairing cancels a Start that waits.
@@ -1260,6 +1345,7 @@ int main(int argc, char **argv) {
     guards();
     malformed_bodies();
     simulator_run();
+    stop_comes_first();
     synthetic_controller();
     levelling();
     phone_start();

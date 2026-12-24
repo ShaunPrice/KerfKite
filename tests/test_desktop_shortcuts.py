@@ -1,11 +1,14 @@
 """The desktop packages put KerfKite Studio where a new user looks for it."""
 
+import importlib.util
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "packaging/desktop"
@@ -41,6 +44,67 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertIn('Delete "$DESKTOP\\KerfKite Studio.lnk"', uninstall)
         studio = self.script.split("SecStudio", 1)[1].split("SectionEnd", 1)[0]
         self.assertIn('Delete "$DESKTOP\\KerfKite Studio.lnk"', studio)
+
+    def test_the_desktop_editor_is_a_component_that_goes_as_it_came(self):
+        editor = self.script.split('SecEditor\n', 1)[1].split("SectionEnd", 1)[0]
+        self.assertIn('CreateShortcut "$SMPROGRAMS\\KerfKite Desktop.lnk"', editor)
+        # Offered for .json files under Open with, never made the program that opens them.
+        self.assertIn('WriteRegStr HKCU "${EDITOR_KEY}\\SupportedTypes" ".json"', editor)
+        self.assertNotIn('"Software\\Classes\\.json"', self.script)
+        gone = self.script.split("!macro ForgetEditor", 1)[1].split("!macroend", 1)[0]
+        for what in (
+            "RemoveEditor",
+            "$SMPROGRAMS\\KerfKite Desktop.lnk",
+            "$DESKTOP\\KerfKite Desktop.lnk",
+            "${EDITOR_KEY}",
+        ):
+            self.assertIn(what, gone)
+        self.assertIn("!insertmacro ForgetEditor", self.script.split('Section "Uninstall"', 1)[1])
+
+    def test_only_a_setup_for_the_checks_leaves_out_the_edition_of_windows(self):
+        self.assertIn("!ifndef FOR_CHECKS\n  ClearErrors\n  InitPluginsDir", self.script)
+        self.assertIn("--check-windows", self.script)
+        workflows = {path.name: path.read_text() for path in (ROOT / ".github/workflows").glob("*.yml")}
+        self.assertEqual(
+            [name for name, text in workflows.items() if "--setup-for-checks" in text], ["desktop-editor.yml"]
+        )
+
+    @unittest.skipUnless(shutil.which("makensis"), "NSIS is not installed")
+    def test_installer_compiles_with_the_desktop_editor(self):
+        build = packaging_script()
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for name in (
+                "payload/KerfKite.exe",
+                "payload/LICENSE",
+                "desktop/kerfkite-desktop.exe",
+                "desktop/plugins/platforms/qwindows.dll",
+            ):
+                (work / name).parent.mkdir(parents=True, exist_ok=True)
+                (work / name).write_text("stand-in\n")
+            removal = build.deletions(work / "desktop")
+            self.assertEqual(
+                removal.splitlines(),
+                [
+                    '  Delete "$INSTDIR\\plugins\\platforms\\qwindows.dll"',
+                    '  RMDir "$INSTDIR\\plugins\\platforms"',
+                    '  RMDir "$INSTDIR\\plugins"',
+                    '  Delete "$INSTDIR\\kerfkite-desktop.exe"',
+                ],
+            )
+            (work / "installed.nsh").write_text(
+                f"!macro RemoveLibraries\n!macroend\n!macro RemoveEditor\n{removal}\n!macroend\n"
+            )
+            build.Image.new("RGBA", (256, 256), (17, 99, 104, 255)).save(work / "app.ico", sizes=[(16, 16), (256, 256)])
+            shutil.copy(DESKTOP / "windows.nsi", work)
+            for extra, name in (
+                ((), "KerfKite-Windows-x64-Setup.exe"),
+                (("-DFOR_CHECKS",), "KerfKite-Setup-for-checks.exe"),
+            ):
+                command = ["makensis", "-V2", "-WX", "-DSTUDIO_VERSION=0.0.0", *extra, "windows.nsi"]
+                run = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=300)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertTrue((work / name).is_file())
 
     @unittest.skipUnless(shutil.which("makensis"), "NSIS is not installed")
     def test_installer_compiles(self):
@@ -83,6 +147,63 @@ class LauncherTests(unittest.TestCase):
             for goos, arch in targets:
                 run = go("build", "-o", str(Path(tmp) / f"{goos}-{arch}"), ".", GOOS=goos, GOARCH=arch)
                 self.assertEqual(run.returncode, 0, f"{goos}/{arch}: {run.stderr}")
+
+
+def packaging_script():
+    sys.path.insert(0, str(DESKTOP))
+    try:
+        import build
+    finally:
+        sys.path.pop(0)
+    return build
+
+
+@unittest.skipUnless(shutil.which("go") and importlib.util.find_spec("PIL"), "Go or Pillow is not installed")
+class MacApplicationTests(unittest.TestCase):
+    def test_programs_beside_the_program_the_rest_among_the_resources_and_all_of_it_signed(self):
+        build = packaging_script()
+        with tempfile.TemporaryDirectory() as tmp:
+            native, app = Path(tmp) / "native", Path(tmp) / "KerfKite Desktop.app"
+            bundle = "desktop/kerfkite-desktop.app/Contents"
+            for name in (
+                "kerfkite-pendant-tls",
+                "step/kerfkite-step",
+                "step/libTKernel.7.9.dylib",
+                "step/open-cascade/LICENSE_LGPL_21.txt",
+                "desktop/desktop-notices/NOTICE.txt",
+                f"{bundle}/MacOS/kerfkite-desktop",
+                f"{bundle}/Frameworks/QtCore.framework/Versions/A/QtCore",
+                f"{bundle}/PlugIns/platforms/libqcocoa.dylib",
+                f"{bundle}/Resources/qt.conf",
+            ):
+                (native / name).parent.mkdir(parents=True, exist_ok=True)
+                (native / name).touch()
+            with unittest.mock.patch.object(build, "run") as run:
+                build.mac_editor(app, native)
+            programs = sorted(path.name for path in (app / "Contents/MacOS").iterdir())
+            self.assertEqual(
+                programs, ["kerfkite-desktop", "kerfkite-pendant-tls", "kerfkite-step", "libTKernel.7.9.dylib"]
+            )
+            for name in (
+                "static/monitor.html",
+                "open-cascade/LICENSE_LGPL_21.txt",
+                "desktop-notices/NOTICE.txt",
+                "KerfKite.icns",
+                "LICENSE",
+            ):
+                self.assertTrue((app / "Contents/Resources" / name).is_file(), name)
+            signed = [call.args[-1].relative_to(app).as_posix() for call in run.call_args_list if "--sign" in call.args]
+            self.assertEqual(signed[-1], ".")
+            self.assertEqual(
+                sorted(signed[:-1]),
+                [
+                    "Contents/Frameworks/QtCore.framework",
+                    "Contents/MacOS/kerfkite-pendant-tls",
+                    "Contents/MacOS/kerfkite-step",
+                    "Contents/MacOS/libTKernel.7.9.dylib",
+                    "Contents/PlugIns/platforms/libqcocoa.dylib",
+                ],
+            )
 
 
 class LinuxPackageTests(unittest.TestCase):

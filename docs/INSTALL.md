@@ -44,6 +44,29 @@ Uninstall through **Installed apps** on Windows, which also removes the Start me
 | macOS | `~/Library/Application Support/KerfKite Studio` |
 | Linux | `$XDG_CONFIG_HOME/KerfKite Studio` or `~/.config/KerfKite Studio` |
 
+## KerfKite Desktop, the native editor
+
+**It is not in a release yet.** The packages of the [latest release](https://github.com/ShaunPrice/KerfKite/releases/latest) do not have it. The packages described here are those the **Build and check the desktop editor** workflow makes, for trying it out: open one of its runs under the repository's **Actions** and download the artifact for your computer (GitHub asks you to sign in).
+
+[KerfKite Desktop](DESKTOP-EDITOR.md) is a program of its own, without a browser. The packages carry it beside KerfKite Studio, whose editor stays as it is, and both open and save the same project files. Like Studio it starts in simulation; physical controller ports need the program started with `--enable-hardware`.
+
+Install a package over the KerfKite you have, as for any update: quit KerfKite first. Your projects, the launcher's settings and what your browser keeps for Studio's editor are left alone. The two editors keep their own lists of saved projects and tools: download a project in one to open it in the other.
+
+* **Windows 10 (1809 or later) and 11, Intel/AMD x64.** In Setup, leave **KerfKite Desktop (native editor)** ticked. It is added to Start, and to the desktop if you choose a shortcut there. To open a project from Explorer, use **Open with → KerfKite Desktop**: a project's name ends in `.json`, and KerfKite does not take over other programs' JSON files. If KerfKite is running, Setup stops before it changes anything.
+* **macOS 12 or later.** The disk image has two applications, **KerfKite Studio** and **KerfKite Desktop**. Drag each one you want onto Applications and choose **Replace** for the one you have. The signature is ad hoc, so macOS may ask you to allow KerfKite Desktop under **System Settings → Privacy & Security** the first time.
+* **Ubuntu 24.04, Debian 13, Raspberry Pi OS based on Debian 13, or later.** Open the DEB in your package manager, or `sudo apt install ./KerfKite-Linux-amd64.deb` (`arm64` on a Raspberry Pi). It brings your distribution's Qt 6. **KerfKite Desktop** joins the applications menu, and opens `.cncstudio.json` files. Older distributions have no Qt or C library it can use: their package manager declines the package and leaves the KerfKite you have as it was.
+* **The Linux archive** has its own Qt in the `qt` folder. Extract it to a permanent folder and open `kerfkite-desktop` in it. It needs a distribution as recent as the DEB does, with GTK 3.
+
+To check an installation, run the program with `--self-check`. It shows no window, lists each part it needs, and ends with exit code 0 when they all work:
+
+| Platform | Command |
+| --- | --- |
+| Windows (PowerShell) | `& "$env:LOCALAPPDATA\Programs\KerfKite Studio\kerfkite-desktop.exe" --self-check \| Out-String` |
+| macOS | `"/Applications/KerfKite Desktop.app/Contents/MacOS/kerfkite-desktop" --self-check` |
+| Linux | `/opt/kerfkite/kerfkite-desktop --self-check` |
+
+Removing KerfKite (see [above](#updates-setup-problems-and-removal)) removes both editors; on macOS move each application to the Trash. To remove KerfKite Desktop alone on Windows, run Setup again and untick it. What you keep in KerfKite Desktop stays in a folder of your account until you delete it: `%APPDATA%\KerfKite` on Windows, `~/Library/Application Support/KerfKite` on macOS and `~/.local/share/KerfKite` on Linux.
+
 ## Source installation
 
 The source build makes the same programs the packages carry: the workstation server `kerfkite-studio`, the HTTPS editor `kerfkite-web`, the MCP assistant server `kerfkite-mcp`, `kerfkite-cam`, and, where their tools are installed, the TLS relay `kerfkite-pendant-tls` (Go) and the STEP add-on `kerfkite-step` (Open CASCADE 7.6 or later). It needs CMake 3.16 or newer and a C++17 compiler, and downloads nothing. It supports the optional services and an explicitly enabled hardware controller.

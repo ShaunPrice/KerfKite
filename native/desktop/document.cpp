@@ -5,7 +5,10 @@
 #include <limits>
 #include <set>
 
+#include "drawing/core/layers.hpp"
+#include "drawing/core/layout.hpp"
 #include "kerfkite/errors.hpp"
+#include "machining/core/laser_order.hpp"
 
 namespace kerfkite {
 namespace desktop {
@@ -14,9 +17,9 @@ namespace {
 
 const char *kFormat = "pi-cnc-studio/1";
 constexpr size_t kUndo = 100;
+constexpr size_t kUndoPoints = 2000000;  // of all the steps together: a large drawing keeps fewer of them
 
-// What a layer or an object may set for its own cut (design-layers.js SETTINGS), and what stays the machine's.
-const char *kShared[] = {"operation", "tool_diameter", "stepover", "kerf", "interval", "hatch_angle", "crosshatch", "v_angle", "v_resolution",
+const std::vector<const char *> kShared = {"operation", "tool_diameter", "stepover", "kerf", "interval", "hatch_angle", "crosshatch", "v_angle", "v_resolution",
                          "v_start_depth", "knife_offset", "pen_lift", "pen_dwell", "pen_up_power", "pen_nib", "pen_nib_angle", "pen_tip", "knife_lead",
                          "feed", "power", "depth", "step", "safe", "plunge", "passes", "lead_in", "lead_out", "start_power", "end_power", "ramp_in",
                          "ramp_out", "lead_shape", "laser_pattern", "laser_dash", "laser_gap", "laser_bridge_count", "drill_peck", "drill_point_angle",
@@ -33,12 +36,6 @@ Json defaults() {
         "lead_shape":"straight","laser_pattern":"continuous","laser_dash":3,"laser_gap":1,"laser_bridge_count":4,"drill_peck":0,
         "drill_point_angle":118,"router_entry":"plunge","entry_angle":3,"entry_radius":1,"pen_lift":"z","pen_dwell":0.2,
         "pen_up_power":0,"pen_nib":0,"pen_nib_angle":45,"pen_tip":0.4})");
-}
-
-const Json *member(const Json &object, const char *name) {
-    if (!object.is_object()) return nullptr;
-    const auto found = object.find(name);
-    return found == object.end() ? nullptr : &*found;
 }
 
 bool is(const Json *value, bool wanted) { return value && value->is_boolean() && value->get<bool>() == wanted; }
@@ -95,7 +92,14 @@ double distance_to(const Json &a, const Json &b, double x, double y) {
     return std::hypot(x - ax - t * dx, y - ay - t * dy);
 }
 
+void set_member(Json &object, const std::string &name, const Json &value) {
+    if (value.is_null()) object.erase(name);
+    else object[name] = value;
+}
+
 }  // namespace
+
+const std::vector<const char *> &layer_settings() { return kShared; }
 
 Document::Document() { clear(); }
 
@@ -103,8 +107,11 @@ void Document::clear() {
     state_ = State{Json::array(), defaults(), Json::object()};
     rest_ = Json::object();
     past_.clear();
+    held_ = 0;
     future_.clear();
-    saved_ = ++revision_;
+    ++revision_;
+    mark_saved();
+    active_layer_ = "default";
 }
 
 void Document::load(const std::string &text) {
@@ -128,18 +135,32 @@ void Document::load(const std::string &text) {
     }
     rest_ = file;
     past_.clear();
+    held_ = 0;
     future_.clear();
-    saved_ = ++revision_;
+    ++revision_;
+    mark_saved();
+    active_layer_ = "default";
 }
 
-std::string Document::save() const {
+Json Document::content() const {
     Json file = rest_;
     file["format"] = kFormat;
     file["settings"] = project();
+    try {
+        machining::plan_request(*this, file["settings"]);  // the job as it is cut, as in the web editor's file
+    } catch (const std::exception &) {                     // said when it is previewed
+    }
     file["objects"] = state_.objects;
     file["extras"] = state_.extras;
     if (!file.contains("metadata")) file["metadata"] = Json::object();
-    return file.dump();
+    return file;
+}
+
+Document Document::copy() const {
+    Document out;
+    out.state_ = state_;
+    out.rest_ = rest_;
+    return out;
 }
 
 std::string Document::name() const {
@@ -157,11 +178,69 @@ double Document::number(const std::string &name) const {
     return value.is_number() ? value.get<double>() : 0;
 }
 
-void Document::changing() {
-    past_.push_back(state_);
-    if (past_.size() > kUndo) past_.erase(past_.begin());
+size_t Document::weight(const State &state) {
+    size_t points = 100;
+    for (const Json &object : state.objects)
+        for (const Json &path : object.at("paths")) points += path.size();
+    return points;
+}
+
+void Document::changing(State before) {
+    held_ += weight(before);
+    past_.push_back(std::move(before));
+    while (past_.size() > 1 && (past_.size() > kUndo || held_ > kUndoPoints)) {
+        held_ -= weight(past_.front());
+        past_.erase(past_.begin());
+    }
     future_.clear();
     ++revision_;
+}
+
+bool Document::edit(const std::function<void(Parts &)> &change) {
+    State next = state_;
+    Parts parts{next.objects, next.settings, next.extras};
+    change(parts);
+    check_objects(next.objects);
+    if (!next.settings.is_object() || !next.extras.is_object()) refuse("This project's settings cannot be read.");
+    if (next.objects == state_.objects && next.settings == state_.settings && next.extras == state_.extras) return false;
+    std::swap(state_, next);
+    try {
+        layers();
+    } catch (...) {
+        std::swap(state_, next);
+        throw;
+    }
+    changing(std::move(next));
+    return true;
+}
+
+Json Document::extra(const std::string &name) const {
+    const Json *found = member(state_.extras, name.c_str());
+    return found ? *found : Json();
+}
+
+void Document::set_extra(const std::string &name, Json value) {
+    edit([&](Parts &parts) { set_member(parts.extras, name, value); });
+}
+
+void Document::keep_extra(const std::string &name, Json value) {
+    if (extra(name) == value) return;
+    set_member(state_.extras, name, value);
+    for (std::vector<State> *steps : {&past_, &future_})
+        for (State &step : *steps) set_member(step.extras, name, value);
+    ++notes_;
+}
+
+Json Document::metadata() const {
+    const Json *found = member(rest_, "metadata");
+    return found && found->is_object() ? *found : Json::object();
+}
+
+void Document::set_metadata(Json value) {
+    if (!value.is_object()) refuse("This project's name and notes cannot be read.");
+    if (value == metadata()) return;
+    rest_["metadata"] = std::move(value);
+    ++notes_;
 }
 
 void Document::set(const std::string &name, Json value) {
@@ -172,7 +251,8 @@ void Document::set(const std::string &name, Json value) {
 
 void Document::undo() {
     if (past_.empty()) return;
-    future_.push_back(std::move(state_));
+    held_ -= weight(past_.back());
+    future_.push_back(state_);
     state_ = std::move(past_.back());
     past_.pop_back();
     ++revision_;
@@ -180,7 +260,8 @@ void Document::undo() {
 
 void Document::redo() {
     if (future_.empty()) return;
-    past_.push_back(std::move(state_));
+    held_ += weight(state_);
+    past_.push_back(state_);
     state_ = std::move(future_.back());
     future_.pop_back();
     ++revision_;
@@ -204,13 +285,10 @@ Json Document::layers() const {
     return *given;
 }
 
-const Json &Document::layer_of(const Json &object, const Json &rows) const {
-    const Json *id = member(object, "designLayerId"), *fallback = nullptr;
-    for (const Json &row : rows) {
-        if (id && row.at("id") == *id) return row;
-        if (row.at("id") == Json("default")) fallback = &row;
-    }
-    return *fallback;
+std::string Document::active_layer() const {
+    for (const Json &row : layers())
+        if (row.at("id") == Json(active_layer_)) return active_layer_;
+    return "default";
 }
 
 std::string Document::color(size_t index) const {
@@ -270,27 +348,9 @@ Json Document::project() const {
     return out;
 }
 
-std::vector<std::string> Document::limits() const {
-    std::vector<std::string> out;
-    const Json *order = member(state_.extras, "laserOrder");
-    if (order && is(member(*order, "enabled"), true)) out.push_back("its planned laser cut order");
-    const Json *solid = member(state_.extras, "solidCAD"), *features = solid ? member(*solid, "features") : nullptr;
-    if (features && features->is_array() && !features->empty()) out.push_back("its solid model");
-    return out;
-}
-
 // ---- the drawing ---------------------------------------------------------------------------------------------
 
-Box Document::bounds(size_t index) const {
-    const double far = std::numeric_limits<double>::infinity();
-    Box box{far, far, -far, -far};
-    for (const Json &path : state_.objects.at(index).at("paths"))
-        for (const Json &p : path) {
-            const double x = p.at(0).get<double>(), y = p.at(1).get<double>();
-            box = {std::min(box[0], x), std::min(box[1], y), std::max(box[2], x), std::max(box[3], y)};
-        }
-    return box;
-}
+Box Document::bounds(size_t index) const { return desktop::bounds(state_.objects.at(index).at("paths")); }
 
 int Document::at(double x, double y, double reach) const {
     int best = -1;
@@ -321,9 +381,13 @@ int Document::at(double x, double y, double reach) const {
 size_t Document::add(const char *name, Json path) {
     Json object = Json::object();
     object["name"] = name;
-    object["designLayerId"] = "default";
     object["paths"] = Json::array();
     object["paths"].push_back(std::move(path));
+    return add_object(std::move(object));
+}
+
+size_t Document::add_object(Json object) {
+    if (!object.contains("designLayerId")) object["designLayerId"] = active_layer();
     Json next = state_.objects;
     next.push_back(std::move(object));
     check_objects(next);
@@ -377,26 +441,18 @@ void Document::remove(size_t index) {
 }
 
 void Document::move(size_t index, double dx, double dy) {
-    const Box box = bounds(index);
-    place(index, {box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy});
+    edit([&](Parts &parts) { shift_objects(parts.objects, {{index, dx, dy}}); });
 }
 
 void Document::place(size_t index, const Box &to) {
     const Box from = bounds(index);
-    const double width = from[2] - from[0], height = from[3] - from[1];
-    const double sx = width > 0 ? (to[2] - to[0]) / width : 1, sy = height > 0 ? (to[3] - to[1]) / height : 1;
-    if (!(sx > 0) || !(sy > 0) || !std::isfinite(sx) || !std::isfinite(sy)) refuse("Give a width and a height above zero.");
-    // A gear is drawn from its module: stretched, it would no longer mesh as it says.
-    if ((std::fabs(sx - 1) > 1e-9 || std::fabs(sy - 1) > 1e-9) && state_.objects.at(index).contains("gear"))
-        refuse("Change a gear's module in the web editor to resize it.");
-    Json next = state_.objects;
-    for (Json &path : next.at(index).at("paths"))
-        for (Json &p : path)
-            p = point(to[0] + (p.at(0).get<double>() - from[0]) * sx, to[1] + (p.at(1).get<double>() - from[1]) * sy);
-    check_objects(next);
-    if (next == state_.objects) return;
-    changing();
-    state_.objects = std::move(next);
+    const Affine by = fitting(from, to);
+    if (!(by.a > 0) || !(by.d > 0) || !std::isfinite(by.a) || !std::isfinite(by.d)) refuse("Give a width and a height above zero.");
+    if (std::fabs(by.a - 1) <= 1e-9 && std::fabs(by.d - 1) <= 1e-9) return move(index, to[0] - from[0], to[1] - from[1]);
+    // A gear is drawn from its module: stretched, it would no longer mesh as it says. A relief has its depths for its size.
+    if (state_.objects.at(index).contains("gear")) refuse("Change the selected gear module in Properties to resize it.");
+    if (state_.objects.at(index).contains("surface")) refuse("Use relief setup for this object.");
+    edit([&](Parts &parts) { transform(parts.objects.at(index).at("paths"), by); });
 }
 
 void Document::set_output(size_t index, bool on) {

@@ -114,8 +114,25 @@ void files() {
     CHECK(saved.at("objects") == given.at("objects") && saved.at("settings").at("future") == given.at("settings").at("future"));
     Document again;
     again.load(d.save());
-    CHECK(again.project() == d.project() && again.limits().empty());
+    CHECK(again.project() == d.project());
     CHECK(refused([&] { d.place(0, {0, 0, 20, 0}); }));  // a gear is not stretched
+    // What only this drawing remembers is saved with it, but is no step to undo and leaves the job as it is.
+    const auto job = d.revision();
+    d.keep_extra("placementSnap", Json::parse(R"({"grid": true})"));
+    CHECK(d.revision() == job && d.modified() && !d.can_undo() && Json::parse(d.save()).at("extras").at("placementSnap").at("grid") == Json(true));
+    d.add_rectangle(1, 1, 2, 2);
+    d.keep_extra("placementSnap", Json());
+    d.undo();
+    CHECK(d.extra("placementSnap").is_null());
+    d.redo();
+    CHECK(d.extra("placementSnap").is_null() && d.objects().at(2).at("designLayerId") == Json("default"));
+    d.undo();
+    // New objects go on the active layer while there is one of that name.
+    d.set_active_layer("cut");
+    CHECK(d.objects().at(d.add_rectangle(1, 1, 2, 2)).at("designLayerId") == Json("cut"));
+    d.set_active_layer("gone");
+    CHECK(d.active_layer() == "default");
+    d.undo();
     d.move(0, 1, 1);
     CHECK(d.bounds(0)[0] == 1);
 
@@ -133,7 +150,27 @@ void files() {
 
     // A job this editor would make differently is named, not made.
     d.load(R"({"format": "pi-cnc-studio/1", "objects": [], "extras": {"laserOrder": {"enabled": true}, "solidCAD": {"features": [{}]}}})");
-    CHECK(d.limits().size() == 2);
+
+    // What no job depends on is kept with the project: the revision a preview belongs to stays, undo leaves it, a save has it.
+    d.load(text);
+    d.move(0, 1, 1);
+    const unsigned long long revision = d.revision();
+    d.mark_saved();
+    d.keep_extra("business", Json::parse(R"({"quantity": 5})"));
+    CHECK(d.revision() == revision && d.modified());
+    d.undo();
+    CHECK(d.bounds(0)[0] == 0 && d.extra("business").at("quantity") == Json(5));
+    d.keep_extra("business", Json());
+    d.redo();
+    CHECK(d.bounds(0)[0] == 1 && d.extra("business").is_null());
+    d.keep_extra("cycleTime", Json::parse(R"({"rapid": [1, 2, 3]})"));
+    CHECK(Json::parse(d.save()).at("extras").at("cycleTime").at("rapid").size() == 3);
+    d.mark_saved();
+    CHECK(!d.modified());
+    // What is linked to the solid is moved without rounding its points: that would count as an edit of it.
+    d.load(R"({"format": "pi-cnc-studio/1", "objects": [{"name": "a", "paths": [[[0, 0], [1.23456789, 0], [0, 1]]], "solidLink": {}}]})");
+    d.move(0, 5, 0);
+    CHECK(std::fabs(d.objects().at(0).at("paths").at(0).at(1).at(0).get<double>() - 6.23456789) < 1e-12);
 }
 
 }  // namespace

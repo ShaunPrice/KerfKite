@@ -199,6 +199,7 @@ void add_setup_routes(Studio &studio) {
         if (!confirmed(data))
             throw ValueError("Confirm that the plate is on the stock, its lead is connected and tested, and the spindle is stopped");
         const TouchPlate plate = touch_plate_program(data, how);
+        still_wanted(*s, stops_before(*s, request));
         s->jobs().disarm();
         s->forget_level();  // work zero moves
         s->device().expect_touch_plate(plate.thickness, plate.wall, plate.radius);
@@ -216,7 +217,9 @@ void add_setup_routes(Studio &studio) {
         if (!confirmed(data)) throw ValueError("Confirm the change: a wrong setting can make the machine move wrongly");
         const bool marlin = how == "G92";
         const std::string line = marlin ? marlin_setting_line(data) : setting_line(data);
+        still_wanted(*s, stops_before(*s, request));
         s->jobs().disarm();
+        s->forget_level();  // steps per millimetre measure every distance
         // Write it, then read every setting back. Marlin keeps a setting only until its power is cycled unless
         // it is stored (M500), which is asked for on its own.
         if (marlin) s->device().start_checked(line == "M500" ? std::vector<std::string>{line} : std::vector<std::string>{line, "M503"});
@@ -229,6 +232,7 @@ void add_setup_routes(Studio &studio) {
         const json data = payload(request);
         if (!confirmed(data)) throw ValueError("Confirm that the machine is clear to move before running a macro");
         const std::vector<std::string> lines = macro_lines(data);
+        still_wanted(*s, stops_before(*s, request));
         s->jobs().disarm();
         s->forget_level();  // a macro may move work zero
         s->device().start(lines);

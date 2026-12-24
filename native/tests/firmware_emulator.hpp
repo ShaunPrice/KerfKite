@@ -55,6 +55,19 @@ private:
 };
 
 // What both firmwares share: the clock, the wires, and a planner of moves that take time.
+// A number that the transport's thread changes and a test's thread looks at meanwhile.
+template <class T> class Seen {
+public:
+    Seen(T value = 0) : value_(value) {}
+    operator T() const { return value_; }
+    Seen &operator=(T value) { return value_ = value, *this; }
+    Seen &operator+=(T more) { return *this = *this + more; }
+    Seen &operator++() { return *this += 1; }
+
+private:
+    std::atomic<T> value_;
+};
+
 class Firmware {
 public:
     Firmware(Clock &clock, double latency, size_t blocks) : clock_(clock), in_(latency), out_(latency), blocks_(blocks) {}
@@ -80,6 +93,10 @@ public:
             clock_.now = clock_.now + kStep;
         }
     }
+    double where(int axis) {
+        std::lock_guard<std::mutex> hold(m_);
+        return at[axis];
+    }
     void pause(double seconds) {
         std::lock_guard<std::mutex> hold(m_);
         clock_.now = clock_.now + seconds;
@@ -88,14 +105,14 @@ public:
 
     // What happened, for the tests.
     std::vector<std::string> executed;  // the lines carried out, in order
-    int resets = 0;                     // soft resets, or M112
+    Seen<int> resets;                   // soft resets, or M112
     long overflow = 0;                  // characters that arrived with the receive buffer full
     long lost = 0;                      // characters that arrived while a setting was being written
     int starved = 0;                    // times the planner ran out of moves in the middle of a run of them
     double starved_for = 0;             // seconds the machine stood still for that
     size_t fullest = 0;                 // most characters the receive buffer held
-    double at[3] = {0, 0, 0};           // machine position
-    double moved = 0;                   // millimetres travelled
+    double at[3] = {0, 0, 0};           // machine position; where() while it moves
+    Seen<double> moved;                 // millimetres travelled
 
 protected:
     static constexpr double kStep = 0.0005;
@@ -153,16 +170,23 @@ protected:
     long writes_ = 0;
 };
 
+// The number that starts at i, which moves past it; as firmware reads one: "0X72" of "G0X72" is a 0, not a hexadecimal.
+inline std::optional<double> number_at(const std::string &line, size_t &i) {
+    const size_t end = std::min(line.find_first_not_of("+-.0123456789", i), line.size());
+    const std::string text = line.substr(i, end - i);
+    char *stop = nullptr;
+    const double value = std::strtod(text.c_str(), &stop);
+    if (stop == text.c_str()) return std::nullopt;
+    i = end;
+    return value;
+}
+
 inline std::map<char, double> words(const std::string &line) {
     std::map<char, double> out;
     for (size_t i = 0; i < line.size();) {
         const char letter = line[i++];
         if (letter < 'A' || letter > 'Z') continue;
-        char *end = nullptr;
-        const double value = std::strtod(line.c_str() + i, &end);
-        if (end == line.c_str() + i) continue;
-        i = static_cast<size_t>(end - line.c_str());
-        out[letter] = value;
+        if (const std::optional<double> value = number_at(line, i)) out[letter] = *value;
     }
     return out;
 }
@@ -170,8 +194,8 @@ inline std::map<char, double> words(const std::string &line) {
 // Every G and M number of a line (a map keeps one value to a letter).
 inline std::vector<double> codes(const std::string &line, char letter) {
     std::vector<double> out;
-    for (size_t i = 0; i + 1 < line.size(); ++i)
-        if (line[i] == letter) out.push_back(std::strtod(line.c_str() + i + 1, nullptr));
+    for (size_t i = 0; i < line.size();)
+        if (line[i++] == letter) out.push_back(number_at(line, i).value_or(0));
     return out;
 }
 
@@ -528,7 +552,9 @@ private:
             const std::vector<std::pair<int, double>> rows = {{20, setup_.soft_limits ? 1.0 : 0.0}, {21, 0.0}, {22, setup_.homing ? 1.0 : 0.0},
                 {30, 1000.0}, {32, laser}, {100, 80.0}, {101, 80.0}, {102, 400.0}, {110, 5000.0}, {111, 5000.0}, {112, 800.0},
                 {130, setup_.travel[0]}, {131, setup_.travel[1]}, {132, setup_.travel[2]}};
-            for (const auto &row : rows) {
+            std::map<int, double> all(rows.begin(), rows.end());
+            for (const auto &row : written) all[row.first] = row.second;
+            for (const auto &row : all) {
                 char text[60];
                 std::snprintf(text, sizeof text, "$%d=%.3f", row.first, row.second);
                 reply(text);
@@ -586,7 +612,12 @@ private:
                 refuse(8);
                 return;
             }
-            if (line.compare(0, 4, "$32=") == 0) laser = std::atof(line.c_str() + 4);
+            const int number = std::atoi(line.c_str() + 1);
+            const double value = std::atof(line.c_str() + line.find('=') + 1);
+            // The position is kept in steps: with another size of step it reads otherwise, though nothing has moved.
+            if (number >= 100 && number <= 102) at[number - 100] *= (written.count(number) ? written.at(number) : number == 102 ? 400 : 80) / value;
+            if (number == 32) laser = value;
+            else written[number] = value;
             writing_until_ = until_ = time_ + setup_.write_seconds;
             wait_ = Wait::Dwell;
         } else {
@@ -624,6 +655,7 @@ private:
 public:
     std::optional<double> surface;  // machine Z at which a probe touches
     double laser = 0;               // $32
+    std::map<int, double> written;  // the other settings written to it
 
 private:
     GrblSetup setup_;

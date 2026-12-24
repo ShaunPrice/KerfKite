@@ -74,7 +74,17 @@ The Python service was ported to the native programs under rule 5 and removed in
 
 ## The editor in the C++ application
 
-**Qt 6 is kept** for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided.
+| Component | Use | Plan |
+| --- | --- | --- |
+| Qt 6 Core, Gui, Widgets and PrintSupport with their plugins, from `qtbase` alone (LGPL 3): 6.8.3 of the Qt project on Windows and macOS, the distribution's 6.4 or later on Linux | The window, drawing, printing and picture formats of `kerfkite-desktop` | **Keep**, as decided below. The version is pinned in `desktop-editor.yml`; `aqtinstall` checks the download against the Qt project's checksums. |
+| Qt 6 Multimedia with Qt Network (LGPL 3), of the same version | The live camera of `kerfkite-desktop`, through Media Foundation on Windows, AVFoundation on macOS and GStreamer on Linux | **Keep**, optional: a build without it does everything else. On Linux it is behind a file of its own, `kerfkite-camera.so`, so the editor starts on a computer without it. Qt's FFmpeg plugin and the FFmpeg libraries are left out of every package. |
+| What Qt carries inside those libraries: FreeType, HarfBuzz, libpng, libjpeg-turbo, zlib, PCRE2, double-conversion, MD4C, TinyCBOR and others | Used by Qt only | Comes with Qt. Every one with its licence is in `native/desktop/package/notices/QT-THIRD-PARTY.txt`, written from Qt's own source by `scripts/build_qt_notices.py`. |
+| ICU, the XCB utility libraries and others that Ubuntu's Qt uses, in the Linux archive only | Used by Qt only | Comes with Ubuntu's Qt, unmodified; `qt/notices` in the archive names each package, its source and its licence. |
+| Cormorant Garamond, Lora, Montserrat (OFL) | Lettering; inside the program | Keep: data, not code. The same fonts as in Studio's editor. |
+| Microsoft Visual C++ runtime libraries | Every native program on Windows | Keep: the compiler's own libraries, from Visual Studio's redistributable files, beside the programs. Until now the packages relied on the computer having them. |
+| aqtinstall 3.3.0 (MIT) | Fetching Qt in the workflow | Keep: a build tool, not shipped. |
+
+**Qt 6 is kept** for the editor of the C++ application (owner's decision, 21 November 2026). It is a deliberate exception to rule 1: a user interface toolkit for three desktop platforms is not within reach to write. Qt is used through dynamic linking, and only the modules Qt offers under the LGPL are used; some Qt modules are offered to open-source users under the GPL only and are avoided. Gamepads are read by code of our own through the operating system.
 
 ## Licences by part
 
@@ -103,7 +113,7 @@ Every part of the product reaches a user through an installer, so each part, and
 | --- | --- | --- |
 | Studio | The launcher, `kerfkite-studio` with the editor's files, `kerfkite-web`, `kerfkite-mcp` with the template collection, `kerfkite-cam` and the pendant's relay; nothing is downloaded on the first start. Probe levelling and circuit-board import live in the core, so they arrive with the programs. | In release 0.7.0. The **Build the desktop programs and installers** workflow builds the programs and packages every installer with `build.py`. The installer check starts the installed launcher and exercises the server. |
 | The in-house kernels (2D polygons, 3D solids, JSON) | Nothing separate: they are compiled into the programs. | In use. The self-tests, which run on every platform the programs are built for, include a digest of generated solids that must be the same everywhere. |
-| The editor of the C++ application | The program, and the Qt libraries it uses as separate files beside it, with Qt's notice, licence text and source offer. | The first stage builds from source with Qt's shared libraries ([native desktop editor](DESKTOP-EDITOR.md)). The installers, with Qt's files and notices, are still to be built. |
+| The editor of the C++ application | The program, and the Qt libraries it uses as separate files beside it, with Qt's notice, licence text and source offer. | Packaged for trying out, not yet in a release: the **Build and check the desktop editor** workflow makes Studio's packages with the editor in them, installs each and works it ([the desktop editor](INSTALLER-BUILDS.md#the-desktop-editor)). |
 | STEP add-on | `kerfkite-step` and the Open Cascade 7.9.3 libraries with their notices, as separate files: a Setup component on Windows, carried by the macOS and Linux packages. | In release 0.7.0; the installer check writes and reads a part through it. |
 | Encrypted links | Nothing separate: the system's cryptography and the Go relay. | In use. |
 | KerfKite Pocket | The signed APK, downloaded from the release. | Published separately. |

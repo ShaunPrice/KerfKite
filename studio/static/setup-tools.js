@@ -144,8 +144,13 @@ let setup={};
 const marlin=()=>setup.protocol==='marlin';
 const MARLIN_SETTINGS={M92:'Steps per mm',M203:'Maximum feed · mm/s',M201:'Maximum acceleration · mm/s²'};
 const present=key=>marlin()?setup.report?.settings?.[key.split(' ')[0]]?.[key.split(' ')[1]]:latest?.settings?.[key];
-function showSettings(){
- const list=$('setupSettingsList');
+// What is being typed stays when the settings are read again, but for the one written (`again`), or for all of them (true).
+function showSettings(again){
+ const list=$('setupSettingsList'),typed=new Map();
+ for(const row of list.querySelectorAll('[data-setting]')){
+   const input=row.querySelector('input');
+   if(again!==true&&row.dataset.setting!==again&&input.value!==input.dataset.shown)typed.set(row.dataset.setting,input.value);
+ }
  list.replaceChildren();
  const rows=marlin()
    ?Object.keys(MARLIN_SETTINGS).flatMap(code=>['X','Y','Z'].filter(axis=>setup.report?.settings?.[code]?.[axis]!==undefined).map(axis=>[`${code} ${axis}`,`${code} ${axis} · ${MARLIN_SETTINGS[code]}`]))
@@ -155,7 +160,7 @@ function showSettings(){
  for(const [key,text] of rows){
    const row=document.createElement('div');row.className='pair';row.dataset.setting=key;
    const label=document.createElement('label');label.textContent=text;
-   const input=document.createElement('input');input.type='number';input.step='any';input.value=present(key);input.setAttribute('aria-label',`Setting ${key}`);
+   const input=document.createElement('input');input.type='number';input.step='any';input.value=present(key);input.dataset.shown=input.value;if(typed.has(key))input.value=typed.get(key);input.setAttribute('aria-label',`Setting ${key}`);
    const button=document.createElement('button');button.type='button';button.textContent='Write';
    button.onclick=task(()=>writeSetting(key,input.value));
    label.append(input);row.append(label,button);list.append(row);
@@ -169,11 +174,11 @@ async function writeSetting(key,value){
  await api('setup/setting',marlin()?{confirmed:true,code,axis,value:next}:{confirmed:true,key,value:next});
  const status=await settle();latest=status;
  if(status.error)throw Error(`The controller refused the setting: ${status.error}`);
- await features();showSettings();syncCalibration();
+ await features();showSettings(key);syncCalibration();
  message(marlin()?`${code} ${axis} is now ${present(key)}. It lasts until the controller is switched off unless you store the settings.`:`$${key} is now ${present(key)}`);
  return true;
 }
-$('setupSettingsRefresh').onclick=task(async()=>{await features();showSettings();});
+$('setupSettingsRefresh').onclick=task(async()=>{await features();showSettings(true);});
 $('setupSettingsStore').onclick=task(async()=>{
  if(!confirm('Store the present settings in the controller (M500)? They then survive a power cycle.'))return;
  await api('setup/setting',{confirmed:true,store:true});

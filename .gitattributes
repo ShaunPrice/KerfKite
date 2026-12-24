@@ -1,3 +1,6 @@
+# The web editor's files are put into programs, and its tests cut functions out of them: the same bytes on Windows too.
+studio/static/** text=auto eol=lf
+tests/js/** text=auto eol=lf
 # KerfKite project files are data the editors write with LF line ends; a checkout keeps their bytes as they are, so
 # an unchanged project saved by either editor is the same file on every platform.
 *.cncstudio.json -text

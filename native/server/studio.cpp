@@ -27,9 +27,9 @@ using json = Json;
 
 namespace {
 
-// The machine-control routes that hold the controller for the whole request.
-const std::set<std::string> kLockedRoutes = {"/api/connect", "/api/disconnect", "/api/arm",       "/api/disarm",
-                                             "/api/run",     "/api/command",    "/api/head",      "/api/level/probe",
+// The machine-control routes that hold the controller for the whole request. /api/run, /api/arm and
+// /api/level/probe work their job out first and hold it only then: a stop does not wait for a calculation.
+const std::set<std::string> kLockedRoutes = {"/api/connect", "/api/disconnect", "/api/disarm", "/api/command", "/api/head",
                                              "/api/level/collect", "/api/level/clear",
                                              "/api/setup/probe", "/api/setup/setting", "/api/setup/macro"};
 
@@ -127,6 +127,7 @@ Studio::Studio(Options options, MachineOptions machine)
     monitor_ = std::make_unique<PhoneMonitor>(device_, jobs_, options_.static_dir, options_.monitor_port, options_.monitor_plaintext,
                                               options_.enable_hardware, options_.monitor_host, options_.pendant_tls, options_.monitor_cert,
                                               options_.monitor_key);
+    monitor_->zero_may_move = [this] { forget_level(); };
     step_ = std::make_shared<StepExchange>(options_.step_program);
     use_step_mesher(step_);
     add("GET", "/api/session", [this](const http::Request &) {

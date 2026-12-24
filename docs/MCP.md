@@ -16,6 +16,14 @@ Run it with `--help` to check the installation. The template and calculation too
 
 Create a private working directory for each assistant workspace. The MCP process stores generated files and the workshop's browser storage in the directory chosen with `--output-dir`. Use one running server per output directory. Each user's normal Studio session keeps its own documents and browser storage. Download a project from Studio to hand it to the assistant. Export the edited result and reopen it in Studio to continue there. Add `--show-workshop` when launching the local MCP server if you want to see its separate editor window.
 
+## Use the desktop editor as the workshop
+
+The native desktop editor can be the assistant's workshop itself, with no browser. Choose **Help → Use an AI assistant…** in the editor, pick a folder for the assistant's files and copy the command for Claude Code or the settings for another client. The client starts a second KerfKite window with `kerfkite-desktop --assistant FOLDER` and works it with the same `workshop_…`, `design_…` and template tools as below. You can watch it.
+
+That window is the assistant's own. It has the simulator only: `--enable-hardware` is refused with `--assistant`, no serial port is listed and no phone can be paired with it. Its macros, settings and exports stay in the folder you chose, one running workshop for each folder. A file dialog of the editor is answered with an uploaded artifact or a new file in that folder, and links to web pages are not opened. A question from the editor is answered with **Cancel** unless the action carries a `confirm`.
+
+Control references are the desktop editor's own, so find them with `workshop_controls`. `openFirst` names the tab or section to click before a control that is folded away. `workshop_action` with `action="upload"` and no `ref` opens an artifact by its kind, as if it were dropped on the window. To run it on a computer without a screen, set the environment variable `QT_QPA_PLATFORM` to `offscreen`. The paired pendant and the hosted file library are offered by `kerfkite-mcp` only.
+
 ## Install the skill and connect the client
 
 The release asset is **`kerfkite-workshop-skill.zip`**. Its top-level directory is `kerfkite-workshop/`, containing `SKILL.md`. The same files are in the repository under `skills/kerfkite-workshop/`. [Release downloads](https://github.com/ShaunPrice/KerfKite/releases/latest)

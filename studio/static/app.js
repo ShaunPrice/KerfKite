@@ -105,7 +105,8 @@ function showMachineNotice(){
 }
 async function poll(){
   try {
-    latest=await api('status');
+    const before=latest;latest=await api('status');
+    if(KerfKiteMachineStatus.withdrawn(before,latest))$('confirmed').checked=false;
     $('state').textContent=(latest.simulated?'SIMULATOR · ':'')+(latest.state||'Disconnected')+' · '+(latest.protocol||'grbl');
     $('progress').value=latest.progress||0;
     $('log').textContent=(latest.log||[]).join('\n');

@@ -152,8 +152,8 @@ json validate_machine(Studio &studio, const json &project, const Prepared &job) 
     const bool rotary = truthy(&job.rotary);
     if (rotary) validate_rotary_machine(job.rotary, status);
     if (flag(status, "position_lost"))
-        throw ValueError("The controller does not know its work zero: it has restarted, or was stopped while moving. Set work zero again, or home a "
-                         "machine that keeps its zero, before running");
+        throw ValueError("The controller does not know its work zero: it has restarted, was stopped while moving, or had an axis's steps or direction "
+                         "changed. Set work zero again before running. Homing does instead on a machine that keeps its zero, but not after a changed setting");
     const json *settings_field = member(status, "settings");
     const json settings = settings_field && settings_field->is_object() ? *settings_field : json::object();
     const std::string mode = text_of(member(project, "mode"), "");
@@ -248,13 +248,13 @@ std::vector<std::string> tile_lines(const std::vector<std::string> &job, const j
     throw ValueError("That tile has no cutting in it");
 }
 
-std::vector<std::string> levelled(Studio &studio, const Job &job, const json &project, const json &status) {
-    json surface;
-    {
-        std::lock_guard<std::mutex> hold(studio.level_mutex);
-        surface = studio.level_surface;
-    }
-    if (surface.is_null()) throw ValueError("Probe the stock surface before running a levelled job");
+json probed_surface(Studio &studio) {
+    std::lock_guard<std::mutex> hold(studio.level_mutex);
+    if (studio.level_surface.is_null()) throw ValueError("Probe the stock surface before running a levelled job");
+    return studio.level_surface;
+}
+
+std::vector<std::string> levelled(const json &surface, const Job &job, const json &project, const json &status) {
     json request = json::object();
     json lines = json::array();
     for (const std::string &line : job.lines) lines.push_back(line);
@@ -363,6 +363,23 @@ void add_cam_routes(RouteTable &routes, bool strict) {
     });
 }
 
+unsigned stops_before(Studio &studio, const Request &request) {
+    const std::string *given = request.header("x-kerfkite-stops");
+    return given ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : studio.device().stops();
+}
+void still_wanted(Studio &studio, unsigned stops) {
+    if (studio.device().stops() != stops) throw RuntimeError("Not sent: the machine was stopped first.");
+}
+// Before the controller is held. A stop also takes back what the controller has said of itself: the stop is then the reason.
+json machine_takes(Studio &studio, const json &project, const Prepared &job, unsigned stops) {
+    try {
+        return validate_machine(studio, project, job);
+    } catch (const std::exception &) {
+        still_wanted(studio, stops);
+        throw;
+    }
+}
+
 void add_machine_routes(Studio &studio) {
     Studio *s = &studio;
     studio.add("GET", "/api/status", [s](const Request &) { return json_response(s->device().status()); });
@@ -385,6 +402,7 @@ void add_machine_routes(Studio &studio) {
 
     studio.add("GET", "/api/level", [s](const Request &) { return json_response(level_state(*s)); });
     studio.add("POST", "/api/level/probe", [s](const Request &request) {
+        const unsigned stops = stops_before(*s, request);
         const json data = payload(request);
         if (!is_true(member(data, "confirmed")))
             throw ValueError("Confirm that the probe is connected and tested, the spindle is stopped and work zero is set at the stock surface");
@@ -392,7 +410,7 @@ void add_machine_routes(Studio &studio) {
         Prepared job;
         job.planar = generate(project);
         job.lines = job.planar.lines;
-        validate_machine(*s, project, job);
+        machine_takes(*s, project, job, stops);
         json request_plan = json::object();
         for (const char *key : {"spacing", "margin", "clearance", "depth", "feed", "plate"})
             if (data.contains(key)) request_plan[key] = data.at(key);
@@ -403,6 +421,9 @@ void add_machine_routes(Studio &studio) {
         const json plan = levelling_call("probe-plan", request_plan);
         if ((plan.at("clearance").get<double>() + plan.at("depth").get<double>()) / plan.at("feed").get<double>() * 60 > kProbeSeconds)
             throw ValueError("Each probe must finish within 10 seconds; raise the probe feed or lower the clearance and depth");
+        Hold machine(s->device().lock);
+        still_wanted(*s, stops);
+        validate_machine(*s, project, job);
         s->jobs().disarm();
         s->forget_level();
         std::vector<std::string> lines;
@@ -455,18 +476,21 @@ void add_machine_routes(Studio &studio) {
         json simulated = json::object();
         simulated["simulated"] = true;
         json lines = json::array();
-        for (const std::string &line : levelled(*s, job, project, simulated)) lines.push_back(line);
+        for (const std::string &line : levelled(probed_surface(*s), job, project, simulated)) lines.push_back(line);
         json out = json::object();
         out["lines"] = lines;
         return json_response(out);
     });
 
     studio.add("POST", "/api/arm", [s](const Request &request) {
+        const unsigned stops = stops_before(*s, request);
         const json data = payload(request);
         if (!is_true(member(data, "confirmed"))) throw ValueError("Confirm setup at the Pi before arming");
         if (!is_true(member(data, "phone_arm_challenge"))) throw ValueError("Reload the updated workstation before arming a phone Start.");
         auto job = std::make_shared<Prepared>(prepared(data));
         const json project = data.at("project");
+        Hold machine(s->device().lock);
+        still_wanted(*s, stops);
         validate_machine(*s, project, *job);
         const std::string arm_id = s->jobs().arm(job->lines, [s, project, job] { validate_machine(*s, project, *job); }, true);
         json extra = json::object();
@@ -508,24 +532,26 @@ void add_machine_routes(Studio &studio) {
     });
 
     studio.add("POST", "/api/run", [s](const Request &request) {
+        const unsigned stops = stops_before(*s, request);
         const json data = payload(request);
         if (!is_true(member(data, "confirmed"))) throw ValueError("Confirm work zero, tool and clear work area");
         const json *leveled = member(data, "leveled");
         if (leveled && !leveled->is_boolean()) throw ValueError("Levelled must be true or false");
         const Prepared job = prepared(data);
         const json *tile = member(data, "tile");
-        std::vector<std::string> lines;
-        if (tile && !tile->is_null()) {
-            // One tile of a job larger than the machine: the machine has to hold the tile, not the whole design.
-            if (is_true(leveled)) throw ValueError("A tiled job cannot follow a probed surface; run it without levelling");
-            const json fits = tile_project(data, *tile);
-            validate_machine(*s, fits, job);
-            lines = tile_lines(job.lines, *tile);
-        } else {
-            const json status = validate_machine(*s, data.at("project"), job);
-            lines = job.lines;
-            if (is_true(leveled)) lines = levelled(*s, job.planar, levelling_project(data), status);
-        }
+        // One tile of a job larger than the machine: the machine has to hold the tile, not the whole design.
+        const bool tiled = tile && !tile->is_null();
+        if (tiled && is_true(leveled)) throw ValueError("A tiled job cannot follow a probed surface; run it without levelling");
+        const json project = tiled ? tile_project(data, *tile) : data.at("project");
+        const json status = machine_takes(*s, project, job, stops);
+        const json surface = !tiled && is_true(leveled) ? probed_surface(*s) : json();
+        const std::vector<std::string> lines =
+            tiled ? tile_lines(job.lines, *tile) : is_true(leveled) ? levelled(surface, job.planar, levelling_project(data), status) : job.lines;
+        // The calculation is over. The controller is held only from here, and may have changed meanwhile.
+        Hold machine(s->device().lock);
+        still_wanted(*s, stops);
+        validate_machine(*s, project, job);
+        if (!surface.is_null() && probed_surface(*s) != surface) throw ValueError("The stock was probed again meanwhile. Run the job again");
         s->jobs().disarm();
         s->device().start(lines);
         json extra = json::object();
@@ -538,6 +564,7 @@ void add_machine_routes(Studio &studio) {
         const std::string mode = text_of(member(data, "mode"), "");
         if ((mode != "router" && mode != "laser" && mode != "knife" && mode != "pen") || !is_true(member(data, "confirmed")))
             throw ValueError("Confirm the mounted head before applying mode");
+        still_wanted(*s, stops_before(*s, request));
         s->jobs().disarm();
         s->forget_level();
         const json state = s->device().status();
@@ -572,6 +599,7 @@ void add_machine_routes(Studio &studio) {
             throw ValueError("Unsupported command field: " + list);
         }
         const std::string name = action->get<std::string>();
+        if (name != "reset") still_wanted(*s, stops_before(*s, request));
         if (name == "reset") s->jobs().invalidate_controls();
         else if (name != "hold" && name != "resume") s->jobs().disarm();
         if (name == "reset" || name == "home" || name == "unlock" || name == "zero") s->forget_level();  // work zero may have moved

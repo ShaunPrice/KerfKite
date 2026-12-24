@@ -16,6 +16,9 @@ box.innerHTML=`<summary>Probe levelling</summary>
 <label class="check"><input type="checkbox" id="levelUse" disabled> Follow the probed surface when running</label>`;
 panel.insertBefore(box,anchor);
 let busy=false;
+// The run is then another program than the one the operator has confirmed.
+const withdraw=()=>{$('confirmed').checked=false;};
+$('levelUse').onchange=withdraw;
 const millimetres=value=>(value>0?'+':'')+value.toFixed(3);
 function show(state){
   const surface=state.surface,plan=state.plan;
@@ -24,6 +27,7 @@ function show(state){
     $('levelUse').disabled=false;
   }else{
     $('levelState').textContent=plan?`Probing: ${plan.probed} of ${plan.points.length} points`:'No surface probed';
+    if($('levelUse').checked)withdraw();
     $('levelUse').disabled=true;$('levelUse').checked=false;
   }
 }
@@ -50,7 +54,7 @@ $('levelProbe').onclick=task(async()=>{
       if(!status.active)break;
     }
     show(await api('level/collect',{}));
-    $('levelUse').checked=true;
+    $('levelUse').checked=true;withdraw();
     message('Surface probed. The next run follows it; untick to run without levelling.');
   }finally{busy=false;}
 });

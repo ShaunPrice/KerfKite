@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {position,notice,allowed}=require('../../studio/static/machine-status.js');
+const {position,notice,allowed,withdrawn}=require('../../studio/static/machine-status.js');
 const idle={connected:true,state:'Idle',active:false,error:null,recoverable:true,position_lost:false,protocol:'grbl'};
 
 test('the position is shown in work coordinates when the controller has said enough',()=>{
@@ -41,4 +41,15 @@ test('a running or held job',()=>{
 });
 test('nothing is offered without a connection',()=>{
   for(const status of [null,{},{connected:false,state:'Disconnected'}])assert.ok(Object.values(allowed(status)).every(v=>!v));
+});
+test('a confirmation is not for a machine connected since, or without its work zero',()=>{
+  assert.ok(withdrawn(idle,{connected:false})&&withdrawn(idle,{...idle,position_lost:true}));
+  assert.ok(!withdrawn({},idle)&&!withdrawn(idle,idle)&&!withdrawn({...idle,position_lost:true},{...idle,position_lost:true})&&!withdrawn({},{connected:false}));
+});
+test('A controller that has not told its settings yet is offered only the stop',()=>{
+  const status={connected:true,active:false,error:null,state:'Idle',ready:false,position_lost:false};
+  assert.deepEqual(Object.entries(allowed(status)).filter(([,on])=>on).map(([name])=>name),['reset']);
+  assert.match(notice(status).text,/^Reading the controller's settings/);
+  const ready={...status,ready:true};
+  assert.ok(allowed(ready).run&&allowed(ready).zero&&allowed(ready).jog&&allowed(ready).home);assert.equal(notice(ready).text,'');
 });

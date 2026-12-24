@@ -5,7 +5,16 @@ Unicode True
   !error "Pass the packaged Studio wheel version as -DSTUDIO_VERSION"
 !endif
 Name "KerfKite Studio"
-OutFile "KerfKite-Windows-x64-Setup.exe"
+; -DFOR_CHECKS makes a Setup for the automated checks, which run on Windows Server: no check of the edition of Windows.
+!ifdef FOR_CHECKS
+  OutFile "KerfKite-Setup-for-checks.exe"
+!else
+  OutFile "KerfKite-Windows-x64-Setup.exe"
+!endif
+; RemoveLibraries, RemoveStep and RemoveEditor, the files build.py put in this Setup.
+!if /FileExists "installed.nsh"
+  !include "installed.nsh"
+!endif
 InstallDir "$LOCALAPPDATA\Programs\KerfKite Studio"
 RequestExecutionLevel user
 Icon "app.ico"
@@ -27,6 +36,7 @@ Icon "app.ico"
 ; Run the exact eligibility check used by the installed launcher before touching the
 ; installation directory, shortcuts, registry, or an existing installation.
 Function .onInit
+!ifndef FOR_CHECKS
   ClearErrors
   InitPluginsDir
   IfErrors unsupported
@@ -50,10 +60,44 @@ Function .onInit
     SetErrorLevel 0
     Quit
   continue:
+!endif
 FunctionEnd
+; Windows keeps the files of a running program: replacing some and not others would leave a broken installation. Nothing
+; has been changed when this stops (32 is ERROR_SHARING_VIOLATION).
+!macro StopWhileRunning un
+Function ${un}StopWhileRunning
+  again:
+  Push "kerfkite-desktop.exe"
+  Push "kerfkite-studio.exe"
+  Push "KerfKite.exe"
+  StrCpy $1 3
+  StrCpy $2 0
+  next:
+  Pop $0
+  IfFileExists "$INSTDIR\$0" 0 free
+  ClearErrors
+  FileOpen $3 "$INSTDIR\$0" a
+  IfErrors 0 close
+  StrCpy $2 1
+  Goto free
+  close:
+  FileClose $3
+  free:
+  IntOp $1 $1 - 1
+  StrCmp $1 0 0 next
+  StrCmp $2 0 done
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "KerfKite is running. Let its job finish, save your work and quit it, then choose Retry." /SD IDCANCEL IDRETRY again
+  SetErrorLevel 32
+  Quit
+  done:
+FunctionEnd
+!macroend
+!insertmacro StopWhileRunning ""
+!insertmacro StopWhileRunning "un."
 
 Section "KerfKite Studio and its Start menu shortcut" SecStudio
   SectionIn RO
+  Call StopWhileRunning
   SetOutPath "$INSTDIR"
   ; An installation of a release that set up a private Python runtime: its wheel and locked requirements go.
   Delete "$INSTDIR\kerfkite_studio-*.whl"
@@ -65,14 +109,54 @@ Section "KerfKite Studio and its Start menu shortcut" SecStudio
   CreateShortcut "$SMPROGRAMS\KerfKite Studio.lnk" "$INSTDIR\KerfKite.exe" "" "$INSTDIR\app.ico"
   ; A reinstall without the desktop shortcut removes the one an earlier install made.
   Delete "$DESKTOP\KerfKite Studio.lnk"
+  Delete "$DESKTOP\KerfKite Desktop.lnk"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KerfKiteStudio" "DisplayName" "KerfKite Studio"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KerfKiteStudio" "DisplayVersion" "${STUDIO_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KerfKiteStudio" "DisplayIcon" "$INSTDIR\app.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KerfKiteStudio" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
+; KerfKite Desktop, the native editor, with its Qt libraries as separate files (LGPL 3), a component of its own. A
+; reinstall without it removes it. It is offered for a project under Open with; .json itself stays as it was.
+!define EDITOR_KEY "Software\Classes\Applications\kerfkite-desktop.exe"
+!if /FileExists "desktop\kerfkite-desktop.exe"
+Section "KerfKite Desktop (native editor)" SecEditor
+  ; Another version's Qt goes first: two in one folder do not work.
+  Delete "$INSTDIR\Qt6*.dll"
+  RMDir /r "$INSTDIR\plugins"
+  SetOutPath "$INSTDIR"
+  File /r "desktop\*"
+  CreateShortcut "$SMPROGRAMS\KerfKite Desktop.lnk" "$INSTDIR\kerfkite-desktop.exe"
+  WriteRegStr HKCU "${EDITOR_KEY}" "FriendlyAppName" "KerfKite Desktop"
+  WriteRegStr HKCU "${EDITOR_KEY}\SupportedTypes" ".json" ""
+  WriteRegStr HKCU "${EDITOR_KEY}\shell\open\command" "" '"$INSTDIR\kerfkite-desktop.exe" "%1"'
+SectionEnd
+!endif
 Section "Desktop shortcut" SecDesktop
   CreateShortcut "$DESKTOP\KerfKite Studio.lnk" "$INSTDIR\KerfKite.exe" "" "$INSTDIR\app.ico"
+!if /FileExists "desktop\kerfkite-desktop.exe"
+  SectionGetFlags ${SecEditor} $0
+  IntOp $0 $0 & ${SF_SELECTED}
+  StrCmp $0 ${SF_SELECTED} 0 +2
+  CreateShortcut "$DESKTOP\KerfKite Desktop.lnk" "$INSTDIR\kerfkite-desktop.exe"
+!endif
 SectionEnd
+!macro ForgetEditor
+!ifmacrodef RemoveEditor
+  !insertmacro RemoveEditor
+!endif
+  Delete "$SMPROGRAMS\KerfKite Desktop.lnk"
+  Delete "$DESKTOP\KerfKite Desktop.lnk"
+  DeleteRegKey HKCU "${EDITOR_KEY}"
+!macroend
+!if /FileExists "desktop\kerfkite-desktop.exe"
+Section "-Remove KerfKite Desktop when not chosen"
+  SectionGetFlags ${SecEditor} $0
+  IntOp $0 $0 & ${SF_SELECTED}
+  StrCmp $0 ${SF_SELECTED} keep
+  !insertmacro ForgetEditor
+  keep:
+SectionEnd
+!endif
 ; STEP exchange is the Open CASCADE add-on and its libraries (LGPL 2.1), a component of its own. A reinstall without
 ; it removes it.
 !if /FileExists "step\kerfkite-step.exe"
@@ -84,6 +168,9 @@ Section "-Remove STEP when not chosen"
   SectionGetFlags ${SecStep} $0
   IntOp $0 $0 & ${SF_SELECTED}
   StrCmp $0 ${SF_SELECTED} keep
+!ifmacrodef RemoveStep
+  !insertmacro RemoveStep
+!endif
   Delete "$INSTDIR\kerfkite-step.exe"
   Delete "$INSTDIR\TK*.dll"
   RMDir /r "$INSTDIR\open-cascade"
@@ -93,11 +180,22 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStudio} "The workshop for your account, with KerfKite Studio in the Start menu."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "A KerfKite Studio icon on your desktop. Double-click it to start the workshop."
+!if /FileExists "desktop\kerfkite-desktop.exe"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecEditor} "The editor as a program of its own, without a browser. It uses Qt (LGPL 3), kept as separate files."
+!endif
 !if /FileExists "step\kerfkite-step.exe"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStep} "Read and write STEP files of parts and surfaces, with Open CASCADE Technology (LGPL 2.1), kept as separate files."
 !endif
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 Section "Uninstall"
+  Call un.StopWhileRunning
+  !insertmacro ForgetEditor
+!ifmacrodef RemoveLibraries
+  !insertmacro RemoveLibraries
+!endif
+!ifmacrodef RemoveStep
+  !insertmacro RemoveStep
+!endif
   Delete "$SMPROGRAMS\KerfKite Studio.lnk"
   Delete "$DESKTOP\KerfKite Studio.lnk"
   Delete "$INSTDIR\KerfKite.exe"

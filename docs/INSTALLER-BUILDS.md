@@ -38,6 +38,29 @@ From a signed-in desktop on a Windows 10 or 11 x64 client with Python, 7-Zip and
 
 The window sources and platform smoke checks are in `packaging/desktop/{macos,windows,linux}/`. The shared document adapter lives in `studio/static/desktop-workspace.js`. Its asynchronous open uses the regular project validator, including simulation of saved machining settings. Export checks that the preview still matches the current design. Run `validation/simulate_solid_workspace.py` for the shared editor regression checks.
 
+## The desktop editor
+
+`kerfkite-desktop` ([native desktop editor](DESKTOP-EDITOR.md)) is **not in a release yet**, and `native-programs.yml` does not build it. The manual workflow **Build and check the desktop editor** (`desktop-editor.yml`, also run for pull requests that change the editor or its packaging) builds it with every other program on each desktop target, tests it, and makes the same packages as a release with the editor in them. It installs each package over the previous release, works the installed editor, and leaves the packages as the run's artifacts. It publishes nothing.
+
+The packages are made as Studio's are. `cmake --install` of a build with `-DKERFKITE_DESKTOP=ON` adds a `desktop` folder to the folder of programs (`native/desktop/package/install.cmake`), and `packaging/desktop/build.py` packages the editor when that folder is there. Without it the packages are Studio's alone, as before. `--trial NUMBER` gives the Debian package a version after the last release's and before the next one's, so that it installs over the one and is replaced by the other.
+
+| | The editor and its Qt | Made by |
+| --- | --- | --- |
+| Windows | A component of Setup, in the same folder as the other programs: `kerfkite-desktop.exe` with its icon and version, the four Qt libraries, and in `plugins` the window, picture and style plugins. The Visual C++ runtime libraries go beside the programs, which all need them. | Qt 6.8.3 from the Qt project by `aqtinstall`, for Visual Studio 2022 |
+| macOS | `KerfKite Desktop.app` in the disk image, beside `KerfKite Studio.app`: Qt's frameworks inside it by `macdeployqt`, the STEP add-on and the relay beside the program, the page for phones among its resources | The same Qt; the least macOS is 12 |
+| Debian package | `/opt/kerfkite/kerfkite-desktop`, with the distribution's Qt as dependencies that `dpkg-shlibdeps` reads from the program; a menu entry and the file type `application/x-kerfkite-project` for `*.cncstudio.json` | Ubuntu 24.04's Qt 6.4 |
+| Linux archive | The same folder with `qt/`: that Qt's libraries and plugins, what they use beyond a GTK 3 desktop, and the notice and source of each package they come from | |
+
+The Linux packages need the C library of Ubuntu 24.04 or later, where Studio's need glibc 2.28. A release with the editor in its DEB would leave Debian 11 and 12, Ubuntu 22.04 and the Raspberry Pi OS versions on them at the previous release, unless the editor gets a DEB of its own. That is to be decided before it joins a release.
+
+`kerfkite-desktop --self-check` proves an installation without showing a window: it loads the window system's plugin and the picture formats, reads the typefaces, templates and guides inside the program, builds the window and makes a small preview, asks the STEP add-on for its version, starts the relay, and reads the page for phones. A part that is missing or broken is named and the exit code is 1; a STEP add-on that was not installed is only reported. On Linux without a display it checks itself off screen. A package's checks are:
+
+* `python validation/desktop_editor_smoke.py PROGRAM --step` runs it, then works the installed program's own window as an assistant would: a drawing, a preview, the project saved and opened again, a STEP part written and read. `--screen` opens a project on a display too.
+* `validation/linux_package_check.sh` installs the DEB over the previous release in an empty container or a clean root, checks its libraries, file type and menu entry, works it, removes it, compares the user's files, and then works the archive with no Qt installed.
+* `validation/desktop_setup_check.ps1` does the same for Setup on a Windows computer that has no KerfKite, and checks that Setup stops while the program runs. GitHub's Windows runners are Windows Server, which the released Setup turns away, so the script uses a Setup made with `build.py --setup-for-checks`. That one is never for users.
+
+Qt is LGPL 3. Each package has the notice, the licence texts and the notices of the code inside Qt in `desktop-notices`; `native/desktop/package/notices/QT-THIRD-PARTY.txt` is written from Qt's source by `scripts/build_qt_notices.py`, again for each new version of Qt. When the editor joins a release, attach Qt's source archive for that version (`qtbase-everywhere-src-6.8.3.tar.xz`) to it, or keep the notice's link working for as long as the packages are offered. WebP pictures need Qt's separate Image Formats module, which only the Debian package has, as a recommendation.
+
 ## Browser-only SBC packages
 
 From the release checkout, use Python 3.12 and dpkg-deb to package the editor's files:

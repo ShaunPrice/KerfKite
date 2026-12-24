@@ -95,6 +95,22 @@ add_executable(kerfkite-mcp server/mcp_main.cpp)
 target_include_directories(kerfkite-mcp PRIVATE core/src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_definitions(kerfkite-mcp PRIVATE KERFKITE_VERSION="${KERFKITE_VERSION}")
 target_link_libraries(kerfkite-mcp PRIVATE kerfkite_server)
+# UTF-8 is the programs' code page on Windows, whatever its language: their arguments and the paths they open are UTF-8,
+# also in the folder of a user whose name the language's own code page cannot write (windows/kerfkite.manifest).
+if(WIN32)
+  enable_language(RC)
+  function(kerfkite_manifest)
+    foreach(program ${ARGN})
+      if(MSVC)
+        target_sources(${program} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/windows/kerfkite.manifest)
+        target_link_options(${program} PRIVATE /MANIFESTUAC:NO)  # that one says it
+      else()
+        target_sources(${program} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/windows/manifest.rc)
+      endif()
+    endforeach()
+  endfunction()
+  kerfkite_manifest(kerfkite-cam kerfkite-studio kerfkite-web kerfkite-mcp)
+endif()
 # The phone pendant's TLS relay (../packaging/pendant-tls) is Go's standard library and nothing else: built
 # beside kerfkite-studio when Go is installed, without fetching anything. Without it pairing is HTTP only.
 find_program(KERFKITE_GO go)
@@ -109,24 +125,93 @@ if(KERFKITE_GO)
 endif()
 # The desktop editor (desktop/): a window over the core and the workstation's routes, in one program. Built with
 # -DKERFKITE_DESKTOP=ON where Qt 6 is installed, and linked to Qt's shared libraries, so that they stay files that
-# can be replaced (LGPL 3). Only Qt Core, Gui and Widgets. Its document has no Qt in it and is tested everywhere.
+# can be replaced (LGPL 3). Only Qt Core, Gui, Widgets and PrintSupport, and Multimedia for the camera where there is
+# one (which needs Qt Network). Its document has no Qt in it and is tested everywhere.
 option(KERFKITE_DESKTOP "Build the native desktop editor (needs Qt 6)" OFF)
-add_library(kerfkite_document STATIC desktop/document.cpp desktop/machine_view.cpp)
+# Each part of the editor has its calculations in desktop/<part>/core (no Qt) and its panels in desktop/<part>/ui.
+file(GLOB KERFKITE_DESKTOP_CORE CONFIGURE_DEPENDS desktop/*/core/*.cpp)
+file(GLOB KERFKITE_DESKTOP_UI CONFIGURE_DEPENDS desktop/*/ui/*.cpp desktop/*/ui/*.hpp desktop/*/ui/*.qrc)
+file(GLOB KERFKITE_DESKTOP_TESTS CONFIGURE_DEPENDS tests/desktop/*.cpp)
+add_library(kerfkite_document STATIC desktop/document.cpp desktop/functions.cpp desktop/machine_view.cpp ${KERFKITE_DESKTOP_CORE})
 target_link_libraries(kerfkite_document PUBLIC kerfkite_core)
+# Answers one line of JSON, {"call": "module.function", "with": [...]}, with one line, for the comparisons with the
+# web editor's modules.
+add_executable(kerfkite_functions tests/functions_main.cpp)
+target_link_libraries(kerfkite_functions PRIVATE kerfkite_document)
 add_executable(kerfkite_document_selftest tests/document_selftest.cpp)
 target_link_libraries(kerfkite_document_selftest PRIVATE kerfkite_document)
 if(KERFKITE_DESKTOP)
-  find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets PrintSupport)
   set(CMAKE_AUTOMOC ON)
-  add_library(kerfkite_window STATIC desktop/canvas.cpp desktop/canvas.hpp desktop/main_window.cpp desktop/main_window.hpp desktop/workstation.cpp
-    desktop/workstation.hpp)
+  set(CMAKE_AUTORCC ON)
+  add_library(kerfkite_window STATIC desktop/canvas.cpp desktop/canvas.hpp desktop/connect.cpp desktop/editor.hpp desktop/main_window.cpp desktop/main_window.hpp
+    desktop/self_check.cpp desktop/self_check.hpp desktop/side_panel.cpp desktop/side_panel.hpp desktop/store.cpp desktop/view3d.cpp desktop/view3d.hpp desktop/workstation.cpp desktop/workstation.hpp
+    ${KERFKITE_DESKTOP_UI})
   target_compile_definitions(kerfkite_window PUBLIC KERFKITE_VERSION="${KERFKITE_VERSION}")
-  target_link_libraries(kerfkite_window PUBLIC kerfkite_document kerfkite_server Qt6::Widgets)
+  target_link_libraries(kerfkite_window PUBLIC kerfkite_document kerfkite_server Qt6::Widgets Qt6::PrintSupport)
+  # The live camera for tracing and registration, where Qt Multimedia is installed too; without it a picture's file is
+  # chosen instead. -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Multimedia=ON leaves it out.
+  find_package(Qt6Multimedia 6.4 QUIET)
+  if(Qt6Multimedia_FOUND AND UNIX AND NOT APPLE)
+    # A file of its own, loaded when it can be: Qt Multimedia asks for sound and video libraries that a Linux computer
+    # may be without, and the editor has to start there too.
+    add_library(kerfkite-camera MODULE desktop/artwork/ui/camera.cpp desktop/artwork/ui/camera.hpp)
+    set_target_properties(kerfkite-camera PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+    target_compile_definitions(kerfkite-camera PRIVATE KERFKITE_MULTIMEDIA KERFKITE_CAMERA_MODULE)
+    target_link_libraries(kerfkite-camera PRIVATE Qt6::Multimedia)
+    add_dependencies(kerfkite_window kerfkite-camera)
+    message(STATUS "kerfkite-desktop: live camera with Qt Multimedia ${Qt6Multimedia_VERSION}, loaded when it is there")
+  elseif(Qt6Multimedia_FOUND)
+    target_compile_definitions(kerfkite_window PRIVATE KERFKITE_MULTIMEDIA)
+    target_link_libraries(kerfkite_window PRIVATE Qt6::Multimedia)
+    message(STATUS "kerfkite-desktop: live camera with Qt Multimedia ${Qt6Multimedia_VERSION}")
+  else()
+    message(STATUS "kerfkite-desktop: no live camera (Qt Multimedia was not found)")
+  endif()
+  if(APPLE)
+    # Gamepads by the system's own framework.
+    enable_language(OBJCXX)
+    target_sources(kerfkite_window PRIVATE desktop/machine/ui/pads_mac.mm)
+    set_source_files_properties(desktop/machine/ui/pads_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc" SKIP_AUTOMOC ON)
+    target_link_libraries(kerfkite_window PUBLIC "-framework GameController" "-framework Foundation")
+  endif()
+  # The icon, the guides and the pictures in them are part of the program: help needs no other file and no network.
+  file(GLOB KERFKITE_GUIDES CONFIGURE_DEPENDS ../docs/*.md)
+  list(APPEND KERFKITE_GUIDES ${CMAKE_CURRENT_SOURCE_DIR}/../README.md)
+  set(KERFKITE_PICTURES)
+  foreach(guide ${KERFKITE_GUIDES})
+    get_filename_component(name ${guide} NAME)
+    set_source_files_properties(${guide} PROPERTIES QT_RESOURCE_ALIAS guides/${name})
+    file(READ ${guide} words)
+    string(REGEX MATCHALL "studio/static/[A-Za-z0-9_-]+\\.(png|jpg)" shown "${words}")
+    list(APPEND KERFKITE_PICTURES ${shown})
+  endforeach()
+  list(REMOVE_DUPLICATES KERFKITE_PICTURES)
+  set(KERFKITE_FILES ${KERFKITE_GUIDES} ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
+  set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/README.md PROPERTIES QT_RESOURCE_ALIAS guides/NATIVE-README.md)
+  foreach(name icon.png check.png)
+    list(APPEND KERFKITE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/desktop/workbench/ui/${name})
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/desktop/workbench/ui/${name} PROPERTIES QT_RESOURCE_ALIAS ${name})
+  endforeach()
+  foreach(picture ${KERFKITE_PICTURES})
+    get_filename_component(name ${picture} NAME)
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../${picture} PROPERTIES QT_RESOURCE_ALIAS guides/images/${name})
+    list(APPEND KERFKITE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/../${picture})
+  endforeach()
+  qt_add_resources(kerfkite_window kerfkite_files PREFIX /kerfkite FILES ${KERFKITE_FILES})
   add_executable(kerfkite-desktop WIN32 desktop/main.cpp)
   target_link_libraries(kerfkite-desktop PRIVATE kerfkite_window)
-  add_executable(kerfkite_window_selftest tests/window_selftest.cpp)
+  if(APPLE)
+    # An application of its own, which says what it wants the camera for: macOS ends a program that asks without. Qt adds
+    # its part of the asking when it finds that text (Qt 6.5 and later).
+    set_target_properties(kerfkite-desktop PROPERTIES MACOSX_BUNDLE ON MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desktop/package/Info.plist.in)
+    qt_finalize_target(kerfkite-desktop)
+  endif()
+  add_executable(kerfkite_window_selftest tests/window_selftest.cpp ${KERFKITE_DESKTOP_TESTS})
   target_link_libraries(kerfkite_window_selftest PRIVATE kerfkite_window)
   set(CMAKE_AUTOMOC OFF)
+  set(CMAKE_AUTORCC OFF)
+  include(desktop/package/install.cmake)
 endif()
 # STEP exchange through Open CASCADE (LGPL 2.1 with the OCCT exception): a program of its own, kerfkite-step, linked
 # to Open CASCADE's shared libraries so that they stay files that can be replaced. Built when Open CASCADE is found
@@ -157,8 +242,22 @@ if(OpenCASCADE_FOUND)
 endif()
 # The programs without Python as a package takes them: cmake --install <build> --prefix <folder> puts the server,
 # the pendant's relay and kerfkite-cam in the folder, and the STEP add-on with the Open CASCADE libraries it loads
-# in step/ (packaging/desktop/build.py --native packages such folders).
+# in step/ (packaging/desktop/build.py --native packages such folders). The desktop editor goes in desktop/ with its Qt
+# (desktop/package/install.cmake).
 install(TARGETS kerfkite-studio kerfkite-web kerfkite-mcp kerfkite-cam RUNTIME DESTINATION .)
+# The compiler's own libraries, which a Windows without its redistributable does not have.
+if(MSVC)
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+  set(CMAKE_INSTALL_UCRT_LIBRARIES OFF)  # part of Windows 10 and 11
+  include(InstallRequiredSystemLibraries)
+elseif(MINGW)
+  foreach(name libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll)
+    execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=${name} OUTPUT_VARIABLE found OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(IS_ABSOLUTE "${found}")
+      install(FILES ${found} DESTINATION .)
+    endif()
+  endforeach()
+endif()
 if(KERFKITE_GO)
   install(PROGRAMS $<TARGET_FILE_DIR:kerfkite-studio>/kerfkite-pendant-tls${CMAKE_EXECUTABLE_SUFFIX} DESTINATION .)
 endif()
