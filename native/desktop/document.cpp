@@ -472,6 +472,7 @@ void Document::place(size_t index, const Box &to) {
     // A gear is drawn from its module: stretched, it would no longer mesh as it says. A relief has its depths for its size.
     if (state_.objects.at(index).contains("gear")) refuse("Change the selected gear module in Properties to resize it.");
     if (state_.objects.at(index).contains("surface")) refuse("Use relief setup for this object.");
+    if (state_.objects.at(index).contains("depths")) refuse("This object has depths for its size. Make it again at the size you want.");
     edit([&](Parts &parts) { transform(parts.objects.at(index).at("paths"), by); });
 }
 

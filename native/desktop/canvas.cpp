@@ -515,6 +515,7 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         const Json &object = document_.objects().at(selection_.back());
         if (handle.drag == Drag::Resize && object.contains("gear")) return emit said("Change the selected gear module in Properties to resize it.", true);
         if (handle.drag == Drag::Resize && object.contains("surface")) return emit said("Use relief setup for this object.", true);
+        if (handle.drag == Drag::Resize && object.contains("depths")) return emit said("This object has depths for its size. Make it again at the size you want.", true);
         if (handle.drag == Drag::Turn) emit said("Drag to rotate; Shift snaps to 15°. Escape cancels.", false);
         if (handle.drag == Drag::Pivot) emit said("Drag pivot; double-click resets it to centre.", false);
         return begin(handle, world);

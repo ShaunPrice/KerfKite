@@ -545,6 +545,26 @@ void vast() {
     CHECK(timer.elapsed() < 5000);
 }
 
+// The roughing of a relief: each pass has its depth where it is.
+void depths_keep_their_size() {
+    Drawing b;
+    b.editor().act([&] {
+        b.document().edit([](Document::Parts &parts) {
+            parts.objects = Json::parse(R"([{"name":"Relief roughing","paths":[[[20,20],[80,20],[80,50]]],"depths":[[-1,-2,-3]]}])");
+        });
+    });
+    b.close_up(0, 0, 120);
+    b.click(50, 20);
+    CHECK(b.editor().selected() == 0 && !b.find<QDoubleSpinBox>("object_w")->isEnabled() && b.find<QDoubleSpinBox>("object_x")->isEnabled());
+    b.drag(80, 50, 100, 90);
+    CHECK(near(b.document().bounds(0), {20, 20, 80, 50}) && b.says("has depths for its size"));
+    b.set("shapeW", 90);
+    b.press("scale");
+    CHECK(near(b.document().bounds(0), {20, 20, 80, 50}) && b.says("has depths for its size"));
+    b.set("object_x", 30);
+    CHECK(near(b.document().bounds(0), {30, 20, 90, 50}));
+}
+
 void large() {
     Drawing b;
     Document &d = b.document();
@@ -598,6 +618,7 @@ void large() {
 
 void test_drawing() {
     shapes_and_canvas();
+    depths_keep_their_size();
     gears_and_polygons();
     rotation();
     several();
