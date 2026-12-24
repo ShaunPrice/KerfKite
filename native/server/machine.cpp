@@ -1501,6 +1501,7 @@ public:
         Turn hold(m_, waiting_);
         simulated_ = port == "simulator";
         error_.reset();
+        stops_left_ = 0;
         number_ = 0;
         progress_ = 0;
         acked_ = total_ = 0;
@@ -1541,7 +1542,7 @@ public:
             stop_ = true;
             if (link_) {
                 try {
-                    if (active_) write("M112\n");
+                    if (active_) write("\n"), write("M112\n");
                     link_->close();
                 } catch (...) {
                 }
@@ -1776,7 +1777,16 @@ private:
         ready_ = false;
         state_ = "Fault";
         clear();
+        stops_left_ = 3;
+        halt();
+    }
+
+    // M112 on a line of its own: a line before it whose end was lost on the way would swallow it. Sent again until the
+    // firmware says that it has halted.
+    void halt() {
+        stopped_at_ = options_.clock();
         try {
+            write("\n");
             write("M112\n");
         } catch (...) {
         }
@@ -1867,6 +1877,7 @@ private:
             return;
         }
         const std::string low = lower(line);
+        if (low.find("halted") != std::string::npos || low.find("kill() called") != std::string::npos) stops_left_ = 0;
         // Marlin reports checksum/sequence errors before requesting a resend.
         if (starts(low, "error:")) {
             if (low.find("checksum") != std::string::npos || low.find("line number") != std::string::npos ||
@@ -1891,6 +1902,7 @@ private:
             return;
         }
         if (low == "start") {
+            stops_left_ = 0;
             if (ready_ || pending_) fault("Unexpected firmware restart");
             return;
         }
@@ -1992,6 +2004,10 @@ private:
                     queries_done();
                 }
                 if (pending_ && now - sent_at_ > patience()) fault("Acknowledgement/completion timeout");
+                if (error_ && stops_left_ > 0 && now - stopped_at_ >= 0.5) {
+                    --stops_left_;
+                    halt();
+                }
                 if (active_ && !paused_ && !pending_ && !queue_.empty() && !error_) {
                     const auto next = queue_.front();
                     queue_.pop_front();
@@ -2025,7 +2041,8 @@ private:
     std::optional<Pending> pending_;
     long number_ = 0, total_ = 0, acked_ = 0;
     double progress_ = 0, sent_at_ = 0;
-    int resends_ = 0;
+    int resends_ = 0, stops_left_ = 0;
+    double stopped_at_ = 0;  // when M112 was last sent
     std::string receive_buffer_;
 };
 

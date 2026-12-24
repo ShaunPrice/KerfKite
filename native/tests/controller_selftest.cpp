@@ -1334,6 +1334,37 @@ void unheard_hold() {
 }
 
 
+// Marlin on a line that spoils what is sent to it: a job is carried out line for line or given up, and a stop arrives.
+void noisy_line() {
+    int finished = 0;
+    for (const int noise : {200000, 3000, 1000, 300, 100})
+        for (int stop = 0; stop < 2; ++stop) {
+            emulated::MarlinSetup setup;
+            setup.noise = noise;
+            MarlinBench m(setup);
+            if (!m.until([&] { return m.status().at("ready") == Json(true) || !m.status().at("error").is_null(); }, 40)) continue;
+            const size_t from = m.firmware.executed.size();
+            const std::vector<std::string> lines = circle(400, 0.2, 1500);
+            if (!refusal([&] { m.machine->start(lines); }).empty()) continue;
+            if (stop) {
+                m.pass(3);
+                m.command("reset");
+            }
+            CHECK(m.finished(400));
+            const bool whole = m.status().at("error").is_null();
+            finished += whole;
+            bool same = m.firmware.executed.size() - from <= lines.size() + 1;
+            for (size_t i = from; i < m.firmware.executed.size() && same && i - from < lines.size(); ++i) same = m.firmware.executed[i] == lines[i - from];
+            CHECK(same || !whole);
+            if (whole) CHECK(m.firmware.executed.size() - from == lines.size() + 1);
+            m.pass(1);
+            const double stood = m.firmware.moved;
+            m.pass(2);
+            CHECK(m.firmware.moved == stood);
+        }
+    CHECK(finished >= 1);
+}
+
 // ---- in any order ---------------------------------------------------------------------------------------------
 
 // Random jobs and commands at random moments, against what has to hold whatever happens: a job is carried out as it is
@@ -1512,6 +1543,7 @@ int main(int argc, char **argv) {
     back_from_a_stop();
     hold_of_a_locked_machine();
     unheard_hold();
+    noisy_line();
     for (unsigned seed = 1; seed <= 25; ++seed) any_order(seed);
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

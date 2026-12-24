@@ -18,6 +18,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -745,12 +746,14 @@ private:
 struct MarlinSetup {
     double homing_seconds = 40, latency = 0.001, keepalive = 2, line_seconds = 0.0005;
     size_t blocks = 16;
+    int noise = 0;  // of so many characters sent to it, one arrives wrong or not at all
 };
 
 class Marlin : public Firmware {
 public:
     Marlin(Clock &clock, MarlinSetup setup) : Firmware(clock, setup.latency, setup.blocks), setup_(setup) {}
     bool killed = false;
+    double origin[3] = {0, 0, 0};  // what G92 has set, until it homes
     std::map<char, double> steps = {{'X', 80}, {'Y', 80}, {'Z', 400}, {'A', 100}, {'E', 93}};  // M92
 
 private:
@@ -758,10 +761,15 @@ private:
         if (killed) return;
         char c;
         while (in_.take(now, c)) {
+            if (setup_.noise && random_() % static_cast<unsigned>(setup_.noise) == 0) {
+                if (random_() % 2) continue;
+                c = static_cast<char>(' ' + random_() % 90);
+            }
             if (c != '\n') {
                 line_ += c;
                 continue;
             }
+            if (line_.empty()) continue;
             // The emergency parser is off, as it is by default: M112 is seen when its line is read.
             if (line_ == "M112") {
                 killed = true;
@@ -770,7 +778,15 @@ private:
                 reply("Error:Printer halted. kill() called!");
                 return;
             }
-            queue_.push_back(line_);
+            const std::string wrong = misread();
+            if (wrong.empty()) {
+                queue_.push_back(line_);
+            } else {
+                // flush_and_request_resend: the ok is not an answer to the line.
+                reply("Error:" + wrong + ", Last Line: " + std::to_string(last_));
+                reply("Resend: " + std::to_string(last_ + 1));
+                reply("ok");
+            }
             line_.clear();
         }
         const bool any = !plan_.empty();
@@ -786,6 +802,8 @@ private:
                 return;
             }
             const int was = std::exchange(busy_, 0);
+            if (was == 3)
+                for (int k = 0; k < 3; ++k) at[k] = origin[k] = 0;
             if (was == 1) plan();
             if (was == 2 && !plan_.empty()) return;
             executed.push_back(current_);
@@ -815,6 +833,10 @@ private:
             }
             reply(row);
         }
+        if (line == "G90" || line == "G91") relative_ = line == "G91";
+        if (line.compare(0, 3, "G92") == 0)
+            for (int k = 0; k < 3; ++k)
+                if (w.count("XYZ"[k])) origin[k] = (plan_.empty() ? at[k] : plan_.back().to[k]) - w.at("XYZ"[k]);
         if (line.compare(0, 3, "G28") == 0) {
             busy_ = 3;
             until_ = now + setup_.homing_seconds;
@@ -829,7 +851,7 @@ private:
             if (w.count('F')) feed_ = w.at('F') / 60;
             for (int k = 0; k < 3; ++k) {
                 const double from = plan_.empty() ? at[k] : plan_.back().to[k];
-                target_[k] = w.count("XYZ"[k]) ? w.at("XYZ"[k]) : from;
+                target_[k] = w.count("XYZ"[k]) ? w.at("XYZ"[k]) + (relative_ ? from : origin[k]) : from;
             }
             if (plan_.size() >= blocks_) {
                 busy_ = 1;
@@ -839,6 +861,20 @@ private:
         }
         executed.push_back(line);
         reply("ok");
+    }
+    // Why a numbered line is asked for again; empty when it is taken.
+    std::string misread() {
+        if (line_[0] != 'N') return std::string();
+        const bool restart = line_.find("M110") != std::string::npos;
+        const size_t second = restart ? line_.find('N', 4) : std::string::npos, star = line_.find('*');
+        const long number = std::atol(line_.c_str() + (second == std::string::npos ? 0 : second) + 1);
+        if (!restart && number != last_ + 1) return "Line Number is not Last Line Number+1";
+        if (star == std::string::npos) return "No Checksum with line number";
+        int sum = 0;
+        for (size_t i = 0; i < star; ++i) sum ^= line_[i];
+        if (std::atoi(line_.c_str() + star + 1) != sum) return "checksum mismatch";
+        last_ = number;
+        return std::string();
     }
     void plan() {
         planned();
@@ -858,6 +894,9 @@ private:
     std::string line_, current_;
     std::deque<std::string> queue_;
     int busy_ = 0;
+    long last_ = 0;  // the number of the last line it took
+    bool relative_ = false;
+    std::mt19937 random_{7};
     double until_ = 0, next_busy_ = 0, feed_ = 50, free_at_ = 0, target_[3] = {0, 0, 0};
 };
 
