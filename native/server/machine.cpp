@@ -1926,7 +1926,9 @@ private:
         std::smatch found;
         if (std::regex_match(line, found, resend)) {
             const long number = std::strtol(found[1].str().c_str(), nullptr, 10);
-            if (!pending_ || number != pending_->number || resends_ >= kMaxResends) {
+            // The first line may have joined onto the rest of one from before this connection: whichever number the firmware asks
+            // for, that line sets its count and moves nothing.
+            if (!pending_ || (number != pending_->number && pending_->kind != "init") || resends_ >= kMaxResends) {
                 fault("Unsupported or excessive resend; refusing to replay acknowledged motion");
                 return;
             }

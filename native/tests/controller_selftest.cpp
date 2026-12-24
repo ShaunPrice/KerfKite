@@ -1659,6 +1659,20 @@ void slow_start() {
     }
 }
 
+void half_a_line() {
+    // The cable came out in the middle of a line, and the board has not restarted: the next line it reads begins with the
+    // rest of that one.
+    emulated::Clock clock;
+    emulated::Marlin firmware(clock, emulated::MarlinSetup());
+    Gate gate(firmware, clock);
+    firmware.write("N1 G21*27\nN2 G1 X");
+    const auto machine = marlin_machine(gate.options(true));
+    machine->connect("FAKE");
+    CHECK(gate.until([&] { return machine->status().at("ready") == Json(true); }, 10));
+    CHECK(machine->status().at("error").is_null() && !firmware.killed && firmware.moved == 0);
+    gate.open();
+}
+
 // Marlin on a line that spoils what is sent to it: a job is carried out line for line or given up, and a stop arrives.
 void noisy_line() {
     int finished = 0;
@@ -1881,6 +1895,7 @@ int main(int argc, char **argv) {
     left_turning();
     cable_pulled();
     slow_start();
+    half_a_line();
     noisy_line();
     for (unsigned seed = 1; seed <= 25; ++seed) any_order(seed);
     std::printf("%d checks, %d failed\n", checks, failures);
