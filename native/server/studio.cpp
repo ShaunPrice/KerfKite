@@ -4,10 +4,26 @@
 
 #include <cstdlib>
 
+#include <cerrno>
 #include <cmath>
+#include <csignal>
 #include <cstring>
 #include <set>
+#include <stdexcept>
+#include <thread>
 #include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 #include "kerfkite/cam.hpp"
 #include "kerfkite/errors.hpp"
@@ -231,6 +247,66 @@ http::Response Studio::dispatch(const http::Request &request) {
     } catch (const std::exception &e) {
         return http::Response::error(500, std::string("Internal error: ") + e.what());
     }
+}
+
+// ---- until told to end -----------------------------------------------------------------------------------------
+
+namespace {
+
+Studio *told_studio = nullptr;
+http::Server *told_server = nullptr;
+
+void end_now() {
+    try {
+        told_studio->device().disconnect();
+    } catch (...) {
+    }
+    told_server->stop();
+}
+
+#ifdef _WIN32
+// Windows calls this on a thread of its own, and ends the program once it returns from a closed window or a log-out.
+BOOL WINAPI told(DWORD) {
+    end_now();
+    return TRUE;
+}
+#else
+int told[2] = {-1, -1};
+#endif
+
+}  // namespace
+
+void serve_until_told(Studio &studio, http::Server &server) {
+    told_studio = &studio;
+    told_server = &server;
+#ifdef _WIN32
+    SetConsoleCtrlHandler(told, TRUE);
+#else
+    if (::pipe(told) != 0) throw std::runtime_error("Out of file descriptors");
+    std::thread waiting([] {
+        char byte = 0;
+        while (::read(told[0], &byte, 1) < 0 && errno == EINTR) {
+        }
+        if (byte) end_now();
+    });
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP})
+        std::signal(signal, [](int number) {
+            std::signal(number, SIG_DFL);  // told twice, it ends at once
+            const char byte = 1;
+            if (::write(told[1], &byte, 1) != 1) std::_Exit(1);
+        });
+#endif
+    server.serve([&](const http::Request &r) { return studio.handle(r); }, [&](const http::Request &r) { return studio.body_limit(r); });
+#ifdef _WIN32
+    SetConsoleCtrlHandler(told, FALSE);
+#else
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP}) std::signal(signal, SIG_DFL);
+    const char over = 0;
+    (void)!::write(told[1], &over, 1);
+    waiting.join();
+    ::close(told[0]);
+    ::close(told[1]);
+#endif
 }
 
 }  // namespace server

@@ -151,6 +151,9 @@ json validate_machine(Studio &studio, const json &project, const Prepared &job) 
     if (!(project_protocol == (status_protocol ? *status_protocol : json("grbl")))) throw ValueError("Job protocol differs from connected controller");
     const bool rotary = truthy(&job.rotary);
     if (rotary) validate_rotary_machine(job.rotary, status);
+    if (flag(status, "position_lost") && profile.family == "marlin")
+        throw ValueError("The controller does not know its work zero: Marlin forgets it when it restarts and when it homes, and it moves with a changed M92. "
+                         "Set work zero again before running, after homing");
     if (flag(status, "position_lost"))
         throw ValueError("The controller does not know its work zero: it has restarted, was stopped while moving, or had a setting "
                          "changed that moves it: an axis's steps, direction or homing. Set work zero again before running. Homing does instead on a machine that keeps its zero, but not after a changed setting");
@@ -370,6 +373,11 @@ unsigned stops_before(Studio &studio, const Request &request) {
 void still_wanted(Studio &studio, unsigned stops) {
     if (studio.device().stops() != stops) throw RuntimeError("Not sent: the machine was stopped first.");
 }
+std::vector<std::string> in_known_modes(const std::vector<std::string> &lines) {
+    std::vector<std::string> out = {"G17", "G94", "G54", "M5"};
+    out.insert(out.end(), lines.begin(), lines.end());
+    return out;
+}
 // Before the controller is held. A stop also takes back what the controller has said of itself: the stop is then the reason.
 json machine_takes(Studio &studio, const json &project, const Prepared &job, unsigned stops) {
     try {
@@ -428,7 +436,7 @@ void add_machine_routes(Studio &studio) {
         s->forget_level();
         std::vector<std::string> lines;
         for (const json &line : plan.at("lines")) lines.push_back(line.get<std::string>());
-        s->device().start(lines);
+        s->device().start(in_known_modes(lines));
         {
             std::lock_guard<std::mutex> hold(s->level_mutex);
             s->level_plan = plan;
@@ -516,6 +524,8 @@ void add_machine_routes(Studio &studio) {
         if (port->get<std::string>() != "simulator" && !s->options().enable_hardware)
             throw ValueError(
                 "Physical ports are disabled. Start with --enable-hardware only after completing machine setup and commissioning; otherwise use Simulator.");
+        // Connecting resets the controller: a second window must not end the first one's job with it.
+        if (flag(s->device().status(), "active")) throw RuntimeError("A job is running. Stop it before connecting again.");
         s->jobs().invalidate_controls();
         s->forget_level();
         const json *protocol = member(data, "protocol");

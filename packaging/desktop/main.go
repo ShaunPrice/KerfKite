@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -137,7 +138,7 @@ func runStudio(ctx context.Context, s *state, payload, data string, output *os.F
 		return err
 	}
 	s.set("Opening the workshop", "Starting Studio on this computer.")
-	return serve(s, exec.CommandContext(ctx, server, nativeArguments(payload, choice.hardware)...), choice, preference, payload, data, output)
+	return serve(s, serverCommand(exec.CommandContext(ctx, server, nativeArguments(payload, choice.hardware)...)), choice, preference, payload, data, output)
 }
 
 // serve runs the workstation server until it stops: the workshop is ready when it prints KERFKITE_READY.
@@ -255,7 +256,7 @@ func main() {
 		srv.Serve(ln)
 		return
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	logfile := filepath.Join(data, "setup.log")
 	output, err := os.OpenFile(logfile, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)

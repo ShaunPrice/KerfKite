@@ -1497,6 +1497,27 @@ void rotary_machines() {
     }
 }
 
+// The simulator follows a macro however it is written, and keeps its modes for what is run next, as a controller does.
+void simulated_macros() {
+    const std::unique_ptr<Machine> c = grbl_machine(MachineOptions(), {});
+    c->connect("simulator");
+    const auto after = [&](const std::vector<std::string> &lines, double x, double y, double z) {
+        c->start(lines);
+        CHECK(wait_until([&] { return c->status().at("active") == Json(false); }));
+        const Json at = c->status().at("position");
+        CHECK(std::fabs(at.at("x").get<double>() - x) < 1e-9 && std::fabs(at.at("y").get<double>() - y) < 1e-9 && std::fabs(at.at("z").get<double>() - z) < 1e-9);
+    };
+    after({"G0X5Y2"}, 5, 2, 0);
+    after({"G90 G1 X10 F500", "Y4"}, 10, 4, 0);
+    after({"G91"}, 10, 4, 0);
+    after({"G0 X5"}, 15, 4, 0);  // G91 still holds
+    after({"G20 G0 Z1", "G21 G90"}, 15, 4, 25.4);
+    after({"G92 X0 Y0"}, 0, 0, 25.4);
+    after({"G2 X10 Y0 I5 J0 F500", "G4 P0"}, 10, 0, 25.4);
+    after({"G53 G0 X0"}, -15, 0, 25.4);
+    c->disconnect();
+}
+
 }  // namespace
 
 int main() {
@@ -1506,6 +1527,7 @@ int main() {
     describe();
     readback();
     simulated_probing();
+    simulated_macros();
     levelled_runs();
     rotary_readback();
     rotary_machines();

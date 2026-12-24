@@ -116,8 +116,7 @@ int main(int argc, char **argv) {
         // The desktop launcher waits for this line before it opens the editor (packaging/desktop/main.go).
         std::printf("KERFKITE_READY\n");
         std::fflush(stdout);
-        server.serve([&](const kerfkite::http::Request &r) { return studio.handle(r); },
-                     [&](const kerfkite::http::Request &r) { return studio.body_limit(r); });
+        serve_until_told(studio, server);
     } catch (const std::exception &e) {
         std::fprintf(stderr, "kerfkite-studio: %s\n", e.what());
         return 1;
