@@ -101,6 +101,10 @@ public:
         over_ = true;
         changed_.notify_all();
     }
+    void close() {  // for another connection: only once the loop before it has ended
+        std::lock_guard<std::mutex> hold(m_);
+        over_ = false;
+    }
     std::function<void()> between;  // on the transport's thread, between two turns of its loop
 
 private:
@@ -701,6 +705,17 @@ void settings_changed_elsewhere() {
         CHECK(stopped() && !lost(b));
         b.firmware.written[3] = 2;
         CHECK(stopped() && lost(b));
+        // And while this program was not connected.
+        b.command("zero");
+        CHECK(b.finished(5) && !lost(b));
+        for (const bool changed : {false, true}) {
+            b.gate.open();
+            b.machine->disconnect();
+            b.gate.close();
+            if (changed) b.firmware.written[100] = 81;
+            b.machine->connect("FAKE");
+            CHECK(b.ready() && lost(b) == changed);
+        }
     }
     {
         // By their names: $/axes/... of FluidNC, $X/... of Grbl_ESP32. The emulated controller does not have them, so
