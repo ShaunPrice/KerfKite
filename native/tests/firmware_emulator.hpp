@@ -251,6 +251,7 @@ public:
     Seen<bool> spindle = false;
     double offset[3] = {0, 0, 0};  // G54
     double shift[3] = {0, 0, 0};   // G92, which a reset forgets
+    double length = 0;             // G43.1, the same
     double angle = 0, seam = 0;    // the fourth axis, and its G54
     Seen<int> resumes;             // cycle starts, which may move a machine that parks its cutter
     int unheard = 0;               // resets that arrived while it was deaf
@@ -267,6 +268,7 @@ private:
         relative_ = inches_ = inverse_ = false;
         system_ = 0;
         for (double &axis : shift) axis = 0;
+        length = 0;
         spindle = false;
         held_ = stopping_ = cancel_ = false;
         door_opened_ = door_;  // still open: it holds again at once
@@ -324,7 +326,7 @@ private:
         return text;
     }
     // Where the zero of the work coordinates in use is.
-    double origin(int k) const { return (system_ ? others_[system_ - 1][k] : offset[k]) + shift[k]; }
+    double origin(int k) const { return (system_ ? others_[system_ - 1][k] : offset[k]) + shift[k] + (k == 2 ? length : 0); }
     std::string fourth(double value) const {
         if (!setup_.rotary) return std::string();
         char text[40];
@@ -508,6 +510,11 @@ private:
         }
         const std::map<char, double> w = words(line);
         for (const double g : codes(line, 'G')) {
+            if (g == 43.1 || g == 49) {
+                length = g == 49 || !w.count('Z') ? 0 : w.at('Z') * unit();
+                done();
+                return;
+            }
             if (g == 0 || g == 1) motion_ = static_cast<int>(g);
             if (g == 38.2) {
                 wait_for_moves();
@@ -558,7 +565,7 @@ private:
             }
             if (code == 10) {
                 for (int k = 0; k < 3; ++k)
-                    if (w.count("XYZ"[k])) offset[k] = at[k] - shift[k] - w.at("XYZ"[k]) * unit();
+                    if (w.count("XYZ"[k])) offset[k] = at[k] - shift[k] - (k == 2 ? length : 0) - w.at("XYZ"[k]) * unit();
                 if (w.count('A')) seam = angle - w.at('A');
                 writing_until_ = until_ = time_ + setup_.write_seconds;  // the coordinate system goes to the EEPROM
                 wait_ = Wait::Dwell;

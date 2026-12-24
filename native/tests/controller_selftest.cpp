@@ -1136,6 +1136,33 @@ void temporary_zero() {
     CHECK(b.finished(5) && b.status().at("position_lost") == Json(true));
 }
 
+void tool_length() {
+    // Z zero set while a macro's G43.1 was in use: a reset, or G49, takes the length away and Z zero is elsewhere.
+    for (const bool stop : {true, false}) {
+        GrblBench b;
+        CHECK(b.ready());
+        b.machine->start({"G0 Z20", "G43.1 Z8"});
+        CHECK(b.finished(10));
+        b.command("zero");
+        CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+        b.pass(6);
+        CHECK(b.status().at("work_position").at("z") == Json(0.0));
+        if (stop) {
+            b.command("reset");
+            CHECK(b.until([&] { return b.status().at("recoverable") == Json(true); }, 5));
+            b.command("unlock");
+        } else {
+            b.machine->start({"G49"});
+        }
+        CHECK(b.finished(5));
+        b.pass(6);
+        CHECK(b.status().at("work_position").at("z") == Json(8.0));
+        CHECK(b.status().at("position_lost") == Json(true));
+        b.command("zero");
+        CHECK(b.finished(5) && b.status().at("position_lost") == Json(false));
+    }
+}
+
 void marlin_homes() {
     // Marlin's homing forgets what G92 set: work zero is then where it homed, not on the stock.
     MarlinBench m;
@@ -1720,6 +1747,7 @@ int main(int argc, char **argv) {
     held_at_the_machine();
     inches();
     temporary_zero();
+    tool_length();
     marlin_homes();
     stop_that_cannot_be_written();
     connect_in_a_job();

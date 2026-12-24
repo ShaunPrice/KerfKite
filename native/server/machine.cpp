@@ -273,10 +273,11 @@ public:
         lost_ |= axes ? axes : 7;
     }
 
-    // Grbl has been reset: what G92 set is gone, and work zero is where it was before.
+    // Grbl has been reset: what G92 set is gone, and work zero is where it was before. So is the tool length of G43.1.
     void reset() {
         moved_ |= temporary_;
         temporary_ = 0;
+        no_tool_length();
     }
 
     // The controller has carried out a line.
@@ -302,7 +303,9 @@ public:
         const auto has = [&](char letter, double value) { return std::find(words.begin(), words.end(), std::make_pair(letter, value)) != words.end(); };
         // Marlin: the stored settings read back, or those the firmware came with.
         if (has('M', 501) || has('M', 502)) moved_ = kEvery;
-        if (has('G', 92.1)) reset();
+        if (has('G', 92.1)) moved_ |= std::exchange(temporary_, 0);
+        if (has('G', 49)) no_tool_length();
+        if (has('G', 43.1)) tool_length_ = true;
         const bool zeroes = (has('G', 10) && has('L', 20) && has('P', 1)) || has('G', 92), steps = has('M', 92);
         if (!zeroes && !steps) return;
         for (const auto &word : words) {
@@ -310,6 +313,7 @@ public:
             if (!axis) continue;
             if (zeroes) {
                 if (has('G', 92)) temporary_ |= axis;
+                if (word.first == 'Z') zero_with_tool_ = tool_length_;
                 lost_ &= ~axis;
                 moved_ &= ~axis;
                 continue;
@@ -408,12 +412,19 @@ private:
         else if (names("steps_per_mm") || names("stepspermm") || names("direction") || names("dirinvert")) moved_ |= axes;
     }
 
+    // Z zero set while a tool length was in use is elsewhere without it.
+    void no_tool_length() {
+        if (std::exchange(zero_with_tool_, false)) moved_ |= axis_of('Z');
+        tool_length_ = false;
+    }
+
     inline static const std::string kNone = "0";
     std::string letters_ = "XYZABCUVW";
     int lost_ = 0;    // the controller itself does not know: homing answers for it
     int moved_ = 0;   // it knows, and work zero is elsewhere: only setting it again answers for it
     int homing_ = 0;  // the same from the next homing on
     int temporary_ = 0;  // set with G92: Grbl forgets it when it is reset
+    bool tool_length_ = false, zero_with_tool_ = false;  // the same of G43.1
     std::map<std::string, std::string> known_;  // the settings, by their names in lower case
 };
 
