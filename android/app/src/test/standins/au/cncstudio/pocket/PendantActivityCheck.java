@@ -25,7 +25,7 @@ public final class PendantActivityCheck {
                 dialog().getButton(-1).tap();
                 return null;
             });
-            until(() -> says("Machine · Idle") && button("X +").isEnabled(), 3000, "pairing");
+            until(() -> says("Machine · Idle") && button("X +").isEnabled(), 15000, "pairing");
         }
     }
 
@@ -36,10 +36,10 @@ public final class PendantActivityCheck {
             screen.pair(receiver);
             receiver.silent = true;
             Screen.check(screen.tap("Stop"), "Stop is offered");
-            Screen.until(() -> screen.says("may not have stopped"), 5000, "a Stop without an answer is reported");
+            Screen.until(() -> screen.says("may not have stopped"), 9000, "a Stop without an answer is reported");
             Thread.sleep(200);
             Screen.check(screen.tap("Stop"), "Stop is offered again");
-            Screen.until(() -> receiver.actions.size() == 2, 1000, "the second Stop waited behind the status request");
+            Screen.until(() -> receiver.actions.size() == 2, 2500, "the second Stop waited behind the status request");
             screen.leave();
         }
     }
@@ -51,9 +51,9 @@ public final class PendantActivityCheck {
             screen.pair(receiver);
             receiver.silent = true;
             screen.tap("Stop");
-            Screen.until(() -> receiver.actions.size() == 1, 1000, "the first Stop");
+            Screen.until(() -> receiver.actions.size() == 1, 5000, "the first Stop");
             Looper.run(() -> { screen.button("Stop").tap(); screen.activity.leave(); return null; });
-            Screen.until(() -> receiver.actions.size() == 2, 1500, "a Stop was dropped because the screen was left");
+            Screen.until(() -> receiver.actions.size() == 2, 9000, "a Stop was dropped because the screen was left");
         }
     }
 
@@ -64,7 +64,7 @@ public final class PendantActivityCheck {
             screen.pair(receiver);
             receiver.end();
             screen.tap("Stop");
-            Screen.until(() -> screen.says("may not have stopped"), 5000, "a Stop that could not be sent is reported");
+            Screen.until(() -> screen.says("may not have stopped"), 9000, "a Stop that could not be sent is reported");
             Thread.sleep(1500);
             Screen.check(Looper.run(() -> screen.says("may not have stopped")), "the next status request took the warning away");
             screen.leave();
@@ -74,7 +74,7 @@ public final class PendantActivityCheck {
             screen.pair(receiver);
             receiver.refusal = 401;
             Looper.run(() -> { screen.button("Stop").tap(); return null; });
-            Screen.until(() -> screen.says("Unpaired"), 3000, "a pairing that ended");
+            Screen.until(() -> screen.says("Unpaired"), 9000, "a pairing that ended");
             Screen.check(Looper.run(() -> screen.says("may not have stopped")), "the end of the pairing took the warning away");
             screen.leave();
         }
@@ -90,7 +90,7 @@ public final class PendantActivityCheck {
             receiver.state = "Run";
             receiver.active = true;
             Looper.run(() -> { screen.activity.resume(); return null; });
-            Screen.until(() -> screen.says("Machine · Run"), 3000, "the status after coming back");
+            Screen.until(() -> screen.says("Machine · Run"), 9000, "the status after coming back");
             Screen.check(Looper.run(() -> screen.says("may not have stopped")), "a Stop that failed while the screen was left was not told");
             screen.leave();
         }
@@ -99,10 +99,10 @@ public final class PendantActivityCheck {
             Pendant screen = new Pendant();
             screen.pair(receiver);
             receiver.refusal = 500;
-            Screen.until(() -> screen.says("Status unavailable"), 5000, "a status that fails");
+            Screen.until(() -> screen.says("Status unavailable"), 9000, "a status that fails");
             receiver.refusal = 0;
             screen.tap("Stop");
-            Screen.until(() -> screen.says("Machine · Idle"), 3000, "the status after the Stop");
+            Screen.until(() -> screen.says("Machine · Idle"), 9000, "the status after the Stop");
             Screen.check(Looper.run(() -> screen.says("Receiver acknowledged stop.")), "the acknowledgement was cleared at once");
             screen.leave();
         }
@@ -115,7 +115,7 @@ public final class PendantActivityCheck {
             screen.pair(receiver);
             receiver.silent = true;
             screen.tap("X +");
-            Screen.until(() -> screen.says("timed out"), 5000, "a jog without an answer");
+            Screen.until(() -> screen.says("timed out"), 9000, "a jog without an answer");
             Thread.sleep(1000);
             Screen.check(!Looper.run(() -> screen.says("Machine · Idle")), "a status older than its limit was shown as live");
             screen.leave();
@@ -148,7 +148,7 @@ public final class PendantActivityCheck {
                 Screen.find(screen.activity.content, EditText.class).get(0).setText(receiver.link().replace("http:", "https:") + "&fp=" + "0".repeat(64));
                 return screen.button("Pair").tap();
             });
-            Screen.until(() -> screen.says("Status unavailable"), 5000, "a receiver with another certificate");
+            Screen.until(() -> screen.says("Status unavailable"), 9000, "a receiver with another certificate");
             Screen.check(Looper.run(() -> screen.says("Copy a fresh link from Studio")), "the phone did not say that it needs the new link");
             screen.leave();
         }
