@@ -370,6 +370,11 @@ unsigned stops_before(Studio &studio, const Request &request) {
 void still_wanted(Studio &studio, unsigned stops) {
     if (studio.device().stops() != stops) throw RuntimeError("Not sent: the machine was stopped first.");
 }
+std::vector<std::string> in_known_modes(const std::vector<std::string> &lines) {
+    std::vector<std::string> out = {"G17", "G94", "G54"};
+    out.insert(out.end(), lines.begin(), lines.end());
+    return out;
+}
 // Before the controller is held. A stop also takes back what the controller has said of itself: the stop is then the reason.
 json machine_takes(Studio &studio, const json &project, const Prepared &job, unsigned stops) {
     try {
@@ -428,7 +433,7 @@ void add_machine_routes(Studio &studio) {
         s->forget_level();
         std::vector<std::string> lines;
         for (const json &line : plan.at("lines")) lines.push_back(line.get<std::string>());
-        s->device().start(lines);
+        s->device().start(in_known_modes(lines));
         {
             std::lock_guard<std::mutex> hold(s->level_mutex);
             s->level_plan = plan;

@@ -1012,6 +1012,56 @@ void home_from_the_phone() {
     s.studio.device().disconnect();
 }
 
+// What a macro, or a button on the machine, leaves behind for what is run after it.
+void left_behind() {
+    emulated::Clock clock;
+    emulated::Grbl firmware(clock, emulated::GrblSetup());
+    Gate gate(firmware, clock);
+    Server s(gate);
+    s.token = text(s.call("GET", "/api/session").at("token"));
+    CHECK(s.call("POST", "/api/connect", Json::parse(R"({"port": "FAKE"})")).contains("ok"));
+    const auto idle = [&](double seconds) {
+        return gate.until([&] {
+            const Json state = s.call("GET", "/api/status");
+            return state.at("ready") == Json(true) && state.at("state") == Json("Idle") && state.at("active") == Json(false);
+        }, seconds);
+    };
+    CHECK(idle(10));
+    CHECK(s.call("POST", "/api/setup/macro", Json::parse(R"({"confirmed": true, "lines": ["G0 X30 Y20 Z20", "G10 L20 P1 X0 Y0 Z0"]})")).contains("ok"));
+    CHECK(idle(30));
+    // The zero is at 30, 20, 20; the stock's surface 0.2 mm below it.
+    firmware.surface = 19.8;
+    const Json macro = Json::parse(R"({"confirmed": true, "lines": ["G55 G20 G91 G93"]})");
+    CHECK(s.call("POST", "/api/setup/macro", macro).contains("ok"));
+    CHECK(idle(10));
+    const Json project = Json::parse(R"({"mode": "router", "operation": "line", "paths": [[[10, 10], [30, 10]]],
+        "width": 200, "height": 150, "feed": 600, "plunge": 200, "power": 1000, "tool_diameter": 3, "depth": 1, "step": 1, "safe": 5,
+        "stock_thickness": 5})");
+    Json probe = Json::parse(R"({"confirmed": true, "spacing": 20, "feed": 100})");
+    probe["project"] = project;
+    CHECK(s.call("POST", "/api/level/probe", probe).contains("ok"));
+    double lowest = 100;
+    CHECK(gate.until([&] {
+        lowest = std::min(lowest, firmware.where(2));
+        return s.call("GET", "/api/status").at("active") == Json(false);
+    }, 120));
+    CHECK(s.call("GET", "/api/status").at("error").is_null());
+    CHECK(lowest > 19.7);  // probed where work zero is, not where G55 is
+    CHECK(s.call("POST", "/api/level/collect").contains("ok"));
+    CHECK(idle(10));
+    CHECK(std::fabs(firmware.offset[2] - 19.8) < 1e-6);
+    // A touch plate, at the feed that was asked for.
+    CHECK(s.call("POST", "/api/setup/macro", macro).contains("ok"));
+    CHECK(idle(10));
+    CHECK(s.call("POST", "/api/setup/probe", Json::parse(R"({"confirmed": true, "thickness": 10, "feed": 150, "slow_feed": 40})")).contains("ok"));
+    const double from = clock.now;
+    CHECK(idle(60));
+    CHECK(s.call("GET", "/api/status").at("error").is_null());
+    CHECK(clock.now - from > 2.3);  // 2.2 mm at 150 mm/min and 1 mm at 40
+    gate.open();
+    s.studio.device().disconnect();
+}
+
 }  // namespace
 
 int main() {
@@ -1036,6 +1086,7 @@ int main() {
     probing();
     positions();
     lost_position();
+    left_behind();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -204,7 +204,7 @@ void add_setup_routes(Studio &studio) {
         s->forget_level();  // work zero moves
         s->device().expect_touch_plate(plate.thickness, plate.wall, plate.radius);
         // A firmware built without the probing move must stop there, not carry on and set a zero it never found.
-        s->device().start_checked(plate.lines);
+        s->device().start_checked(how == "G10" ? in_known_modes(plate.lines) : plate.lines);
         json lines = json::array();
         for (const std::string &line : plate.lines) lines.push_back(line);
         json extra = json::object();
