@@ -753,7 +753,7 @@ static void rotary() {
                "G1 C57.295780 Z40.000000 X-0.500000 F10.000000000\nG0 X3.000000\nG0 X3.000000\n"
                "G0 C19.098593 Z20.000000\nG1 X-0.250000 F61.538461538\n"
                "G1 C57.295780 Z20.000000 X-0.500000 F10.125771076\n"
-               "G1 C57.295780 Z40.000000 X-1.000000 F9.996876464\nG0 X3.000000\nM5\nG94 F200.000000\n",
+               "G1 C57.295780 Z40.000000 X-1.000000 F9.996876464\nG0 X3.000000\nM5\nG94 F200.000000\nM30\n",
            "a job with depths on C for LinuxCNC, in a fixture");
     expect(relief.at("rotary").at("angle_bounds").dump() == "[19.098593171027442,57.29577951308233]" &&
                relief.at("rotary").at("radial_bounds").dump() == "[-1.0,3.0]" &&

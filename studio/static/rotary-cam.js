@@ -94,6 +94,7 @@ function wrap(job,o) {
   }
   if(!Number.isFinite(min)||!Number.isFinite(minAxial)||!Number.isFinite(minZ)||!moves||lastFeed===null||!endsOff)throw Error('Rotary job needs a wrapped cut and final M5.');
   lines.push('G94 F'+lastFeed.toFixed(6));
+  if(post==='linuxcnc')lines.push('M30');  // LinuxCNC refuses a file without a program end
   const warnings=[...(job.warnings||[]),`${rotaryAxis} rotates about ${axialOut}. Set the axial work zero, angular seam and surface work zero on ${radialOut} for this fixture.`,
     'Continuous angles retain full turns. Check angular travel and clearance of the tool, chuck and holder.'];
   if(post==='linuxcnc')warnings.push('LinuxCNC rotary output is file export only.');
