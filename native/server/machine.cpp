@@ -445,6 +445,15 @@ bool turning(const std::string &line, bool before) {
     return before;
 }
 
+// Whether the work coordinates in use are others than G54's after a line, when they were as given before.
+bool elsewhere(const std::string &line, bool before) {
+    for (size_t at = line.find('G'); at != std::string::npos; at = line.find('G', at + 1)) {
+        const double g = std::strtod(line.c_str() + at + 1, nullptr);
+        if (g >= 54 && g < 60) before = g != 54;
+    }
+    return before;
+}
+
 // The seconds a line asks the controller to wait (G4 P), and 0 for any other.
 double dwell_of(const std::string &line) {
     const std::vector<std::string> parts = split_space(line);
@@ -542,7 +551,7 @@ public:
         reset_at_.reset();
         partial_.clear();
         inches_ = false;
-        restarted_ = turning_ = relative_ = false;
+        restarted_ = turning_ = relative_ = elsewhere_ = false;
         unit_ = 1;
         window_ = kWindow;
         simulated_ = port == "simulator";
@@ -744,7 +753,7 @@ public:
         } else if (action == "unlock") {
             line = "$X";
         } else if (action == "zero") {
-            line = "G10 L20 P1";
+            line = elsewhere_ ? "G54 G10 L20 P1" : "G10 L20 P1";  // the zero of a job, and the one shown from now on
             for (const char axis : simulated_ ? std::string("XYZ") : zero_.to_set(axes_)) line += std::string(" ") + axis + "0";
         } else {
             throw ValueError("Unsupported command");
@@ -847,6 +856,7 @@ private:
 
     void send(const std::string &line, double now) {
         turning_ = turning(line, turning_);
+        elsewhere_ = elsewhere(line, elsewhere_);
         write(line + "\n");
         if (sent_.empty()) sent_at_ = now;
         sent_.push_back(line);
@@ -1331,7 +1341,7 @@ private:
             reset_at_.reset();
             restarted_ = true;
             restarted_at_ = now;
-            turning_ = false;
+            turning_ = elsewhere_ = false;
             ask_at_ = now + 0.2;
         }
     }
@@ -1436,6 +1446,7 @@ private:
     int position_count_ = 0;
     bool inches_ = false;  // $13=1
     bool turning_ = false;  // the spindle or laser may be on
+    bool elsewhere_ = false;  // a macro left it in the coordinates of G55 to G59
     std::unique_ptr<Link> link_;
     std::thread thread_;
     std::atomic<bool> stop_{false};

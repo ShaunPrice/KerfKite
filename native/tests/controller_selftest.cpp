@@ -1356,6 +1356,22 @@ void tool_change() {
     carried_out(b.firmware, lines);
 }
 
+void other_coordinates() {
+    // After a macro that ends in G55 the position shown is G55's. Work zero is then set for the job, which begins in G54,
+    // and shown as 0 where it was set.
+    GrblBench b;
+    CHECK(b.ready());
+    b.machine->start({"G0 X30 Y20", "G55"});
+    CHECK(b.finished(20));
+    b.command("zero");
+    CHECK(b.finished(5));
+    b.command("jog", jog("X", 5, 1000));
+    CHECK(b.finished(5));
+    b.pass(6);
+    CHECK(b.firmware.offset[0] == 30 && b.firmware.offset[1] == 20);
+    CHECK(b.status().at("work_position").at("x") == Json(5.0) && b.status().at("work_position").at("y") == Json(0.0));
+}
+
 void hold_of_a_locked_machine() {
     for (const bool during : {false, true}) {
         // Hold, pressed before or while the machine homes, neither stops the homing nor is taken for a hold that failed.
@@ -1713,6 +1729,7 @@ int main(int argc, char **argv) {
     opened_while_resuming();
     held_while_resuming();
     tool_change();
+    other_coordinates();
     hold_of_a_locked_machine();
     unheard_hold();
 #ifndef _WIN32
