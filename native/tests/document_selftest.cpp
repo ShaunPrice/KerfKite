@@ -162,7 +162,10 @@ void files() {
     const std::string readable = d.save();
     CHECK(refused([&] { d.load(open + R"("operationSettings": {"power": "full"}}], "settings": {"mode": "laser"}})"); }));
     CHECK(refused([&] { d.load(open + R"("designLayerId": "default"}], "settings": {"mode": "laser", "power": "full"}})"); }));
+    CHECK(refused([&] { d.load(open + R"("designLayerId": "default"}], "settings": {"mode": "laser", "power": false}})"); }));
     CHECK(d.save() == readable);
+    d.load(open + R"("operationSettings": {"power": ""}}], "settings": {"mode": "laser", "kerf": ""}})");
+    CHECK(d.project().at("operations").at(0).at("power").is_null() && d.setting("kerf") == Json(0.1));
 
     // A job this editor would make differently is named, not made.
     d.load(R"({"format": "pi-cnc-studio/1", "objects": [], "extras": {"laserOrder": {"enabled": true}, "solidCAD": {"features": [{}]}}})");

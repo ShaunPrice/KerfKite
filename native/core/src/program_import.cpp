@@ -391,13 +391,16 @@ json gcode(const std::string &text, double default_scale) {
         heights.clear();
     };
     const std::vector<std::string> lines = split_lines(text);
-    // A feed move at S0, in a program that uses the power elsewhere, or after M5 draws nothing: a laser travels so between
+    // A feed move at S0, in a program that uses the power elsewhere, or after M5, in one that starts it anywhere, draws nothing: a laser travels so between
     // its cuts and past the ends of an engraving's lines.
-    const bool powered = std::any_of(lines.begin(), lines.end(), [](const std::string &line) {
-        const std::vector<Word> words = words_of(statement_of(line));
-        return std::any_of(words.begin(), words.end(), [](const Word &word) { return word.key == 'S' && read_float(word.number) > 0; });
-    });
-    bool idle = false, stopped = false, started = false, travelled = false;
+    bool powered = false, starts = false;
+    for (const std::string &line : lines)
+        for (const Word &word : words_of(statement_of(line))) {
+            const double number = word.key == 'S' || word.key == 'M' ? read_float(word.number) : 0;
+            powered = powered || (word.key == 'S' && number > 0);
+            starts = starts || (word.key == 'M' && (number == 3 || number == 4));
+        }
+    bool idle = false, stopped = false, travelled = false;
     for (size_t index = 1; index <= lines.size(); ++index) {
         const auto fail = [&](const std::string &why) { return ValueError("G-code line " + std::to_string(index) + ": " + why); };
         const std::string raw = strip(statement_of(lines[index - 1]));
@@ -460,8 +463,8 @@ json gcode(const std::string &text, double default_scale) {
             selected = static_cast<long long>(args['T']);
         }
         for (const double m : mcodes) {
-            if (m == 3 || m == 4) started = true, stopped = false;
-            if (m == 5) stopped = started;
+            if (m == 3 || m == 4) stopped = false;
+            if (m == 5) stopped = starts;
             if (m == 2 || m == 30) {
                 ended = true;
             } else if (m == 6) {

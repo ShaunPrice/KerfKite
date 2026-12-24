@@ -1368,6 +1368,9 @@ static void program_imports() {
     expect(beam.at("objects").size() == 3 && beam.at("objects").at(0).at("paths").at(0) == json::parse("[[0.0, 0.0], [10.0, 0.0]]") &&
                beam.at("objects").at(1).at("paths").at(0) == json::parse("[[20.0, 0.0], [30.0, 0.0]]") && beam.at("objects").at(2).at("paths").at(0) == json::parse("[[40.0, 0.0], [50.0, 0.0]]"),
            "feed moves at S0 and after M5 are travel");
+    expect(read("part.nc", "G21 G90 M5\nG0 X0 Y0\nG1 X10 F900\nM3 S500\nG1 X20\n").at("objects").at(0).at("paths") == json::parse("[[[10.0, 0.0], [20.0, 0.0]]]") &&
+               read("part.nc", "G21 G90 M5\nG0 X0 Y0\nG1 X10 F900\nG1 X20\n").at("objects").at(0).at("paths").at(0).size() == 3,
+           "moves between a first M5 and M3 are travel, and a knife's program, which never starts anything, is drawn");
     expect(read("part.nc", "G21 G90\nM3 S0\nG0 X0 Y0\nG1 X10 F900\nG1 X20\n").at("objects").at(0).at("paths").at(0).size() == 3, "a program at S0 throughout keeps its cuts");
     expect(read("part.nc", "(T1; 3 mm)\nG21 G0 X0 Y0 ; to (the\nG1 X3 Y4 (a) F100 ; b\n").at("objects").at(0).at("paths").at(0) == json::parse("[[0.0, 0.0], [3.0, 4.0]]"),
            "a semicolon within a comment in parentheses");

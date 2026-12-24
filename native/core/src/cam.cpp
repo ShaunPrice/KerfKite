@@ -103,8 +103,9 @@ Job single(const json &project) {
     const bool own_depths = !none(get(project, "path_depths"));
     const json *step_value = get(project, "step");
     double asked = 0;
-    if (own_depths && step_value && (plain_number(*step_value, asked) || (step_value->is_string() && float_from_text(step_value->get_ref<const std::string &>(), asked))) && asked > 10)
-        own_rule("a step down of more than 10 mm for paths with their own depths");
+    if (own_depths && step_value && !none(step_value) &&
+        !((plain_number(*step_value, asked) || (step_value->is_string() && float_from_text(step_value->get_ref<const std::string &>(), asked))) && asked >= 0.01 && asked <= 10))
+        own_rule("the limits of the step down for paths with their own depths");
     const double step = setting(project, "step", 0.5, "Step down", 0.01, own_depths ? 50 : 10, "0.01", own_depths ? "50" : "10");
     const double plunge = setting(project, "plunge", 100, "Plunge feed", 1, 1000, "1", "1000");
     const double passes = setting(project, "passes", 1, "Passes", 1, 100, "1", "100");

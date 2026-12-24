@@ -93,9 +93,11 @@ void check_objects(const Json &objects) {
 void read_numbers(Json &settings) {
     static const Json known = defaults();
     for (const auto &item : known.items()) {
-        const Json *given = member(settings, item.key().c_str());
+        Json *given = settings.is_object() && settings.contains(item.key()) ? &settings[item.key()] : nullptr;
+        // Emptied in the web editor, which asks for it: no number, and not 0, which is a setting of its own.
+        if (given && item.value().is_number() && given->is_string() && given->get_ref<const std::string &>().find_first_not_of(" \t\r\n") == std::string::npos) *given = Json();
         if (!given || given->is_null() || !item.value().is_number() || (given->is_number() && std::isfinite(given->get<double>()))) continue;
-        const double value = as_number(*given);
+        const double value = given->is_boolean() && item.key() != "crosshatch" ? std::nan("") : as_number(*given);
         if (!std::isfinite(value)) throw ValueError("This project's setting \"" + item.key() + "\" is not a number.");
         settings[item.key()] = number_json(value);
     }
@@ -140,8 +142,11 @@ void Document::load(const std::string &text) {
     State next{*objects, defaults(), extras ? *extras : Json::object()};
     if (settings)
         for (const auto &item : settings->items())
-            if (!item.value().is_null()) next.settings[item.key()] = item.value();  // none: the first value, as in the web editor
+            next.settings[item.key()] = item.value();
     read_numbers(next.settings);
+    const Json first = defaults();
+    for (const auto &item : first.items())
+        if (next.settings[item.key()].is_null()) next.settings[item.key()] = item.value();  // none: the first value, as in the web editor
     for (Json &object : next.objects)
         if (member(object, "operationSettings")) read_numbers(object["operationSettings"]);
     if (const Json *rows = member(next.extras, "designLayers"); rows && rows->is_array())

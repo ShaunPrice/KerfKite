@@ -525,7 +525,7 @@ std::string write_step(const TopoDS_Shape &shape) {
     };
     const Measures wanted = measures(shape);
     // Open CASCADE measures the same solid differently by a little more than a thousandth once its faces are written another way.
-    const auto near = [](double a, double b) { return std::fabs(a - b) <= 5e-3 * std::max(std::fabs(b), 1e-3); };
+    const auto alike = [](double a, double b) { return std::fabs(a - b) <= 5e-3 * std::max(std::fabs(b), 1e-3); };
     std::string unmeshable;  // the same shape, but with a face that cannot be shown when it is read
     for (int attempt = 0; attempt < 4; ++attempt) {
         TopoDS_Shape given = shape;
@@ -539,7 +539,7 @@ std::string write_step(const TopoDS_Shape &shape) {
         try {
             const TopoDS_Shape back = read_shape(bytes);
             const Measures read = measures(back);
-            if (!near(read.area, wanted.area) || !near(read.volume, wanted.volume) || read.middle.Distance(wanted.middle) > 5e-3 * std::sqrt(wanted.area)) continue;
+            if (!alike(read.area, wanted.area) || !alike(read.volume, wanted.volume) || read.middle.Distance(wanted.middle) > 5e-3 * std::sqrt(wanted.area)) continue;
             if (unmeshable.empty()) unmeshable = bytes;
             mesh_shape(back);
             return bytes;

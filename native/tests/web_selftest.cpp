@@ -662,7 +662,7 @@ void app_routes() {
     http::Server listener("127.0.0.1", 0);
     size_t held = 0;
     std::thread serving([&] {
-        listener.serve([&](const http::Request &r) { held = std::max(held, r.body.size()); return app.handle(r); }, [&](const http::Request &r) { return app.body_limit(r); });
+        listener.serve([&](const http::Request &r) { if (r.body.size() > held) held = r.body.size(); return app.handle(r); }, [&](const http::Request &r) { return app.body_limit(r); });
     });
     const std::string long_body(300000, ' '), stranger_head = "POST /api/files HTTP/1.1\r\nHost: studio.example\r\nContent-Type: application/json\r\n";
     CHECK_TEXT(round_trip(listener.port(), stranger_head + "Content-Length: 300000\r\n\r\n" + long_body), "Login expired. Save your project locally");
