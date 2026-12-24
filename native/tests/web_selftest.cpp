@@ -585,6 +585,11 @@ void app_routes() {
     CHECK(header_of(download, "Content-Disposition") == "attachment; filename=a.nc");
     CHECK(browser.get("/api/files/" + std::string(32, '0')).status == 404);
     CHECK(browser.post("/api/files/" + id).status == 405);
+    // A failure of the server's own does not tell the browser where it keeps things.
+    fs::rename(folder.path / "files" / id, folder.path / "files" / "away");
+    const http::Response lost = browser.get("/api/files/" + id);
+    CHECK(lost.status == 500 && lost.body.find(id) == std::string::npos && lost.body.find("files") == std::string::npos);
+    fs::rename(folder.path / "files" / "away", folder.path / "files" / id);
     CHECK(browser.post("/api/files/" + id + "/delete").status == 200);
     CHECK(Json::parse(browser.get("/api/files").body).empty());
 

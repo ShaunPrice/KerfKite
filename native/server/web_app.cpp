@@ -496,7 +496,9 @@ Response WebApp::handle(const Request &request) {
     } catch (const std::bad_alloc &) {
         response = Response::error(500, "The request needs more memory than is available");
     } catch (const std::exception &e) {
-        response = Response::error(500, std::string("Internal error: ") + e.what());
+        // Its reason may name the server's own folders: that is for the operator's log.
+        std::fprintf(stderr, "kerfkite-web: %s %s: %s\n", request.method.c_str(), Json(utf8_replaced(request.path)).dump().c_str(), e.what());
+        response = Response::error(500, "The server could not do this. Its operator finds the reason in its log.");
     }
     // after_request: on every answer.
     response.set("Cache-Control", "no-store");
