@@ -111,9 +111,11 @@
     if(count.length>3000||count.reduce((n,p)=>n+p.length,0)>100000)throw Error('Result exceeds the project path or vertex limit.');
     if(opts.x-opts.overscan<0||opts.y<0||opts.x+opts.width+opts.overscan>read('width')||opts.y+opts.height>read('height'))throw Error('Raster and overscan must fit within the work area.');
     if(objects.length>=100)throw Error('Studio supports up to 100 ordered operations per job.');
+    requireEntered(['feed','power','passes']);
     const recipe={...opts};delete recipe.contours;
     laserSettings();
-    const values={mode:'laser',operation:'line',laser_pattern:'continuous',lead_shape:'straight',feed:read('feed'),power:read('power'),passes:sliced?1:read('passes'),lead_in:0,lead_out:0,ramp_in:0,ramp_out:0,start_power:100,end_power:100};
+    const {feed,power,passes}=editorSettings();
+    const values={mode:'laser',operation:'line',laser_pattern:'continuous',lead_shape:'straight',feed,power,passes:sliced?1:passes,lead_in:0,lead_out:0,ramp_in:0,ramp_out:0,start_power:100,end_power:100};
     objects.push({designLayerId:window.CNCDesignLayers?.activeId?.()||'default',name:(sliced?'Depth engraving · ':'Raster · ')+name,...geometry,rasterRecipe:recipe,operationSettings:values});selected=objects.length-1;
     invalidate();draw();message(sliced?('Depth engraving added · '+opts.slices+' exposure levels. Generate a preview to inspect the passes.'):'Raster added with saved laser settings. Preview the scanlines before export.');
   });

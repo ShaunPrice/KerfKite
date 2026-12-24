@@ -2,7 +2,7 @@
 // Editable inputs are sufficient to reconstruct CAM operations, depths and
 // powers. Reuse unchanged object strings across the bounded undo history.
 function drawingSnapshot(previous) {
-  const settings=JSON.stringify(editorSettings()), layers=JSON.stringify(window.projectExtras?.designLayers);
+  const settings=JSON.stringify({...editorSettings(),...emptiedSettings()}), layers=JSON.stringify(window.projectExtras?.designLayers);
   let unchanged=previous?.objects.length===objects.length && previous.settings===settings && previous.layers===layers;
   const items=objects.map((object,i)=>{
     const encoded=JSON.stringify(object);

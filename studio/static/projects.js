@@ -14,7 +14,7 @@
  const clone=v=>JSON.parse(JSON.stringify(v));
  const id=()=>crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
  function name(){return $('projectName').value.trim().slice(0,100)||'Untitled project';}
- function documentData(){return {format:FORMAT,settings:project(),objects:clone(objects),metadata:{...metadata,name:name()},extras:clone(window.projectExtras||{})};}
+ function documentData(){return {format:FORMAT,settings:{...project(),...emptiedSettings()},objects:clone(objects),metadata:{...metadata,name:name()},extras:clone(window.projectExtras||{})};}
  function fingerprint(d=documentData()){return JSON.stringify({settings:d.settings,objects:d.objects,name:d.metadata.name,extras:d.extras});}
  function encoded(d){const text=JSON.stringify(d,null,2);if(new TextEncoder().encode(text).length>MAX_BYTES)throw Error('Project exceeds the 4 MB portable import limit. Split the artwork into smaller projects before saving.');return text;}
  function projectName(document){

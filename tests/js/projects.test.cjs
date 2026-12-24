@@ -118,3 +118,10 @@ test('a project that opens slowly does not replace the one opened after it, nor 
  page.get("add('Drawn while it opened',[[[1,1],[5,5]]])");checks.pop()({});await next;
  assert.equal(asked,1);assert.deepEqual(names(),['Quick','Drawn since','Drawn while it opened']);
 });
+test('an emptied setting stays empty through undo and a saved project',async()=>{
+ const page=await editor();page.set({drill_peck:''});page.get('invalidate()');
+ page.get("add('One',[[[1,1],[5,5]]]);add('Two',[[[1,1],[5,5]]])");page.$('undo').onclick();
+ assert.deepEqual(page.names(),['One']);assert.equal(page.$('drill_peck').value,'');  // 0 is one plunge to the full depth
+ const saved=JSON.parse(page.json("artifact('project').content"));page.set({drill_peck:2});
+ await page.load(saved);assert.equal(page.$('drill_peck').value,'');assert.throws(()=>page.get('machiningProject()'),/Enter a number for/);
+});

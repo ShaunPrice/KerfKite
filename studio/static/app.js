@@ -22,11 +22,15 @@ if(path==='command'&&data?.action==='reset')await api('status').catch(()=>{});
 if(path==='status'&&Number.isInteger(result.stops))api.stops=Math.max(result.stops,api.stops??0);
 if(!r.ok)throw Error(result.error||'Request failed');return result;}
 function task(fn){return async()=>{try{await fn();}catch(e){message(e.message,true);}};}
-function editorSettings(){const p={};for(const k of fields)p[k]=['mode','protocol','operation','dwell_units','lead_shape','laser_pattern','router_entry','pen_lift'].includes(k)?$(k).value:Number($(k).value);return p;}
+// An emptied field of another mode has its first value: it cannot be seen, and must not get in the way of a job that has no use for it.
+function editorSettings(){const p={};for(const k of fields){const field=$(k);p[k]=['mode','protocol','operation','dwell_units','lead_shape','laser_pattern','router_entry','pen_lift'].includes(k)?field.value:isEmpty(field)&&unused(field)?fieldDefaults[k]:Number(field.value);}return p;}
+const isEmpty=field=>field.type==='number'&&field.value==='',unused=field=>!!field.closest('.tool-panel [hidden]');  // a field of another mode is not in use
+// The emptied fields, for undo and a saved project: they come back empty, and are asked for there too.
+function emptiedSettings(){return Object.fromEntries(fields.filter(k=>isEmpty($(k))).map(k=>[k,'']));}
 // An emptied field reads as 0, which is a setting of its own: no peck, no kerf, no pause. A job is made only of what was entered.
 function requireEntered(ids=fields){
  for(const k of ids){
-  const field=$(k);if(field.value!==''||field.type!=='number'||field.closest('.tool-panel [hidden]'))continue;  // a field of another mode is not in use
+  const field=$(k);if(!isEmpty(field)||unused(field))continue;
   throw Error(`Enter a number for "${field.closest('label')?.firstChild.textContent.trim()||k}"`);
  }
 }
