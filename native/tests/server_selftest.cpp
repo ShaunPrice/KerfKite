@@ -315,17 +315,24 @@ void stop_comes_first() {
     run["project"] = std::move(project);
     const auto lines = [&] { return parsed(client.get("/api/status")).at("log").size(); };
     for (const char *path : {"/api/run", "/api/arm"}) {
-        // The stop comes at a different part of the calculation in each turn, by how long this computer takes for it.
-        const auto begun = std::chrono::steady_clock::now();
-        CHECK(client.post(path, run).status == 200);
-        const std::chrono::duration<double> whole = std::chrono::steady_clock::now() - begun;
+        // The stop comes at a different part of the calculation in each turn, by how long this computer took for the last
+        // that went through: a first one can take many times as long as the others.
+        std::chrono::duration<double> whole{0};
+        const auto timed = [&] {
+            const auto begun = std::chrono::steady_clock::now();
+            http::Response answer = client.post(path, run);
+            if (answer.status == 200) whole = std::chrono::steady_clock::now() - begun;
+            return answer;
+        };
+        CHECK(timed().status == 200);
         CHECK(client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200 && idle(client));
         int refused = 0;
-        for (int turn = 0; turn < 24 && refused < 3; ++turn) {
+        for (int turn = 0; turn < 60 && refused < 3; ++turn) {
             const size_t log = lines();
+            const auto wait = whole * (turn % 6 + 1) / 8.0;
             http::Response started;
-            std::thread asked([&] { started = client.post(path, run); });
-            std::this_thread::sleep_for(whole * (turn % 6 + 1) / 8.0);
+            std::thread asked([&] { started = timed(); });
+            std::this_thread::sleep_for(wait);
             CHECK(client.get("/api/status").status == 200 && client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200);
             asked.join();
             CHECK(parsed(client.get("/api/status")).at("active") == Json(false));
