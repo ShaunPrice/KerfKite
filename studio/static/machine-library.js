@@ -73,7 +73,7 @@
   // Set the workspace from what the connected controller reports about its machine (/api/machine).
   // The report is read, never written: the controller's own settings are left alone.
   function adopt(d){
-    const env=d.environment||{},done=[],text=value=>String(Math.round(value*1000)/1000);
+    const env=d.environment||{},done=[],before=JSON.stringify(editorSettings()),text=value=>String(Math.round(value*1000)/1000);
     if(env.width&&env.height){
       let item=profiles.find(p=>p.source===d.identity);
       const known=!!item;
@@ -95,7 +95,7 @@
       $('mode').value=env.laser_mode?'laser':'router';$('mode').dispatchEvent(new Event('change',{bubbles:true}));
       done.push('Head set to '+(env.laser_mode?'laser':'router')+' to match the controller');
     }
-    if(done.length){modeUI();invalidate();draw();}  // the page's fields listen for typing, not for this
+    if(JSON.stringify(editorSettings())!==before){modeUI();invalidate();draw();}  // the page's fields listen for typing, not for this
     const summary=[done.length?done.join('. ')+'.':'The controller reported no workspace size.',
       d.reported.length?'Reported: '+d.reported.join(', ')+'.':'',
       d.missing.length?'Not reported, set by hand: '+d.missing.join(', ')+'.':'',...d.warnings.map(w=>w+'.')].filter(Boolean).join(' ');
