@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "../../desktop/files/ui/common.hpp"
+#include "../../desktop/machining/ui/printing.hpp"
 #include "bench.hpp"
 
 #ifndef _WIN32
@@ -565,6 +566,13 @@ void no_room() {
         }
     }
     room(200);
+    bool refused = false;
+    try {
+        machining::to_pdf(b.files.filePath("design.pdf"), "design", [&](QPagedPaintDevice &device) { machining::print_design(b.document(), "part", false, device); });
+    } catch (const std::exception &) {
+        refused = true;
+    }
+    CHECK(refused && !QFile::exists(b.files.filePath("design.pdf")));
     b.press("projectSaveLibrary");
     CHECK(b.shows("projectLibraryStatus", "Storage on this computer is unavailable") && !b.find<QLabel>("projectLibraryStatus")->text().contains("Unknown error"));
     room(before.rlim_cur);

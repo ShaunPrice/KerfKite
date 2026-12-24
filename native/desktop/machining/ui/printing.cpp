@@ -1,5 +1,6 @@
 #include "printing.hpp"
 
+#include <QBuffer>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPrintDialog>
@@ -155,12 +156,17 @@ void print_design(const Document &document, const QString &name, bool actual, QP
 }
 
 void to_pdf(const QString &file, const QString &title, const Pages &pages) {
-    QPdfWriter writer(file);
-    writer.setTitle(title);
-    writer.setCreator("KerfKite");
-    writer.setResolution(600);
-    writer.setPageLayout(layout());
-    pages(writer);
+    QBuffer made;
+    made.open(QIODevice::WriteOnly);
+    {
+        QPdfWriter writer(&made);
+        writer.setTitle(title);
+        writer.setCreator("KerfKite");
+        writer.setResolution(600);
+        writer.setPageLayout(layout());
+        pages(writer);
+    }
+    write_file(file, made.data().toStdString());  // which says so when there is no room for it
 }
 
 void to_printer(QWidget *window, const QString &title, const Pages &pages) {
