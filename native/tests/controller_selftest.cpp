@@ -1672,6 +1672,38 @@ void cable_pulled() {
     CHECK(!m.firmware.spindle);
 }
 
+void held_while_connecting() {
+    // Connected while it still moves, or stands held, from before: it is waited for, and Hold and Resume work. Its power cut
+    // meanwhile, it is not waited for.
+    std::vector<std::string> lines = {"G90", "M3 S1000", "G1 F30"};
+    for (int i = 0; i < 4000; ++i) lines.push_back(i % 2 ? "G1 X0" : "G1 X20");
+    for (const char *how : {"held after", "held before", "power cut"}) {
+        Unplugged<emulated::Grbl> b{emulated::GrblSetup()};
+        const auto state = [&](const char *name) {
+            return b.until([&](const Json &now) { return now.at("state") == Json(name); });
+        };
+        b.pull(lines);
+        if (std::string(how) == "power cut") {
+            CHECK(state("Run"));
+            b.firmware.without_power = true;
+            CHECK(b.until([](const Json &now) { return !now.at("error").is_null(); }));
+            CHECK_TEXT(text(b.machine->status().at("error")), "did not answer");
+            continue;
+        }
+        if (std::string(how) == "held before") b.firmware.press('!');
+        else CHECK(state("Run") && refusal([&] { b.machine->command("hold", Json::object()); }).empty());
+        CHECK(state("Hold"));
+        const double stood = b.firmware.moved, since = b.clock.now;
+        CHECK(b.until([&](const Json &) { return b.clock.now > since + 60; }));
+        CHECK(b.firmware.moved == stood && b.firmware.resets == 0 && b.machine->status().at("error").is_null());
+        CHECK(refusal([&] { b.machine->command("resume", Json::object()); }).empty());
+        CHECK(b.until([&](const Json &now) { return b.firmware.moved > stood + 1 && now.at("state") == Json("Run"); }));
+        CHECK(b.firmware.resets == 0);
+        b.machine->command("reset", Json::object());  // and Stop too
+        CHECK(b.until([](const Json &now) { return now.at("recoverable") == Json(true); }) && !b.firmware.spindle);
+    }
+}
+
 #ifndef _WIN32
 // The workstation told to end (Ctrl+C, a log-out) in the middle of a job stops the machine before it goes.
 void told_to_end() {
@@ -2010,6 +2042,7 @@ int main(int argc, char **argv) {
 #endif
     left_turning();
     cable_pulled();
+    held_while_connecting();
     slow_start();
     half_a_line();
     noisy_line();

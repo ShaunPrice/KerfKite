@@ -737,7 +737,7 @@ public:
         if (action == "resume") {
             const double now = options_.clock();
             if (!simulated_) check_timeouts(now);
-            if (error_ || (!ready_ && !recovering()) || !paused_) throw RuntimeError("No resumable held job");
+            if (error_ || (!ready_ && !recovering() && !ask_at_) || !paused_) throw RuntimeError("No resumable held job");
             if (!simulated_ && (!held_since_ || state_ != "Hold" || now - last_status_ > 2))
                 throw RuntimeError("Wait for a fresh, fully stopped feed hold before resuming");
             write("~");
@@ -820,6 +820,12 @@ private:
     bool recovering() const { return active_ && (single_ == "$H" || single_ == "$X"); }
     bool homing() const { return active_ && !sent_.empty() && sent_.front() == "$H"; }
     bool readback() const { return !reset_at_ && settings_.contains("30") && settings_.contains("32") && sent_.empty() && init_remaining_.empty() && !ask_at_; }
+    // Whether it is at work on moves from before this connection, or holds them. It is asked for its settings when it has finished:
+    // until then what it says is about them, its receive buffer may be full, and one that holds reads no line.
+    bool at_work(double now) const {
+        if (now - last_status_ > 3) return false;  // or it was, and has been switched off since
+        return reported_ == "Run" || reported_ == "Jog" || reported_ == "Home" || (!error_ && (reported_ == "Hold" || reported_ == "Tool" || starts(reported_, "Door")));
+    }
     bool recoverable() const {
         return connected_ && link_ && !active_ && readback() && options_.clock() - last_status_ <= 2 && (reported_ == "Alarm" || reported_ == "Idle");
     }
@@ -1434,9 +1440,7 @@ private:
                 }
                 repeat_reset(now);
                 repeat_hold(now);
-                // One that is at work, on moves from before this connection, is asked when it has finished: until then what it says
-                // is about them, and its receive buffer may be full.
-                if (ask_at_ && now > *ask_at_ && reported_ != "Run" && reported_ != "Jog" && reported_ != "Home") {
+                if (ask_at_ && now > *ask_at_ && !at_work(now)) {
                     ask_at_.reset();
                     send("$$", now);
                 }
