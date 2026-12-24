@@ -1228,9 +1228,12 @@ void marlin_touch_plate() {
 void switched_off() {
     // A controller with a USB port of its own, switched off and on between two connections: nobody hears its banner, and
     // it counts from where it stands. One that kept its power still knows where it is.
+    // One set to $10=0 gives its position in work coordinates, and where their zero is now and then.
+    for (const bool work : {false, true})
     for (const char *how : {"kept", "off", "off, and stopped", "in a job"}) {
         const bool stopped = std::string(how) == "off, and stopped", job = std::string(how) == "in a job";
         Unplugged<emulated::Grbl> b{emulated::GrblSetup()};
+        if (work) b.firmware.written[10] = 0;
         const auto does = [&](const std::vector<std::string> &lines) {
             b.machine->start(lines);
             return b.until([](const Json &state) { return state.at("active") == Json(false); });
@@ -1582,6 +1585,24 @@ void other_coordinates() {
     b.pass(6);
     CHECK(b.firmware.offset[0] == 30 && b.firmware.offset[1] == 20);
     CHECK(b.status().at("work_position").at("x") == Json(5.0) && b.status().at("work_position").at("y") == Json(0.0));
+    // Also when the controller was left in them before this connection.
+    Unplugged<emulated::Grbl> u{emulated::GrblSetup()};
+    const auto does = [&](const std::vector<std::string> &lines) {
+        u.machine->start(lines);
+        return u.until([](const Json &state) { return state.at("active") == Json(false); });
+    };
+    u.machine->connect("FAKE");
+    CHECK(u.ready() && does({"G0 X30 Y20", "G55"}));
+    u.out = true;
+    CHECK(u.until([](const Json &state) { return state.at("connected") == Json(false); }));
+    u.out = false;
+    u.machine->connect("FAKE");
+    CHECK(u.ready());
+    u.machine->command("zero", Json::object());
+    CHECK(u.until([](const Json &state) { return state.at("active") == Json(false); }));
+    const double since = u.clock.now;
+    CHECK(u.until([&](const Json &) { return u.clock.now > since + 6; }));
+    CHECK(u.firmware.offset[0] == 30 && u.machine->status().at("work_position").at("x") == Json(0.0));
 }
 
 void hold_of_a_locked_machine() {
@@ -1670,6 +1691,56 @@ void cable_pulled() {
     m.machine->disconnect();
     m.firmware.pause(1);
     CHECK(!m.firmware.spindle);
+}
+
+void held_while_connecting() {
+    // Connected while it still moves, or stands held, from before: it is waited for, and Hold and Resume work. Its power cut
+    // meanwhile, it is not waited for.
+    std::vector<std::string> lines = {"G90", "M3 S1000", "G1 F30"};
+    for (int i = 0; i < 4000; ++i) lines.push_back(i % 2 ? "G1 X0" : "G1 X20");
+    for (const char *how : {"held after", "held before", "power cut"}) {
+        Unplugged<emulated::Grbl> b{emulated::GrblSetup()};
+        const auto state = [&](const char *name) {
+            return b.until([&](const Json &now) { return now.at("state") == Json(name); });
+        };
+        b.pull(lines);
+        if (std::string(how) == "power cut") {
+            CHECK(state("Run"));
+            b.firmware.without_power = true;
+            CHECK(b.until([](const Json &now) { return !now.at("error").is_null(); }));
+            CHECK_TEXT(text(b.machine->status().at("error")), "did not answer");
+            continue;
+        }
+        if (std::string(how) == "held before") b.firmware.press('!');
+        else CHECK(state("Run") && refusal([&] { b.machine->command("hold", Json::object()); }).empty());
+        CHECK(state("Hold"));
+        const double stood = b.firmware.moved, since = b.clock.now;
+        CHECK(b.until([&](const Json &) { return b.clock.now > since + 60; }));
+        CHECK(b.firmware.moved == stood && b.firmware.resets == 0 && b.machine->status().at("error").is_null());
+        CHECK(refusal([&] { b.machine->command("resume", Json::object()); }).empty());
+        CHECK(b.until([&](const Json &now) { return b.firmware.moved > stood + 1 && now.at("state") == Json("Run"); }));
+        CHECK(b.firmware.resets == 0);
+        b.machine->command("reset", Json::object());  // and Stop too
+        CHECK(b.until([](const Json &now) { return now.at("recoverable") == Json(true); }) && !b.firmware.spindle);
+    }
+    // The same when the machine's hold button is pressed as its settings are asked for.
+    for (int late = 0; late < 40; ++late) {
+        GrblBench b;
+        b.pass(0.18 + 0.002 * late);
+        b.firmware.press('!');
+        CHECK(b.state("Hold", 2));
+        b.pass(25);
+        CHECK(b.firmware.resets == 0 && b.status().at("error").is_null() && refusal([&] { b.command("resume"); }).empty());
+        CHECK(b.ready() && b.state("Idle", 2));
+    }
+    // Or its door is open: it is waited for until that is closed.
+    GrblBench b;
+    b.firmware.open_door(true);
+    CHECK(b.state("Door open", 2));
+    b.pass(40);
+    b.firmware.open_door(false);
+    CHECK(b.state("Hold", 2) && b.firmware.resets == 0 && b.status().at("error").is_null());
+    CHECK(refusal([&] { b.command("resume"); }).empty() && b.ready() && b.state("Idle", 2));
 }
 
 #ifndef _WIN32
@@ -2010,6 +2081,7 @@ int main(int argc, char **argv) {
 #endif
     left_turning();
     cable_pulled();
+    held_while_connecting();
     slow_start();
     half_a_line();
     noisy_line();

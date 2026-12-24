@@ -335,7 +335,9 @@ private:
         if (state_ == "Hold") name = stopping_ ? "Hold:1" : "Hold:0";
         if (state_ == "Door") name = stopping_ ? "Door:2" : door_ ? "Door:1" : "Door:0";
         char text[200];
-        std::snprintf(text, sizeof text, "<%s|MPos:%s%s|Bf:%zu,%zu|FS:0,0%s>", name.c_str(), place(at[0], at[1], at[2]).c_str(), fourth(angle).c_str(), blocks_ - plan_.size(),
+        const bool work = setting(10, 1) == 0;  // $10=0: the position in work coordinates
+        std::snprintf(text, sizeof text, "<%s|%s:%s%s|Bf:%zu,%zu|FS:0,0%s>", name.c_str(), work ? "WPos" : "MPos",
+                      (work ? place(at[0] - origin(0), at[1] - origin(1), at[2] - origin(2)) : place(at[0], at[1], at[2])).c_str(), fourth(work ? angle - seam : angle).c_str(), blocks_ - plan_.size(),
                       setup_.rx - rx_.size(),
                       wco_-- == 0 ? wco_text().c_str() : "");
         if (wco_ < 0) wco_ = 10;
