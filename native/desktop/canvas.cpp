@@ -59,6 +59,7 @@ void Canvas::set_lines(Drawn &shape, const Json &paths) {
 
 void Canvas::refresh() {
     if (drag_ != Drag::View) drag_ = Drag::None;
+    begun_ = false;  // the selection is where the drawing now has it, not where a drag had taken it
     live_.clear();
     shapes_.clear();
     const Json &objects = document_.objects(), rows = document_.layers();

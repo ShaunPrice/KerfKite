@@ -98,6 +98,8 @@ void shapes_and_canvas() {
     b.editor().act([&] { d.set("feed", 700); });
     b.let_go(40, 50);
     CHECK(near(d.bounds(0), {0, 20, 80, 60}));
+    b.mouse(QEvent::MouseMove, 80, 60, Qt::NoButton, Qt::NoButton);  // and its handles are where it is again
+    CHECK(b.canvas()->cursor().shape() == Qt::SizeBDiagCursor);
     b.press_at(0, 30);  // a hand that shakes moves nothing
     b.move_to(0.2, 30.1);
     b.let_go(0.2, 30.1);
