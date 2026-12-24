@@ -59,8 +59,10 @@ function bounds(paths){
  }
  return [x,y,right,top];
 }
-$('move').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[x,y]=shape(),o=objects[selected],[bx,by]=bounds(o.paths);o.paths=o.paths.map(p=>p.map(([px,py])=>[px-bx+x,py-by+y]));invalidate();draw();});
-$('scale').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[,,w,h]=shape(),o=objects[selected];if(o.gear)throw Error('Change the selected gear module in Properties to resize it');const[x,y,mx,my]=bounds(o.paths);o.paths=o.paths.map(p=>p.map(([px,py])=>[x+(px-x)*w/(mx-x||1),y+(py-y)*h/(my-y||1)]));invalidate();draw();});
+$('move').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[x,y]=shape(),[bx,by]=bounds(objects[selected].paths);objects=CNCLayout.apply(objects,[{index:selected,dx:x-bx,dy:y-by}]);invalidate();draw();});
+// A gear is drawn from its module, and depths are right only at the size they were worked out for: stretched, a relief is gouged.
+function checkResize(o){if(o.gear)throw Error('Change the selected gear module in Properties to resize it');if(o.surface||o.depths)throw Error('This object has depths for its size. Make it again at the size you want.');}
+$('scale').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[,,w,h]=shape(),o=objects[selected];checkResize(o);const[x,y,mx,my]=bounds(o.paths);o.paths=o.paths.map(p=>p.map(([px,py])=>[x+(px-x)*w/(mx-x||1),y+(py-y)*h/(my-y||1)]));invalidate();draw();});
 $('remove').onclick=()=>{if(selected>=0)objects.splice(selected,1);selected=-1;invalidate();draw();};
 function download(name,text,type='text/plain'){const u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 $('saveProject').onclick=()=>download('design.cncstudio.json',JSON.stringify({format:'pi-cnc-studio/1',settings:project(),objects},null,2),'application/json');
@@ -160,7 +162,7 @@ $('canvas').addEventListener('pointerdown',e=>{
  if(!handle&&index===undefined){selected=-1;draw();return;}
  if(index!==undefined)selected=Number(index);
  const o=objects[selected];if(!o)return;
- if(handle&&o.gear){message('Change the selected gear module in Properties to resize it',true);return;}
+ if(handle)try{checkResize(o);}catch(error){message(error.message,true);return;}
  const placement=window.KerfPlacement,indices=!handle&&placement?placement.members(objects,selected):[selected];
  const box=placement?placement.extent(objects,indices):bounds(o.paths), start=canvasPoint(e);
  const candidates=placement&&$('placement-vertices').checked?placement.candidates(indices):[];

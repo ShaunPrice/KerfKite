@@ -44,7 +44,7 @@ test('welded contours stay on the layer they share',async()=>{
  const pending=page.press('unionObjects');page.get("add('C',[[[1,1],[5,5]]])");await assert.rejects(pending,/changed meanwhile/);assert.deepEqual(page.names(),['difference result','C']);
 });
 test('undo gives a gear or a polygon back with its parameters',async()=>{
- const page=await editor([]);page.load('shapes.js');page.set({gearModule:2,gearTeeth:20,gearPressure:20,gearBacklash:0,gearBore:8,polygonSides:5,polygonBore:0,shapeRotation:0,shapeX:20,shapeY:20,shapeW:40,shapeH:40});
+ const page=await editor([]);page.load('shapes.js');page.load('layout-tools.js');page.set({gearModule:2,gearTeeth:20,gearPressure:20,gearBacklash:0,gearBore:8,polygonSides:5,polygonBore:0,shapeRotation:0,shapeX:20,shapeY:20,shapeW:40,shapeH:40});
  for(const kind of ['gear','polygon']){
   await page.press(kind);page.set({shapeX:60});await page.press('move');page.$('undo').onclick();
   assert.ok(page.json(`objects.at(-1).${kind}`),kind);page.set({shapeX:20});  // without them a gear could be stretched out of shape
@@ -57,4 +57,16 @@ test('a relief from a file and the cells of a material test go on the layer that
  page.set({reliefResolution:32});page.$('reliefFile').files=[new File(['solid'],'a.stl')];const layer=page.get("CNCDesignLayers.create('Carving')");
  await page.press('makeRelief');await page.press('materialGridAdd');
  assert.ok(page.json('objects.length')>2);assert.deepEqual(page.json('[...new Set(objects.map(o=>o.designLayerId))]'),[layer]);
+});
+test('a relief is moved with its surface, and never stretched or turned under its depths',async()=>{
+ const page=await editor([{name:'Relief',paths:[[[20,20],[50,20]],[[20,50],[50,50]]],depths:[[-1,-9],[-9,-1]],surface:{x:20,y:20,width:30,height:30}},{name:'Bar',paths:[[[0,0],[200,0],[200,5],[0,5],[0,0]]]}]);
+ for(const name of ['layout-tools.js','rotation-handles.js'])page.load(name);
+ page.set({shapeX:60,shapeY:70,shapeW:90,shapeH:90});await page.press('move');
+ assert.deepEqual(page.json('[objects[0].surface.x,objects[0].surface.y,...bounds(objects[0].paths)]'),[60,70,60,70,90,100]);
+ const before=page.json('objects');page.context.prompt=()=>'90';
+ await assert.rejects(page.press('scale'),/depths for its size/);await assert.rejects(page.press('rotateObject'),/cannot be rotated/);
+ page.$('message').className='';for(const run of page.$('canvas').listeners.pointerdown)run({button:0,target:{dataset:{handle:'se'}},stopImmediatePropagation(){},preventDefault(){}});
+ assert.equal(page.$('message').className,'error');
+ const answers=['2','1','5'];page.context.prompt=()=>answers.shift();await page.press('arrayObject');assert.equal(page.json('objects.at(-1).surface.x'),95);page.$('undo').onclick();page.context.prompt=()=>'90';
+ page.get('selected=1');await assert.rejects(page.press('rotateObject'),/exceeds the work area/);assert.deepEqual(page.json('objects'),before);
 });
