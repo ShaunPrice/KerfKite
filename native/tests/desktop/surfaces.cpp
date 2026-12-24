@@ -411,6 +411,12 @@ void tiles() {
     CHECK(idle(b));
     b.press("tile_run_0_0");
     CHECK(b.said().contains("Tick the check that work zero") && !bool_of(b.editor().status(), "active"));
+    // Never cut level while the probed surface is to be followed.
+    b.find<QCheckBox>("levelUse")->setChecked(true);
+    b.find<QCheckBox>("confirmed")->setChecked(true);
+    b.press("tile_run_0_0");
+    CHECK(b.says("cannot follow a probed surface") && !b.find<QCheckBox>("confirmed")->isChecked() && !bool_of(b.editor().status(), "active"));
+    b.find<QCheckBox>("levelUse")->setChecked(false);
     b.find<QCheckBox>("confirmed")->setChecked(true);
     b.press("tile_run_0_0");
     CHECK(b.says("Tile column 1, row 1 submitted") && !b.find<QCheckBox>("confirmed")->isChecked());
