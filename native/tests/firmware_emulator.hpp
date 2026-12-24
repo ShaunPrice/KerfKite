@@ -857,6 +857,11 @@ private:
             until_ = now + setup_.homing_seconds;
             return;
         }
+        if (line.compare(0, 3, "G4 ") == 0) {
+            busy_ = 4;  // a dwell: milliseconds
+            until_ = now + (w.count('P') ? w.at('P') / 1000 : 0);
+            return;
+        }
         if (line.compare(0, 4, "M400") == 0 || line == "M5" || line.compare(0, 3, "M3 ") == 0) {
             waiting_since_.reset();
             busy_ = 2;
