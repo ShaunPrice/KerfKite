@@ -1257,6 +1257,18 @@ void switched_off() {
     }
 }
 
+void silent_when_idle() {
+    // The machine's power is cut while nothing runs, and the port stays: it is not shown as idle, nor ready to run.
+    GrblBench b;
+    CHECK(b.ready() && b.state("Idle", 2));
+    b.firmware.without_power = true;
+    b.pass(5);
+    CHECK(text(b.status().at("state")) == "Not answering");
+    CHECK(!refusal([&] { b.machine->start({"M5"}); }).empty());
+    b.firmware.without_power = false;
+    CHECK(b.state("Idle", 2) && refusal([&] { b.machine->start({"M5"}); }).empty() && b.finished(5));
+}
+
 void homed_after_zero() {
     // Unlocked instead of homed, and work zero set: homing then makes the controller count from elsewhere, and the zero moves.
     emulated::GrblSetup setup;
@@ -1970,6 +1982,7 @@ int main(int argc, char **argv) {
     temporary_zero();
     marlin_touch_plate();
     switched_off();
+    silent_when_idle();
     homed_after_zero();
     tool_length();
     marlin_homes();

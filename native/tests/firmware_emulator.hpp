@@ -265,6 +265,7 @@ public:
         pressed_ += button;
     }
     Seen<bool> spindle = false;
+    Seen<bool> without_power = false;  // while its USB chip, fed by the computer, keeps the port open
     double offset[3] = {0, 0, 0};  // G54
     double shift[3] = {0, 0, 0};   // G92, which a reset forgets
     double length = 0;             // G43.1, the same
@@ -387,6 +388,11 @@ private:
         if (!booted_) {
             booted_ = true;
             boot();
+        }
+        if (without_power) {
+            for (char c; in_.take(now, c);) {
+            }
+            return;
         }
         for (const char button : std::exchange(pressed_, std::string())) realtime(button, now);
         char c;

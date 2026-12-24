@@ -529,7 +529,8 @@ public:
         json out = json::object();
         out["connected"] = connected_;
         out["simulated"] = simulated_;
-        out["state"] = state_;
+        // Its last word is not what it does now: one whose power was cut is not idle.
+        out["state"] = !simulated_ && connected_ && !active_ && state_ == "Idle" && options_.clock() - last_status_ > 3 ? std::string("Not answering") : state_;
         out["error"] = opt(error_);
         // A command the controller refused without stopping anything, counted so that it is shown once.
         out["notice"] = opt(notice_);
