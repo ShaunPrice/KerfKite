@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 #include "kerfkite/errors.hpp"
 
@@ -107,6 +108,198 @@ std::vector<double> turns(const Baseline &line) {
     return out;
 }
 
+// A point on a grid of a millionth of a millimetre, where the outlines of letters that overlap are joined.
+using Spot = std::array<double, 2>;
+constexpr double kGrid = 1e6, kNear = 1.5;
+
+struct Edge {
+    Spot from, to;
+    int count = 1;           // how often it is walked from `from` to `to`
+    std::vector<Spot> cuts;  // where others meet it
+};
+
+double cross(const Edge &e, const Spot &p) { return (e.to[0] - e.from[0]) * (p[1] - e.from[1]) - (e.to[1] - e.from[1]) * (p[0] - e.from[0]); }
+double along(const Edge &e, const Spot &p) { return (e.to[0] - e.from[0]) * (p[0] - e.from[0]) + (e.to[1] - e.from[1]) * (p[1] - e.from[1]); }
+
+// p lies on e, between its ends: e is to be cut there.
+bool touches(Edge &e, const Spot &p) {
+    if (e.from == p || e.to == p) return false;
+    const double at = along(e, p), length = along(e, e.to);
+    if (at <= 0 || at >= length || std::fabs(cross(e, p)) > kNear * std::sqrt(length)) return false;
+    e.cuts.push_back(p);
+    return true;
+}
+
+// How often lettering goes round the places right and left of an edge, from the edges a ray from its middle meets.
+std::pair<int, int> sides(const Edge &edge, const std::vector<Edge> &edges) {
+    const bool steep = std::fabs(edge.to[1] - edge.from[1]) >= std::fabs(edge.to[0] - edge.from[0]);
+    const size_t u = steep ? 0 : 1, v = 1 - u;
+    const int turn = steep ? 1 : -1;
+    const double x = (edge.from[u] + edge.to[u]) / 2, y = (edge.from[v] + edge.to[v]) / 2;
+    int beyond = 0;
+    for (const Edge &other : edges) {
+        const Spot &from = other.from, &to = other.to;
+        if (&other == &edge || (from[v] > y) == (to[v] > y)) continue;
+        if (from[u] + (y - from[v]) / (to[v] - from[v]) * (to[u] - from[u]) > x) beyond += (to[v] > from[v] ? turn : -turn) * other.count;
+    }
+    const bool forward = edge.to[v] > edge.from[v];
+    const int before = beyond + (forward ? turn : -turn) * edge.count;
+    return forward == steep ? std::make_pair(beyond, before) : std::make_pair(before, beyond);
+}
+
+// Contours that touch, as outlines with lettering on one side only; false where they are that already.
+bool united(const Outlines &contours, Outlines &result) {
+    std::vector<Edge> edges;
+    std::vector<size_t> firsts;
+    for (const Outline &path : contours) {
+        std::vector<Spot> line;
+        for (const Point &p : path) {
+            const Spot q{std::floor(p[0] * kGrid + .5) + 0., std::floor(p[1] * kGrid + .5) + 0.};
+            if (line.empty() || q != line.back()) line.push_back(q);
+        }
+        if (line.size() < 2) continue;
+        if (line.front() != line.back()) return false;
+        firsts.push_back(edges.size());
+        for (size_t i = 1; i < line.size(); ++i) edges.push_back({line[i - 1], line[i], 1, {}});
+    }
+    std::vector<Edge *> order;
+    for (Edge &e : edges) order.push_back(&e);
+    const auto low = [](const Edge *e) { return std::min(e->from[0], e->to[0]); };
+    std::stable_sort(order.begin(), order.end(), [&](const Edge *e, const Edge *f) { return low(e) < low(f); });
+    for (size_t i = 0; i < order.size(); ++i) {
+        Edge &e = *order[i];
+        const double right = std::max(e.from[0], e.to[0]) + kNear, bottom = std::min(e.from[1], e.to[1]) - kNear, top = std::max(e.from[1], e.to[1]) + kNear;
+        for (size_t k = i + 1; k < order.size() && low(order[k]) <= right; ++k) {
+            Edge &f = *order[k];
+            if ((f.from[1] < bottom && f.to[1] < bottom) || (f.from[1] > top && f.to[1] > top)) continue;
+            bool met = touches(e, f.from);
+            met = touches(e, f.to) || met;
+            met = touches(f, e.from) || met;
+            met = touches(f, e.to) || met;
+            if (met) continue;
+            const double a = cross(e, f.from), b = cross(e, f.to), c = cross(f, e.from), d = cross(f, e.to);
+            if (!((a < 0 && b > 0) || (a > 0 && b < 0)) || !((c < 0 && d > 0) || (c > 0 && d < 0))) continue;
+            const double t = c / (c - d);
+            const Spot p{std::floor(e.from[0] + t * (e.to[0] - e.from[0]) + .5) + 0., std::floor(e.from[1] + t * (e.to[1] - e.from[1]) + .5) + 0.};
+            for (Edge *each : {&e, &f})
+                if (each->from != p && each->to != p) each->cuts.push_back(p);
+        }
+    }
+    const auto edge_of_lettering = [](const std::pair<int, int> &side) { return !side.first != !side.second; };
+    if (std::all_of(edges.begin(), edges.end(), [](const Edge &e) { return e.cuts.empty(); }) &&
+        std::all_of(firsts.begin(), firsts.end(), [&](size_t i) { return edge_of_lettering(sides(edges[i], edges)); }))
+        return false;
+    // The pieces, each once, and how many end at each point.
+    std::vector<Edge> all, pieces;
+    std::map<std::pair<Spot, Spot>, size_t> same;
+    for (Edge &e : edges) {
+        std::stable_sort(e.cuts.begin(), e.cuts.end(), [&](const Spot &p, const Spot &q) { return along(e, p) < along(e, q); });
+        e.cuts.push_back(e.to);
+        Spot from = e.from;
+        for (const Spot &to : e.cuts) {
+            if (from == to) continue;
+            const auto there = same.find({from, to}), back = same.find({to, from});
+            if (there != same.end()) {
+                ++all[there->second].count;
+            } else if (back != same.end()) {
+                --all[back->second].count;
+            } else {
+                same[{from, to}] = all.size();
+                all.push_back({from, to, 1, {}});
+            }
+            from = to;
+        }
+    }
+    std::map<Spot, int> ends;
+    for (const Edge &piece : all) {
+        if (!piece.count) continue;
+        pieces.push_back(piece);
+        ++ends[piece.from];
+        ++ends[piece.to];
+    }
+    std::vector<Edge> kept;
+    std::map<Spot, std::vector<size_t>> out;
+    for (size_t i = 0; i < pieces.size();) {
+        // Along a line that nothing meets the sides stay the same: its longest piece is asked.
+        size_t end = i + 1, longest = i;
+        for (; end < pieces.size() && pieces[end].from == pieces[end - 1].to && ends[pieces[end].from] == 2 && pieces[end].count == pieces[i].count; ++end)
+            if (along(pieces[end], pieces[end].to) > along(pieces[longest], pieces[longest].to)) longest = end;
+        const std::pair<int, int> side = sides(pieces[longest], pieces);
+        for (; i < end; ++i) {
+            if (!edge_of_lettering(side)) continue;
+            Edge piece = pieces[i];
+            if (!side.first) std::swap(piece.from, piece.to);  // with the lettering on its right
+            out[piece.from].push_back(kept.size());
+            kept.push_back(std::move(piece));
+        }
+    }
+    std::vector<bool> used(kept.size());
+    for (size_t first = 0; first < kept.size(); ++first) {
+        if (used[first]) continue;
+        std::vector<Spot> line;
+        std::map<Spot, size_t> places;
+        for (size_t at = first;;) {
+            used[at] = true;
+            places[kept[at].from] = line.size();
+            line.push_back(kept[at].from);
+            const Spot &to = kept[at].to;
+            const auto place = places.find(to);
+            if (place != places.end()) {  // round once: what comes back to a point is an outline of its own
+                const size_t begin = place->second;
+                const Spot o = line[begin];
+                double area = 0;
+                Outline loop;
+                for (size_t k = begin; k < line.size(); ++k) {
+                    const Spot &p = line[k], &q = k + 1 < line.size() ? line[k + 1] : o;
+                    area += (p[0] - o[0]) * (q[1] - o[1]) - (q[0] - o[0]) * (p[1] - o[1]);
+                    loop.push_back({p[0] / kGrid, p[1] / kGrid});
+                }
+                for (size_t k = begin; k < line.size(); ++k) places.erase(line[k]);
+                line.resize(begin);
+                loop.push_back(Point(loop.front()));
+                if (std::fabs(area) > 2 * kGrid) result.push_back(std::move(loop));
+                if (line.empty()) break;
+            }
+            const std::vector<size_t> &ways = out[to];
+            const auto next = std::find_if(ways.begin(), ways.end(), [&](size_t i) { return !used[i]; });
+            if (next == ways.end()) return false;
+            at = *next;
+        }
+    }
+    return true;
+}
+
+// One outline for letters whose contours overlap: some fonts draw a letter as strokes laid over one another, and the
+// letters of a script run into each other. Machining takes contours as even-odd, so that an overlap would stay uncut.
+// Lettering without overlaps comes back as it is.
+Outlines joined(Outlines paths) {
+    std::vector<Box> boxes;
+    std::vector<size_t> group;
+    for (size_t i = 0; i < paths.size(); ++i) {
+        boxes.push_back(extent({paths[i]}));
+        group.push_back(i);
+        const Box &a = boxes[i];
+        for (size_t k = 0; k < i; ++k) {
+            const Box &b = boxes[k];
+            if (group[k] == group[i] || a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3]) continue;
+            const size_t from = std::max(group[i], group[k]), to = std::min(group[i], group[k]);
+            std::replace(group.begin(), group.end(), from, to);
+        }
+    }
+    Outlines out;
+    bool changed = false;
+    for (size_t i = 0; i < paths.size(); ++i) {
+        if (group[i] != i) continue;
+        Outlines contours, one;
+        for (size_t k = i; k < paths.size(); ++k)
+            if (group[k] == i) contours.push_back(paths[k]);
+        const bool better = united(contours, one);
+        changed = changed || better;
+        for (Outline &path : better ? one : contours) out.push_back(std::move(path));
+    }
+    return changed ? out : paths;
+}
+
 bool complex_script(const std::string &text) {
     for (const char32_t c : characters(text))
         if (c >= 0x590 && c <= 0x8ff) return true;
@@ -164,7 +357,7 @@ Outlines letters(const std::string &text, const Face *face, double size, double 
         x += face->advance(glyph) * size / face->units() + spacing;
         last = glyph;
     }
-    return out;
+    return joined(std::move(out));
 }
 
 Point Baseline::at(double t) const {
