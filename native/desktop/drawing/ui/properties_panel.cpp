@@ -217,7 +217,7 @@ private:
         layer_->setCurrentIndex(layer_->findData(text(string_of(layer, "id"))));
         const Box box = editor_.document().bounds(static_cast<size_t>(editor_.selected()));
         const double values[] = {box[0], box[1], box[2] - box[0], box[3] - box[1]};
-        const bool empty = o.at("paths").empty(), gear = o.contains("gear"), surface = o.contains("surface"), depths = o.contains("depths");
+        const bool empty = o.at("paths").empty(), gear = o.contains("gear"), surface = o.contains("surface"), depths = has_depths_for_its_size(o);
         for (size_t i = 0; i < 4; ++i) {
             size_[i]->setValue(empty ? 0 : values[i]);
             size_[i]->setEnabled(!empty && !surface && !((gear || depths) && i > 1));

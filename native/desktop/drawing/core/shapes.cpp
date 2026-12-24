@@ -222,6 +222,19 @@ Json shape_definition(const Json &o) {
     return out;
 }
 
+bool has_depths_for_its_size(const Json &object) {
+    const Json *depths = member(object, "depths");
+    if (!depths) return object.contains("surface");
+    if (object.contains("surface") || !object.contains("textOptions")) return true;
+    const Json *level = nullptr;
+    for (const Json &path : *depths)
+        for (const Json &z : path) {
+            if (level && z != *level) return true;
+            level = &z;
+        }
+    return false;
+}
+
 Json regenerated(const Json &o, const Json &changes, double width, double height) {
     const Json d = shape_definition(o);
     if (d.is_null()) throw ValueError("Select a gear or polygon first.");
