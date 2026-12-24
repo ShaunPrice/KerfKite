@@ -29,6 +29,8 @@ test('a job waits for a work zero, and jogging and zeroing do not',()=>{
   const status={...idle,position_lost:true};
   assert.match(notice(status).text,/Work zero is not set/);
   assert.ok(!allowed(status).run&&allowed(status).jog&&allowed(status).zero&&allowed(status).home);
+  assert.match(notice(status).text,/Homing does instead/);
+  assert.match(notice({...status,protocol:'marlin'}).text,/Marlin forgets it .* after homing\.$/);  // homing takes it away there
   assert.equal(notice({...status,active:true,state:'Run'}).text,'');
   assert.ok(allowed(idle).run&&!allowed(idle).hold);assert.equal(notice(idle).text,'');
 });

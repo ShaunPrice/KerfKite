@@ -607,6 +607,9 @@ void before_its_settings() {
     status["zero_axes"] = "XYZA";
     CHECK(kerfkite::desktop::zero_question(status) == "Set work zero to where the tool is now, on X, Y, Z and A? The rotary axis has to be at its start angle.");
     CHECK(notice_of(status).text.find("Turn the rotary axis to its start angle first: work zero is set on X, Y, Z and A together.") != std::string::npos);
+    CHECK(notice_of(status).text.find("Homing does instead") != std::string::npos);
+    status["protocol"] = "marlin";  // homing takes it away there
+    CHECK(notice_of(status).text.find("Marlin forgets it when it restarts and when it homes") != std::string::npos);
 }
 
 }  // namespace

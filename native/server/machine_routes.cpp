@@ -151,6 +151,9 @@ json validate_machine(Studio &studio, const json &project, const Prepared &job) 
     if (!(project_protocol == (status_protocol ? *status_protocol : json("grbl")))) throw ValueError("Job protocol differs from connected controller");
     const bool rotary = truthy(&job.rotary);
     if (rotary) validate_rotary_machine(job.rotary, status);
+    if (flag(status, "position_lost") && profile.family == "marlin")
+        throw ValueError("The controller does not know its work zero: Marlin forgets it when it restarts and when it homes, and it moves with a changed M92. "
+                         "Set work zero again before running, after homing");
     if (flag(status, "position_lost"))
         throw ValueError("The controller does not know its work zero: it has restarted, was stopped while moving, or had a setting "
                          "changed that moves it: an axis's steps, direction or homing. Set work zero again before running. Homing does instead on a machine that keeps its zero, but not after a changed setting");

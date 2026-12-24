@@ -266,6 +266,13 @@ public:
         homing_ = 0;
     }
 
+    // Marlin has homed: on the axes it did, G92 is forgotten and the zero is where the machine homed to.
+    void forgotten(const std::string &line) {
+        int axes = 0;
+        for (const char letter : line) axes |= axis_of(letter);  // "G28 X" has no number
+        lost_ |= axes ? axes : 7;
+    }
+
     // Grbl has been reset: what G92 set is gone, and work zero is where it was before.
     void reset() {
         moved_ |= temporary_;
@@ -1844,7 +1851,8 @@ private:
             return;
         }
         const std::string kind = pending_->kind;
-        if (pending_->line == "G28") zero_.homed();
+        static const std::regex homes(R"(G0*28(?:[^.\d].*|$))");
+        if (std::regex_match(pending_->line, homes)) zero_.forgotten(pending_->line);
         else zero_.answered(pending_->line);
         pending_.reset();
         if (kind == "init" || kind == "query") {

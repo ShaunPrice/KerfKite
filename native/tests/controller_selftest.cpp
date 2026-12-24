@@ -1128,6 +1128,22 @@ void temporary_zero() {
     CHECK(b.finished(5) && b.status().at("position_lost") == Json(true));
 }
 
+void marlin_homes() {
+    // Marlin's homing forgets what G92 set: work zero is then where it homed, not on the stock.
+    MarlinBench m;
+    CHECK(m.ready());
+    m.command("zero");
+    CHECK(m.finished(5) && m.status().at("position_lost") == Json(false));
+    m.command("home");
+    CHECK(m.finished(60) && m.status().at("position_lost") == Json(true));
+    m.command("zero");
+    CHECK(m.finished(5) && m.status().at("position_lost") == Json(false));
+    m.machine->start({"G28 Z"});
+    CHECK(m.finished(60) && m.status().at("position_lost") == Json(true));
+    m.machine->start({"G92 Z0"});
+    CHECK(m.finished(5) && m.status().at("position_lost") == Json(false));
+}
+
 }  // namespace
 
 int main() {
@@ -1156,6 +1172,7 @@ int main() {
     held_at_the_machine();
     inches();
     temporary_zero();
+    marlin_homes();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

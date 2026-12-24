@@ -83,8 +83,12 @@ Notice notice_of(const Json &status) {
                 false};
     if (state == "Door open") return {"The safety door is open and the job is held. Close it, then use Resume.", false};
     if (flag(status, "position_lost") && !flag(status, "active"))
-        return {"Work zero is not set: the controller has restarted, was stopped while moving, or had a setting changed that moves it (an axis's steps, "
-                "direction or homing). Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting." +
+        return {std::string(words(status, "protocol") == "marlin"
+                                ? "Work zero is not set: Marlin forgets it when it restarts and when it homes, and it moves with a changed M92. Set it again before "
+                                  "you run a job, after homing."
+                                : "Work zero is not set: the controller has restarted, was stopped while moving, or had a setting changed that moves it (an axis's "
+                                  "steps, direction or homing). Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after "
+                                  "a changed setting.") +
                     (rotary_zero(status) ? " Turn the rotary axis to its start angle first: work zero is set on " + zero_axes(status) + " together." : ""),
                 false};
     return {};
