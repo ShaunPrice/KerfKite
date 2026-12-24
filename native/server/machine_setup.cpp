@@ -139,7 +139,7 @@ void grbl(const json &status, json &out) {
     const json *count = member(status, "position_count");
     out["axes"] = truthy(count) ? *count : json();
     const json inches = flag("13");
-    if (truthy(&inches)) out["warnings"].push_back("The controller reports positions in inches ($13=1); Studio works in millimetres");
+    if (truthy(&inches)) out["warnings"].push_back("The controller reports positions in inches ($13=1); Studio converts them to millimetres");
 }
 
 void marlin(const json &status, json &out) {

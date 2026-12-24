@@ -336,6 +336,13 @@ std::string without_comments(const std::string &text) {
     return out;
 }
 
+// A line without its comments, upper-cased. Those in parentheses go first: a ; inside one ends nothing.
+std::string statement_of(const std::string &line) {
+    const size_t open = line.find('('), semicolon = line.find(';');
+    if (open < semicolon && semicolon != std::string::npos) own_rule("a semicolon after a parenthesis in an imported program");
+    return upper(split(without_comments(line), ';')[0]);
+}
+
 struct Word {
     size_t begin, end;
     char key;
@@ -388,10 +395,19 @@ json gcode(const std::string &text, double default_scale) {
         heights.clear();
     };
     const std::vector<std::string> lines = split_lines(text);
+    // A feed move at S0, in a program that uses the power elsewhere, or after M5, in one that starts it anywhere, draws nothing: a laser travels so between
+    // its cuts and past the ends of an engraving's lines.
+    bool powered = false, starts = false;
+    for (const std::string &line : lines)
+        for (const Word &word : words_of(statement_of(line))) {
+            const double number = word.key == 'S' || word.key == 'M' ? read_float(word.number) : 0;
+            powered = powered || (word.key == 'S' && number > 0);
+            starts = starts || (word.key == 'M' && (number == 3 || number == 4));
+        }
+    bool idle = false, stopped = false, travelled = false;
     for (size_t index = 1; index <= lines.size(); ++index) {
         const auto fail = [&](const std::string &why) { return ValueError("G-code line " + std::to_string(index) + ": " + why); };
-        std::string raw = upper(split(lines[index - 1], ';')[0]);
-        raw = strip(without_comments(raw));
+        const std::string raw = strip(statement_of(lines[index - 1]));
         if (raw.empty() || raw == "%") continue;
         if (ended) throw fail("instructions after program end");
         size_t cursor = 0;
@@ -442,12 +458,17 @@ json gcode(const std::string &text, double default_scale) {
             if (!text::rounded(args['F'] * scale, 5, feed)) throw std::logic_error("A feed beyond the exact range of round()");
             add_distinct(feeds, feed);
         }
-        if (has('S')) add_distinct(speeds, args['S']);
+        if (has('S')) {
+            add_distinct(speeds, args['S']);
+            idle = powered && args['S'] == 0;
+        }
         if (has('T')) {
             if (args['T'] < 0 || std::trunc(args['T']) != args['T']) throw fail("invalid tool number");
             selected = static_cast<long long>(args['T']);
         }
         for (const double m : mcodes) {
+            if (m == 3 || m == 4) stopped = false;
+            if (m == 5) stopped = starts;
             if (m == 2 || m == 30) {
                 ended = true;
             } else if (m == 6) {
@@ -479,7 +500,9 @@ json gcode(const std::string &text, double default_scale) {
             if (std::fabs(value) > 1e6) throw fail("coordinate outside the supported range");
         }
         const bool known = position[0] && position[1] && target[0] && target[1];
-        if (motion == 0) {
+        if (motion == 0 || idle || stopped) {
+            if (motion != 0) own_rule("feed moves with the beam or spindle off in an imported program");
+            travelled = travelled || (motion != 0 && known);
             flush();
         } else if (!known) {
             if (motion == 2 || motion == 3) throw fail("arc has no established start position");
@@ -552,6 +575,7 @@ json gcode(const std::string &text, double default_scale) {
         drawing.warnings.push_back("Source S range " + general(range.front()) + "–" + general(range.back()) +
                                    ". Power/RPM requires a matching controller configuration.");
     }
+    if (travelled) drawing.warnings.push_back("Feed moves with the beam or spindle off (S0 or M5) omitted.");
     if (assumed_start) drawing.warnings.push_back("Initial feed with unknown XY start excluded; subsequent positioned geometry retained.");
     if (used_fallback) drawing.warnings.push_back("Motion before a units command interpreted at " + general(default_scale) + " mm per unit.");
     drawing.warnings.push_back(

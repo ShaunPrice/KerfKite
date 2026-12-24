@@ -57,6 +57,7 @@ using namespace detail;
 using namespace imported;
 
 const size_t kMaxBytes = 4000000;
+const long long kMaxNumber = 1000000000;  // the largest object number a cross-reference may name
 const size_t kStreamLimit = 7500000;  // below pypdf's 8,000,000-byte limits on decoded streams
 
 // pypdf's own refusals, for which the reference gives one message.
@@ -660,6 +661,8 @@ public:
         if (cached != cache_.end()) return &cached->second;
         if (++resolutions_ > 200000) refuse("a PDF with more objects than the core reads");
         if (loading_.count(o.number)) unreadable();
+        // An object is read to read another one: a stream's length, the stream that holds an object. Files need three or four.
+        if (loading_.size() >= 32) refuse("a PDF whose objects need one another too deeply");
         loading_.insert(o.number);
         Object value = load(o.number, o.generation);
         loading_.erase(o.number);
@@ -844,8 +847,9 @@ private:
                     }
                 if (index < 0) return Object();
             }
-            const long long place = first->integer + offsets[static_cast<size_t>(index)].second;
-            if (place < 0 || static_cast<size_t>(place) >= data.size()) unreadable();
+            const long long size = static_cast<long long>(data.size()), within = offsets[static_cast<size_t>(index)].second;
+            if (first->integer < 0 || first->integer > size || within < 0 || within >= size - first->integer) unreadable();
+            const long long place = first->integer + within;
             Parser parser(data, static_cast<size_t>(place), false);
             Object o = parser.object();
             if (o.kind == Kind::Operator) refuse("an unusual object in a PDF object stream");
@@ -924,15 +928,17 @@ private:
         if (!xref_.count(number)) xref_[number] = entry;  // the newest section wins
     }
 
-    Dict section_at(size_t offset) {
+    // hidden: the section a hybrid file's table names, which is a stream, never another table.
+    Dict section_at(size_t offset, bool hidden_section = false) {
         Parser parser(bytes_, offset, false);
         if (bytes_.compare(offset, 4, "xref") == 0) {
+            if (hidden_section) unreadable();
             parser.seek(offset + 4);
             for (;;) {
                 parser.skip();
                 if (bytes_.compare(parser.at(), 7, "trailer") == 0) break;
                 const Object start = parser.object(), count = parser.object();
-                if (start.kind != Kind::Int || count.kind != Kind::Int || start.integer < 0 || count.integer < 0 || count.integer > 1000000)
+                if (start.kind != Kind::Int || count.kind != Kind::Int || start.integer < 0 || start.integer > kMaxNumber || count.integer < 0 || count.integer > 1000000)
                     refuse("an unusual PDF cross-reference table");
                 // Each entry is 20 bytes: ten digits, a space, five digits, a space, n or f, and two bytes of
                 // line end.
@@ -990,7 +996,7 @@ private:
                 if (hidden->second.kind != Kind::Int || hidden->second.integer < 0 || static_cast<size_t>(hidden->second.integer) >= bytes_.size() ||
                     static_cast<size_t>(hidden->second.integer) == offset)
                     unreadable();
-                section_at(static_cast<size_t>(hidden->second.integer));
+                section_at(static_cast<size_t>(hidden->second.integer), true);
             }
             return section;
         }
@@ -1020,7 +1026,7 @@ private:
         } else {
             if (given->second.kind != Kind::Array || given->second.array->size() % 2) unreadable();
             for (const Object &v : *given->second.array) {
-                if (v.kind != Kind::Int) unreadable();
+                if (v.kind != Kind::Int || v.integer < 0 || v.integer > kMaxNumber) unreadable();
                 index.push_back(v.integer);
             }
         }
@@ -1028,12 +1034,13 @@ private:
         if (d.count("/Filter") && d.at("/Filter").kind == Kind::Ref) refuse("an indirect filter on a PDF cross-reference stream");
         const std::string table = data(o);
         const size_t row = static_cast<size_t>(w[0] + w[1] + w[2]);
+        if (row == 0) refuse("unusual PDF cross-reference widths");  // rows of nothing never end
         size_t at = 0;
         const auto field = [&](int width, long long fallback) {
             if (width == 0) return fallback;
-            long long value = 0;
+            uint64_t value = 0;
             for (int i = 0; i < width; ++i) value = (value << 8) | static_cast<unsigned char>(table[at++]);
-            return value;
+            return static_cast<long long>(value);
         };
         for (size_t k = 0; k < index.size(); k += 2) {
             for (long long i = 0; i < index[k + 1]; ++i) {

@@ -75,11 +75,13 @@ final class PendantClient {
 
     JSONObject status() throws IOException, JSONException { return request("/api/status",null); }
 
-    void command(String action, String axis, double distance, int feed, String controlEpoch) throws IOException, JSONException {
+    /** asOf is the as_of of the status the action was chosen from: the receiver refuses one that a bad link held up. */
+    void command(String action, String axis, double distance, int feed, String controlEpoch, Object asOf) throws IOException, JSONException {
         JSONObject data=new JSONObject().put("action",action).put("request_id",UUID.randomUUID().toString());
         if (!"stop".equals(action)) {
             if (controlEpoch.isEmpty()) throw new IllegalArgumentException("Update the Studio receiver to use this control.");
             data.put("control_epoch",controlEpoch);
+            if (asOf instanceof Number) data.put("as_of",asOf);
         }
         String path;
         switch (action) {

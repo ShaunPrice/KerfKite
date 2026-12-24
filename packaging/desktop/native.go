@@ -44,7 +44,7 @@ func stepInstalled(payload string) bool {
 // nativeArguments starts the server on the launcher's port, in the simulator unless the operator enabled the
 // controller ports for this session.
 func nativeArguments(payload string, hardware bool) []string {
-	args := []string{"--port", "18765", "--static", filepath.Join(payload, "static")}
+	args := []string{"--port", "18765", "--static", filepath.Join(payload, "static"), "--end-with-input"}
 	if hardware {
 		args = append(args, "--enable-hardware")
 	}

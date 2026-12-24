@@ -2,6 +2,7 @@
 #include "phone_jobs.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <utility>
 
 #include "clock.hpp"
@@ -68,6 +69,12 @@ void PhoneJobs::require_current_controls(const Json *epoch) {
         throw ValueError("Update the phone pendant or refresh the monitor before using job or pendant controls. Stop remains available.");
     if (control_epoch_ != epoch->get<std::string>())
         throw ValueError("Controller controls changed. Read the latest status before issuing another action.");
+}
+
+void PhoneJobs::require_recent(const Json *as_of) const {
+    if (!as_of) throw ValueError("Not done: this phone app or page is older than Studio. Update the app, or load the page again.");
+    if (!as_of->is_number() || !(std::fabs(clock_() - as_of->get<double>()) <= kRecent))
+        throw ValueError("This came too late and was not done. Read the latest status and try again.");
 }
 
 std::string PhoneJobs::control_epoch() {

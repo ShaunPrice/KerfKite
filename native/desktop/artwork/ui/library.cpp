@@ -56,6 +56,16 @@ void Library::list() {
     for (const Json &each : kept_.at("custom")) entries_.push_back({string_of(each, "id"), text(string_of(each, "name")), text(string_of(each, "category")), 0, place++, 0});
 }
 
+// What is kept now: another window of the program may have added to it since this one read it.
+Json Library::stored() const {
+    try {
+        const Json saved = store_.read(kStored);
+        if (!saved.is_null()) return checked_library(saved, new_id);
+    } catch (const std::exception &) {
+    }
+    return kept_;
+}
+
 void Library::keep(Json next) {
     try {
         store_.write(kStored, next);
@@ -94,8 +104,8 @@ QStringList Library::categories() const {
 }
 
 void Library::mark(const std::string &id, bool favourite) {
-    Json next = kept_, marked = Json::array();
-    for (const Json &each : kept_.at("favorites"))
+    Json next = stored(), marked = Json::array();
+    for (const Json &each : next.at("favorites"))
         if (each != Json(id)) marked.push_back(each);
     if (favourite) marked.push_back(id);
     next["favorites"] = std::move(marked);
@@ -103,7 +113,7 @@ void Library::mark(const std::string &id, bool favourite) {
 }
 
 void Library::rename(const std::string &id, const QString &name) {
-    Json next = kept_;
+    Json next = stored();
     for (Json &each : next["custom"])
         if (each.at("id") == Json(id)) {
             each["name"] = text(name);
@@ -113,10 +123,10 @@ void Library::rename(const std::string &id, const QString &name) {
 }
 
 void Library::remove(const std::string &id) {
-    Json next = kept_, custom = Json::array(), marked = Json::array();
-    for (const Json &each : kept_.at("custom"))
+    Json next = stored(), custom = Json::array(), marked = Json::array();
+    for (const Json &each : next.at("custom"))
         if (each.at("id") != Json(id)) custom.push_back(each);
-    for (const Json &each : kept_.at("favorites"))
+    for (const Json &each : next.at("favorites"))
         if (each != Json(id)) marked.push_back(each);
     next["custom"] = std::move(custom);
     next["favorites"] = std::move(marked);
@@ -124,21 +134,21 @@ void Library::remove(const std::string &id) {
 }
 
 void Library::save(const QString &name, const QString &category, const Json &paths) {
-    if (own() >= 200) throw ValueError("Library limit is 200 custom templates; export and remove unused entries");
+    Json next = stored();
+    if (next.at("custom").size() >= 200) throw ValueError("Library limit is 200 custom templates; export and remove unused entries");
     Json made = Json::object();
     made["name"] = text(name);
     made["category"] = text(category);
     made["paths"] = paths;
     made = checked_template(made);
     made["id"] = new_id();
-    Json next = kept_;
     next["custom"].push_back(std::move(made));
     keep(std::move(next));
 }
 
 size_t Library::import(const std::string &file) {
     size_t added = 0;
-    keep(imported_library(file, kept_, catalogue_.templates(), new_id, added));
+    keep(imported_library(file, stored(), catalogue_.templates(), new_id, added));
     return added;
 }
 

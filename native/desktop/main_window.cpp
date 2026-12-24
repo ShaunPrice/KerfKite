@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -7,6 +8,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -15,6 +17,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -74,8 +77,19 @@ std::string read_file(const QString &name, qint64 limit) {
 
 void write_file(const QString &name, const std::string &bytes) {
     QSaveFile file(name);  // the old file stays until the new one is whole
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes.data(), static_cast<qint64>(bytes.size())) != static_cast<qint64>(bytes.size()) || !file.commit())
+    if (!write_whole(file, bytes))
         throw ValueError("The file could not be saved: " + text(file.errorString()));
+}
+
+static QByteArray fingerprint(const std::string &bytes) {
+    return QCryptographicHash::hash(QByteArray::fromRawData(bytes.data(), static_cast<qsizetype>(bytes.size())), QCryptographicHash::Sha256);
+}
+
+// A number or a line of text tells of itself when the keyboard leaves its field. A shortcut does not take it away, nor does
+// closing the window, nor a button on a Mac.
+static void take_typed() {
+    if (auto *field = qobject_cast<QAbstractSpinBox *>(QApplication::focusWidget())) field->interpretText();
+    else if (auto *line = qobject_cast<QLineEdit *>(QApplication::focusWidget()); line && line->isModified() && line->hasAcceptableInput()) emit line->editingFinished();
 }
 
 // The window as its parts see it.
@@ -139,7 +153,10 @@ public:
         QAction *made = w_.menu(menu)->addAction(label);
         made->setObjectName(name);
         made->setShortcut(keys);
-        connect(made, &QAction::triggered, &w_, [run] { run(); });
+        connect(made, &QAction::triggered, &w_, [this, run] {
+            w_.settle();
+            run();
+        });
         w_.named_[name] = made;
         w_.actions_.push_back(made);
         return made;
@@ -249,7 +266,10 @@ MainWindow::MainWindow(Workstation &workstation, const QString &store, QWidget *
     qApp->installEventFilter(this);
 }
 
-MainWindow::~MainWindow() { qApp->removeEventFilter(this); }
+MainWindow::~MainWindow() {
+    qApp->removeEventFilter(this);
+    hide();  // while everything that hears of it is still there
+}
 
 Editor &MainWindow::editor() { return *editor_; }
 
@@ -365,7 +385,10 @@ void MainWindow::menus() {
         const QString chosen = QFileDialog::getSaveFileName(this, "Save project", file_.isEmpty() ? suggested_name() : file_, filter);
         return !chosen.isEmpty() && save_to(chosen);
     };
-    action("File", "save", "&Save", QKeySequence::Save, [this, save_as] { file_.isEmpty() ? save_as() : save_to(file_); });
+    action("File", "save", "&Save", QKeySequence::Save, [this, save_as] {
+        if (file_.isEmpty()) return void(save_as());
+        if (!changed_elsewhere() || editor_->ask_yes(QFileInfo(file_).fileName() + " was changed by another program since it was opened or saved here. Save over it?")) save_to(file_);
+    });
     action("File", "save_as", "Save &as…", QKeySequence::SaveAs, save_as);
     menu("File")->addSeparator();
     import_ = menu("File")->addMenu("&Import");
@@ -448,10 +471,22 @@ void MainWindow::changed() {
     show_status(status_);
 }
 
+// Before the drawing is used, saved or left.
+void MainWindow::settle() {
+    take_typed();
+    emit editor_->settling();
+}
+
 bool MainWindow::may_discard() {
     if (!document_.modified()) return true;
     return QMessageBox::question(this, "KerfKite", "This drawing has changes that are not saved. Leave them?", QMessageBox::Discard | QMessageBox::Cancel,
                                  QMessageBox::Cancel) == QMessageBox::Discard;
+}
+
+// Another window, or a folder that is kept the same on two computers, may have put other work in the project's file.
+bool MainWindow::changed_elsewhere() const {
+    QFile file(file_);
+    return file.open(QIODevice::ReadOnly) && fingerprint(file.readAll().toStdString()) != on_disk_;
 }
 
 bool MainWindow::open(const QString &name) {
@@ -477,6 +512,7 @@ bool MainWindow::load(const std::string &project, const QString &name, const QSt
         return false;
     }
     file_ = name;
+    on_disk_ = fingerprint(project);
     canvas_->select(-1);
     changed();
     canvas_->fit();
@@ -492,10 +528,12 @@ QString MainWindow::suggested_name() const {
 }
 
 bool MainWindow::save_to(const QString &name) {
+    settle();
     try {
         const std::string project = document_.save();
         if (project.size() > 4000000) throw ValueError("This project is larger than the 4 MB a project file may hold. Split the artwork into smaller projects.");
         write_file(name, project);
+        on_disk_ = fingerprint(project);
     } catch (const std::exception &e) {
         say(e.what(), true);
         return false;
@@ -509,6 +547,7 @@ bool MainWindow::save_to(const QString &name) {
 }
 
 bool MainWindow::export_to(const QString &name) {
+    settle();
     if (!preview_current() || !runnable_) {
         say("Preview the current drawing first.", true);
         return false;
@@ -578,9 +617,9 @@ void MainWindow::poll() {
 void MainWindow::show_status(const Json &status) {
     // The operator's word is for the machine as it was: not for one that was connected since, or lost its work zero.
     const auto gone = [](const Json &now, const Json &before) {
-        return (bool_of(before, "connected") && !bool_of(now, "connected")) || (bool_of(now, "position_lost") && !bool_of(before, "position_lost"));
+        return bool_of(before, "connected") != bool_of(now, "connected") || number_of(now, "connections") != number_of(before, "connections") || (bool_of(now, "position_lost") && !bool_of(before, "position_lost"));
     };
-    if (gone(status, status_)) confirmed_->setChecked(false);
+    if (gone(status, status_)) withdraw();
     status_ = status;
     if (sending_ > 0) status_["commanding"] = true;
     Allowed can = allowed(status);
@@ -625,6 +664,7 @@ void MainWindow::show_status(const Json &status) {
 
 void MainWindow::send(const char *path, Json data, const std::function<void(const Json &)> &sent, const std::function<void(const Json &)> &refused) {
     ++sending_;
+    if (std::string(path) == "/api/run") withdraw();
     // What needs an idle machine waits: a second press does not add up unseen. The parts see it as "commanding".
     show_status(Json(status_));
     workstation_.command(path, std::move(data), [this, sent, refused](const Json &answer) {
@@ -637,6 +677,12 @@ void MainWindow::send(const char *path, Json data, const std::function<void(cons
         }
         poll();
     });
+}
+
+// What the operator has said of the machine as it stands: another controller, a lost position or a job makes it untrue.
+void MainWindow::withdraw() {
+    for (const char *name : {"confirmed", "setupProbeConfirmed", "levelConfirmed", "rotaryConfirmed"})
+        if (auto *said = findChild<QCheckBox *>(name)) said->setChecked(false);
 }
 
 void MainWindow::stop() {
@@ -725,6 +771,7 @@ bool MainWindow::focusNextPrevChild(bool next) {
 // Heard before whatever has the keyboard: no tool, field, menu or dialog can keep it. In this window the key then goes
 // on, and also ends the tool or the drag it would have ended. A dialog stays as it is until the machine has stopped.
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::MouseButtonPress && watched != buttons_["stop"] && qobject_cast<QAbstractButton *>(watched)) take_typed();
     if (event->type() != QEvent::KeyPress || static_cast<QKeyEvent *>(event)->key() != Qt::Key_Escape) return QMainWindow::eventFilter(watched, event);
     auto *widget = qobject_cast<QWidget *>(watched);
     // Also before the machine has said that it runs: "commanding" stays until the first status after the answer.
@@ -752,6 +799,7 @@ void MainWindow::dropEvent(QDropEvent *event) {
 
 void MainWindow::closeEvent(QCloseEvent *event) {
     if (leaving_) return event->accept();
+    settle();
     if (!may_discard()) return event->ignore();
     QStringList drafts;
     for (const auto &unsaved : drafts_)
@@ -766,6 +814,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return event->ignore();
     if (running) workstation_.stop(nullptr);
     leaving_ = true;
+    emit editor_->leaving();
     timer_->stop();
     save_layout();
     event->accept();

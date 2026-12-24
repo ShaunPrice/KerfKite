@@ -10,6 +10,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "http.hpp"
 #include "kerfkite/json.hpp"
@@ -38,6 +39,11 @@ struct Options {
 
 using Route = std::function<http::Response(const http::Request &)>;
 
+// The most bytes of /api/simulate's binary body, application/vnd.kerfkite.stock-v1: 200,000 segments
+// (studio/static/stock-wire.js), and one byte more.
+const char *const kStockMedia = "application/vnd.kerfkite.stock-v1";
+const size_t kStockBinary = 76 + 200000 * 56 + 1;
+
 // What the routes shared by Studio's servers need of the server they join: the workstation (Studio) and the
 // hosted editor (WebApp) both answer the design routes, the machine profiles and job generation.
 class RouteTable {
@@ -55,8 +61,9 @@ public:
 
     // The answer to one request: the workstation's checks, then the route.
     http::Response handle(const http::Request &request);
-    // The largest body a request may carry.
-    size_t body_limit(const http::Request &request) const;
+    // The largest body a request may carry; one without the session's token, which any web page can have the browser
+    // send, is read without it.
+    http::Allowance body_limit(const http::Request &request) const;
 
     const std::string &token() const { return token_; }
     Device &device() { return device_; }
@@ -85,6 +92,11 @@ private:
     std::shared_ptr<StepExchange> step_;
     std::map<std::string, Route> routes_;
 };
+
+// Serves the workstation until the program is told to end (Ctrl+C, a log-out, a service being stopped). The machine is
+// stopped then, before anything else: a controller left to itself would finish what it holds, spindle or beam on.
+// With with_input, also when the program's input ends, as it does when the launcher that holds its other end is gone.
+void serve_until_told(Studio &studio, http::Server &server, bool with_input = false);
 
 // ---- helpers shared by the routes -----------------------------------------------------------------------
 
@@ -118,6 +130,9 @@ void add_machine_routes(Studio &studio);
 // queue, or else now. still_wanted refuses, with the controller held, what was asked for before a stop.
 unsigned stops_before(Studio &studio, const http::Request &request);
 void still_wanted(Studio &studio, unsigned stops);
+// A probing program for a Grbl-family controller, begun as every job is: a macro may have left another work
+// coordinate system or inverse-time feed behind, or the spindle on, and work zero is set in G54.
+std::vector<std::string> in_known_modes(const std::vector<std::string> &lines);
 // Solid features of kind step: tessellated through the add-on, after cad_exchange.step_manifold's checks.
 void use_step_mesher(const std::shared_ptr<StepExchange> &step);
 

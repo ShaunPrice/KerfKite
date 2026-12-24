@@ -76,7 +76,9 @@ private:
     bool act(const std::function<void()> &change);  // a change of the drawing; a refusal goes to the message line
     void changed();
     void say(const QString &text, bool error = false);
+    void settle();
     bool may_discard();
+    bool changed_elsewhere() const;  // the project's file, since it was read or written here
     QString suggested_name() const;
     bool load(const std::string &project, const QString &file, const QString &opened);
     bool preview_current() const { return !preview_.is_null() && previewed_ == document_.revision(); }
@@ -89,12 +91,14 @@ private:
     void run();
     void use_real_machine();
     void stop();
+    void withdraw();
     void stop_within_reach();  // a dialog that has the window shut out must not keep STOP from a moving machine
 
     Workstation &workstation_;
     Document document_;
     Store store_;
     QString file_, program_ = "KerfKite";
+    QByteArray on_disk_;  // what the file held then
     Json status_ = Json::object(), preview_, request_;
     unsigned long long previewed_ = 0;
     bool polling_ = false, leaving_ = false, escaping_ = false, previewing_ = false, runnable_ = false, again_with_ports_ = false;

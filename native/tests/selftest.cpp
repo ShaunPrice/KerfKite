@@ -252,6 +252,43 @@ static double to_walls(const json &contours, double px, double py) {
     return nearest;
 }
 
+// The passes a depth of cut is taken in: as many as it holds steps, and none twice for a quotient a hair over.
+static void depth_passes() {
+    for (const auto &given : std::vector<std::array<double, 3>>{{2.1, 0.7, 3}, {9.8, 0.7, 14}, {4.2, 0.3, 14}, {1.2, 0.5, 3}, {1, 0.1, 10}, {0.9, 0.3, 3}, {2.101, 0.7, 4}}) {
+        json project = json::parse(R"({"mode":"router","width":100,"height":100,"feed":600,"power":1000,"paths":[[[10,10],[20,10]]]})");
+        project["depth"] = given[0], project["step"] = given[1];
+        const Job job = generate(project);
+        std::string last;
+        std::size_t passes = 0;
+        bool deeper = true;
+        for (const std::string &line : job.lines)
+            if (line.rfind("G1 Z", 0) == 0) deeper = deeper && line != last, last = line, ++passes;
+        expect(passes == static_cast<std::size_t>(given[2]) && deeper, "the passes of a depth of " + text::repr(given[0]) + " in steps of " + text::repr(given[1]));
+        take_own_rules();
+    }
+}
+
+// A hatch draws each of its rows once: a height that is a whole number of rows does not repeat the last.
+static void hatch_rows() {
+    for (const auto &given : std::vector<std::array<double, 3>>{{31.9, 9.3, 0}, {49.1, 11.1, 0}, {10, 10, 0}, {31.2, 9.3, 90}}) {
+        json project = json::parse(R"({"mode":"laser","operation":"fill","width":100,"height":100,"feed":1000,"power":500,"interval":0.1})");
+        const double low = given[0], high = given[0] + given[1];
+        project["hatch_angle"] = given[2];
+        project["paths"] = given[2] == 0 ? json::array({json::array({json::array({10, low}), json::array({20, low}), json::array({20, high}), json::array({10, high}), json::array({10, low})})})
+                                         : json::array({json::array({json::array({low, 10}), json::array({high, 10}), json::array({high, 20}), json::array({low, 20}), json::array({low, 10})})});
+        const Job job = generate(project);
+        const std::size_t along = given[2] == 0 ? 1 : 0;
+        std::vector<double> rows;
+        for (const auto &path : job.prepared_paths) rows.push_back(path[0][along]);
+        std::sort(rows.begin(), rows.end());
+        bool apart = true;
+        for (std::size_t i = 1; i < rows.size(); ++i) apart = apart && std::fabs(rows[i] - rows[i - 1] - 0.1) < 1e-5;
+        expect(rows.size() == static_cast<std::size_t>(std::lround(given[1] / 0.1)) + 1 && apart && std::fabs(rows.front() - low) < 1e-5 && std::fabs(rows.back() - high) < 1e-5,
+               "the rows of a hatch " + text::repr(given[1]) + " mm high");
+        take_own_rules();
+    }
+}
+
 // Whether a point is in the pocket: inside an odd number of its contours.
 static bool in_pocket(const json &contours, double px, double py) {
     bool inside = false;
@@ -404,7 +441,7 @@ static void helical_entries() {
 
 // FNV-1a of the paths and depths carved in the generated shapes of v_carving(), recorded from x86-64 GCC.
 // Nothing in a V-carve comes from the C library but square roots, so every platform must give this value.
-static const std::uint64_t VCARVE_DIGEST = 3245276528135944660ULL;
+static const std::uint64_t VCARVE_DIGEST = 9609829322037520089ULL;
 
 // V-carving: the program, the refusals, and for generated shapes that the bit never cuts outside the
 // outline, measured with the plain distance function above, which shares no code with the core.
@@ -445,6 +482,26 @@ static void v_carving() {
     expect(matched, "the command gives a depth for every point");
     expect(carved["paths"][0][0].dump() == "[10.0,10.75]" && carved["depths"][0][0].dump() == "-0.0",
            "the first path starts at the smallest end, on the wall, at no depth: " + carved["paths"][0][0].dump() + " " + carved["depths"][0][0].dump());
+
+    // A corner that turns into a place wider than the bit cuts: the wedge between its two walls was left standing, nearly to
+    // the stock top. Round it the stock is as deep as beside a straight wall. An island has four such corners.
+    for (const char *wide : {"[[[10,10],[60,10],[60,30],[35,30],[35,55],[10,55],[10,10]]]", "[[[5,0],[65,0],[65,60],[5,60],[5,0]],[[35,30],[50,30],[50,45],[35,45],[35,30]]]"}) {
+        const json cut = operation_call("operation", json{{"op", "vcarve"}, {"paths", json::parse(wide)}, {"resolution", 0.2}, {"angle", 60.0}, {"depth", 2.0}, {"radius", 12.0}});
+        const double slope = std::tan(30 * 3.141592653589793 / 180);
+        const bool island = json::parse(wide).size() == 2;
+        double left = -1e300;
+        for (int turn = 1; turn < 18; ++turn)
+            for (const double away : {0.4, 0.8, 1.2}) {
+                // The L's wedge lies down and to the left of its corner; so does that of the island's first corner.
+                const double way = (180 + 5.0 * turn) * 3.141592653589793 / 180, x = 35 + away * std::cos(way), y = 30 + away * std::sin(way);
+                double low = 0;
+                for (std::size_t i = 0; i < cut["paths"].size(); ++i)
+                    for (std::size_t k = 0; k < cut["paths"][i].size(); ++k)
+                        low = std::min(low, cut["depths"][i][k].get<double>() + std::hypot(cut["paths"][i][k][0].get<double>() - x, cut["paths"][i][k][1].get<double>() - y) / slope);
+                left = std::max(left, low + std::min(2.0, away / slope));
+            }
+        expect(left < 0.7, std::string("the wedge at a corner is carved, ") + (island ? "an island: " : "an L: ") + std::to_string(left) + " mm left standing");
+    }
 
     // Refusals, with the reference's messages and in its order.
     const auto refusal = [&](const std::string &paths, const std::string &more) { return message<ValueError>(carve(paths, more).c_str()); };
@@ -753,7 +810,7 @@ static void rotary() {
                "G1 C57.295780 Z40.000000 X-0.500000 F10.000000000\nG0 X3.000000\nG0 X3.000000\n"
                "G0 C19.098593 Z20.000000\nG1 X-0.250000 F61.538461538\n"
                "G1 C57.295780 Z20.000000 X-0.500000 F10.125771076\n"
-               "G1 C57.295780 Z40.000000 X-1.000000 F9.996876464\nG0 X3.000000\nM5\nG94 F200.000000\n",
+               "G1 C57.295780 Z40.000000 X-1.000000 F9.996876464\nG0 X3.000000\nM5\nG94 F200.000000\nM30\n",
            "a job with depths on C for LinuxCNC, in a fixture");
     expect(relief.at("rotary").at("angle_bounds").dump() == "[19.098593171027442,57.29577951308233]" &&
                relief.at("rotary").at("radial_bounds").dump() == "[-1.0,3.0]" &&
@@ -1306,6 +1363,17 @@ static void program_imports() {
     expect(square.at("mode") == json("router") && cut.at("name") == json("Toolpath"), "posted G-code is a router drawing");
     expect(cut.at("paths").at(0).at(0) == json::array({0.0, 0.0}) && cut.at("depths").at(0).at(0) == json(-1.0), "a contour starts where the plunge ended");
     expect(square.at("presets").at(0).at("name") == json("Posted feed \xc2\xb7 300 mm/min"), "a posted feed is a preset, written as Python's {:g}");
+    // Where a laser is off it draws nothing, though it moves at a feed; a program that never states a power is drawn whole.
+    const json beam = read("part.nc", "G21 G90\nM4 S0\nG0 X0 Y0\nG1 X10 S500 F900\nG1 X20 S0\nG1 X30 S400\nM5\nG1 X40\nM4\nG1 X50\n");
+    expect(beam.at("objects").size() == 3 && beam.at("objects").at(0).at("paths").at(0) == json::parse("[[0.0, 0.0], [10.0, 0.0]]") &&
+               beam.at("objects").at(1).at("paths").at(0) == json::parse("[[20.0, 0.0], [30.0, 0.0]]") && beam.at("objects").at(2).at("paths").at(0) == json::parse("[[40.0, 0.0], [50.0, 0.0]]"),
+           "feed moves at S0 and after M5 are travel");
+    expect(read("part.nc", "G21 G90 M5\nG0 X0 Y0\nG1 X10 F900\nM3 S500\nG1 X20\n").at("objects").at(0).at("paths") == json::parse("[[[10.0, 0.0], [20.0, 0.0]]]") &&
+               read("part.nc", "G21 G90 M5\nG0 X0 Y0\nG1 X10 F900\nG1 X20\n").at("objects").at(0).at("paths").at(0).size() == 3,
+           "moves between a first M5 and M3 are travel, and a knife's program, which never starts anything, is drawn");
+    expect(read("part.nc", "G21 G90\nM3 S0\nG0 X0 Y0\nG1 X10 F900\nG1 X20\n").at("objects").at(0).at("paths").at(0).size() == 3, "a program at S0 throughout keeps its cuts");
+    expect(read("part.nc", "(T1; 3 mm)\nG21 G0 X0 Y0 ; to (the\nG1 X3 Y4 (a) F100 ; b\n").at("objects").at(0).at("paths").at(0) == json::parse("[[0.0, 0.0], [3.0, 4.0]]"),
+           "a semicolon within a comment in parentheses");
     const json inch = read("part.nc", "G0 X0 Y0\nG1 X1 Y0 F12.3456789", "in");
     expect(inch.at("objects").at(0).at("paths").at(0).at(1) == json::array({25.4, 0.0}), "motion before a units command takes the chosen unit");
     expect(inch.at("presets").at(0).at("settings").at("feed") == json(313.58024), "a feed is rounded to five places");
@@ -1388,6 +1456,54 @@ static void program_imports() {
     expect(std::fabs(pdf_objects.at(0).at("paths").at(0).at(1).at(0).get<double>() - 25.4) < 1e-12, "72 points are 25.4 mm");
     expect(page.at("pageCount") == json(1) && page.at("warnings").at(1) == json("1 \xc3\x97 text objects omitted; convert text to paths in the source."),
            "the page count and the text skipped");
+}
+
+// A DXF of these entities ("0|LINE|8|Cut|10|0|..."), after sections of its own if any; as it ends without its last marks
+// when `whole` is false.
+static std::string dxf_of(const std::string &entities, const std::string &sections = std::string(), bool whole = true) {
+    std::string text = "0|SECTION|2|HEADER|9|$INSUNITS|70|4|0|ENDSEC|" + sections + "0|SECTION|2|ENTITIES|" + entities + (whole ? "0|ENDSEC|0|EOF|" : "");
+    std::replace(text.begin(), text.end(), '|', '\n');
+    return text;
+}
+static json dxf_read(const std::string &text) {
+    return kerfkite::program_import_call("program-import", json{{"name", "a.dxf"}, {"text", text}});
+}
+
+static void dxf_details() {
+    // A whole turn is one however its angles were rounded.
+    for (const char *end : {"6.283185307179586", "6.28318530717959", "6.2831853072", "6.283185", "6.28319"}) {
+        const json path = dxf_read(dxf_of("0|ELLIPSE|8|Cut|10|0|20|0|11|20|21|0|40|0.5|41|0|42|" + std::string(end) + "|")).at("objects").at(0).at("paths").at(0);
+        expect(path.size() > 40 && path.at(0) == path.at(path.size() - 1), std::string("a whole DXF ellipse to ") + end + " is a closed curve");
+    }
+    for (const char *ends : {"50|0|51|360.0000000001|", "50|45.0000000001|51|405|", "50|0|51|359.9999|"}) {
+        const json path = dxf_read(dxf_of("0|ARC|8|Cut|10|0|20|0|40|10|" + std::string(ends))).at("objects").at(0).at("paths").at(0);
+        expect(path.size() > 40 && path.at(0) == path.at(path.size() - 1), std::string("a whole DXF arc is a closed curve: ") + ends);
+    }
+    const json most = dxf_read(dxf_of("0|ARC|8|Cut|10|0|20|0|40|10|50|0|51|359|")).at("objects").at(0).at("paths").at(0);
+    expect(most.at(0) != most.at(most.size() - 1) && most.at(1).at(1).get<double>() > 0, "a DXF arc one degree short of a turn stays open and counter-clockwise");
+    // What the drawing hides stays out, also in a block.
+    const std::string blocks = "0|SECTION|2|BLOCKS|0|BLOCK|2|Door|10|0|20|0|0|LINE|8|0|60|1|10|0|20|0|11|9|21|0|0|LINE|8|0|10|0|20|0|11|5|21|0|0|ENDBLK|0|ENDSEC|";
+    const json shown = dxf_read(dxf_of("0|INSERT|8|Cut|2|Door|10|1|20|1|0|CIRCLE|8|Cut|60|1|10|0|20|0|40|2|", blocks));
+    expect(shown.at("objects").size() == 1 && shown.at("objects").at(0).at("paths").at(0) == json::parse("[[1.0, 1.0], [6.0, 1.0]]") &&
+               shown.at("warnings").at(0) == json("Skipped DXF entities: invisible CIRCLE (1), invisible LINE (1)"),
+           "entities a DXF marks invisible are not imported, and are counted");
+    // A block on a frozen layer is hidden whole, whatever layers its parts are on; one on a layer switched off is not.
+    const std::string tables = "0|SECTION|2|TABLES|0|TABLE|2|LAYER|0|LAYER|2|Old|62|1|70|1|0|LAYER|2|Off|62|-1|70|0|0|LAYER|2|Cut|62|3|70|0|0|ENDTAB|0|ENDSEC|";
+    const std::string part = "0|SECTION|2|BLOCKS|0|BLOCK|2|Part|10|0|20|0|0|LINE|8|Cut|10|0|20|0|11|5|21|0|0|ENDBLK|0|ENDSEC|";
+    const json frozen = dxf_read(dxf_of("0|INSERT|8|old|2|Part|10|1|20|1|0|INSERT|8|Off|2|Part|10|1|20|9|", tables + part));
+    expect(frozen.at("objects").at(0).at("sourceLayer") == json("old") && frozen.at("layers").at(0).at("visible") == json(false) &&
+               frozen.at("objects").at(1).at("sourceLayer") == json("Cut") && frozen.at("layers").at(1).at("visible") == json(true),
+           "what a DXF block on a frozen layer holds is hidden with it");
+    // A polyline fitted to a spline keeps the frame it was fitted to beside the curve.
+    std::string fitted = "0|POLYLINE|8|Cut|66|1|70|4|75|6|10|0|20|0|";
+    for (const char *vertex : {"0|20|0|70|16", "5|20|10|70|16", "10|20|0|70|16", "0|20|0|70|8", "5|20|5|70|8", "10|20|0|70|8"}) fitted += "0|VERTEX|8|Cut|10|" + std::string(vertex) + "|";
+    expect(dxf_read(dxf_of(fitted + "0|SEQEND|")).at("objects").at(0).at("paths") == json::parse("[[[0.0, 0.0], [5.0, 5.0], [10.0, 0.0]]]"),
+           "the control frame of a DXF polyline fitted to a spline is not drawn");
+    const std::string line = "0|LINE|8|Cut|10|0|20|0|11|5|21|0|";
+    expect(dxf_read(dxf_of(line + "0|ARC|8|Cut|10|0|20|0|40|10|50|0|51|0|")).at("warnings").at(0) == json("Skipped DXF entities: ARC that ends where it starts (1)"),
+           "a DXF arc from an angle to itself is counted, not dropped in silence");
+    expect(dxf_read(dxf_of(line)).at("warnings").size() == 1 && dxf_read(dxf_of(line, "", false)).at("warnings").at(0).get<std::string>().find("may be missing") != std::string::npos,
+           "a DXF that was cut short says that part of it may be missing");
 }
 
 // A one-page PDF written by hand, with what a file that departs from the usual form may hold, for the core's own
@@ -1476,6 +1592,31 @@ static void pdf_own_rules() {
     PdfShape locked = plain;
     locked.trailer_extra = " /Encrypt << /Filter /Other /V 5 >>";
     expect(read(locked) == "refused: Export an unencrypted PDF for vector review", "an encrypted PDF of any kind is refused");
+    // Files made to exhaust the reader are refused: they took the memory, or the stack and with it the program.
+    const auto refused = [](const std::string &pdf) {
+        try {
+            kerfkite::program_import_call("pdf-import", json{{"content", base64_text(pdf)}});
+        } catch (const kerfkite::ValueError &error) {
+            return std::string(error.what()).find("Cannot read this PDF page") == 0;
+        }
+        return false;
+    };
+    expect(refused("%PDF-1.5\n1 0 obj\n<</Type/XRef/Size 9000000000000000000/W[0 0 0]/Root 1 0 R/Length 0>>stream\n\nendstream\nendobj\nstartxref\n9\n%%EOF\n"),
+           "a PDF cross-reference whose rows are empty");
+    std::string loop = "%PDF-1.5\n";
+    const std::string table = "xref\n0 1\n0000000000 65535 f \ntrailer\n<</Root 1 0 R/XRefStm ";
+    loop += table + std::to_string(9 + table.size() + 4 + 1) + ">>\n" + table + " 9>>\nstartxref\n9\n%%EOF\n";
+    expect(loop.compare(9 + table.size() + 4 + 1, 4, "xref") == 0 && refused(loop), "two PDF cross-reference tables that name each other as hidden");
+    std::string chain = "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n", places = "0000000009 00000 n \n";
+    for (int i = 2; i < 30000; ++i) {
+        char place[24];
+        std::snprintf(place, sizeof place, "%010zu 00000 n \n", chain.size());
+        places += place;
+        chain += std::to_string(i) + " 0 obj\n<</Length " + std::to_string(i + 1) + " 0 R>>stream\nx\nendstream\nendobj\n";
+    }
+    const std::string chained = std::to_string(chain.size());
+    expect(refused(chain + "xref\n0 30000\n0000000000 65535 f \n" + places + "trailer\n<</Size 30000/Root 1 0 R>>\nstartxref\n" + chained + "\n%%EOF\n"),
+           "PDF streams whose lengths wait for one another");
     kerfkite::set_reference_rules(true);
     const std::string declined = read(longer);
     kerfkite::set_reference_rules(false);
@@ -1835,9 +1976,9 @@ int main() {
     // Probe levelling: a plan over the job, a tilted plane as the probed surface, and the job following it.
     const json plan = probe_plan(json{{"bounds", job.bounds}, {"width", 100}, {"height", 50}, {"zero", true}});
     expect(plan["grid"] == json::parse(R"({"x0":8.0,"y0":8.0,"dx":7.25,"dy":8.0,"columns":3,"rows":4})"), "the probe grid");
-    expect(plan["lines"].size() == 4 + 3 * 12 + 1 && plan["lines"][2] == "M5" && plan["lines"][4] == "G0 X8.000 Y8.000" &&
-               plan["lines"][5] == "G38.2 Z-1.000 F25.0" && plan["lines"][6] == "G10 L20 P1 Z0.000" &&
-               plan["lines"][8] == "G0 X15.250 Y8.000" && plan["order"][3] == json::parse("[2,1]"),
+    expect(plan["lines"].size() == 7 + 3 * 12 + 1 && plan["lines"][4] == "G54" && plan["lines"][5] == "M5" && plan["lines"][7] == "G0 X8.000 Y8.000" &&
+               plan["lines"][8] == "G38.2 Z-1.000 F25.0" && plan["lines"][9] == "G10 L20 P1 Z0.000" &&
+               plan["lines"][11] == "G0 X15.250 Y8.000" && plan["order"][3] == json::parse("[2,1]"),
            "the probing program");
     json reports = json::array();
     for (const json &point : plan["points"]) {
@@ -1864,6 +2005,8 @@ int main() {
     }
 
     self_crossing();
+    depth_passes();
+    hatch_rows();
     helical_entries();
     v_carving();
     circuit_boards();
@@ -1876,6 +2019,7 @@ int main() {
     solid_histories();
     cad_scripts();
     program_imports();
+    dxf_details();
     pdf_own_rules();
     bundle_imports();
     surfaces();

@@ -69,9 +69,21 @@ final class DraftLibrary {
             throw new IllegalArgumentException("Use a project name of 1–100 characters.");
         return name;
     }
+    /** The name a workstation's document gives, cut as the web editor cuts it: no name keeps a project out. */
+    static String imported(Object given){
+        String name=given instanceof String?((String)given).replaceAll("\\p{Cntrl}"," ").trim():"";
+        return name.isEmpty()?"Imported project":name.substring(0,Math.min(name.length(),100)).trim();
+    }
     void delete(Entry entry, Entry replacement) throws IOException{
         if(entry.id.equals(replacement.id))throw new IllegalArgumentException("Choose another project first.");
         commit(index.edit().remove(PREFIX+entry.id).putString(ACTIVE,replacement.id));
+        file(entry.id).delete();
+    }
+    /** Takes out a project that cannot be opened. */
+    void discard(Entry entry) throws IOException{
+        SharedPreferences.Editor change=index.edit().remove(PREFIX+entry.id);
+        if(entry.id.equals(index.getString(ACTIVE,null)))change.remove(ACTIVE);
+        commit(change);
         file(entry.id).delete();
     }
     private static void commit(SharedPreferences.Editor editor) throws IOException{

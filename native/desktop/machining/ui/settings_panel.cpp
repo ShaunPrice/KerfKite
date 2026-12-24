@@ -29,7 +29,7 @@ const struct NumberRow {
     {"feed", "Feed \xc2\xb7 mm/min", 1, 10000, 50, false},
     {"power", "Spindle RPM", 1, 100000, 100, false},
     {"depth", "Depth \xc2\xb7 mm", .01, 50, .1, false},
-    {"step", "Step down \xc2\xb7 mm", .01, 10, .1, false},
+    {"step", "Step down \xc2\xb7 mm", .01, 50, .1, false},
     {"safe", "Clearance Z \xc2\xb7 mm", .1, 100, .1, false},
     {"plunge", "Plunge \xc2\xb7 mm/min", 1, 1000, 10, false},
     {"drill_peck", "Peck depth \xc2\xb7 mm (0 for one plunge)", 0, 50, .1, false},

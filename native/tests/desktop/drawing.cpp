@@ -98,6 +98,14 @@ void shapes_and_canvas() {
     b.editor().act([&] { d.set("feed", 700); });
     b.let_go(40, 50);
     CHECK(near(d.bounds(0), {0, 20, 80, 60}));
+    b.mouse(QEvent::MouseMove, 80, 60, Qt::NoButton, Qt::NoButton);  // and its handles are where it is again
+    CHECK(b.canvas()->cursor().shape() == Qt::SizeBDiagCursor);
+    b.press_at(0, 30);  // another choice made with the button held ends the drag
+    b.move_to(40, 50);
+    b.editor().select({});
+    b.let_go(40, 50);
+    CHECK(near(d.bounds(0), {0, 20, 80, 60}) && b.editor().selected() < 0);
+    b.editor().select({0});
     b.press_at(0, 30);  // a hand that shakes moves nothing
     b.move_to(0.2, 30.1);
     b.let_go(0.2, 30.1);
@@ -496,6 +504,37 @@ void layers_and_properties() {
     CHECK(b.find<QLabel>("propertyMachining")->text() == "pocket · feed 77 mm/min · router");
     b.press("propertyCAM");
     CHECK(d.number("feed") == 77 && d.setting("operation") == Json("pocket"));
+    // Set up for another machine: the work area stays this one's, and assigning the settings again puts the object right.
+    b.press("assignOperation");
+    b.editor().act([&] { d.set("width", 200), d.set("protocol", "fluidnc"), d.set("feed", 500); });
+    b.press("propertyCAM");
+    CHECK(d.number("width") == 200 && d.setting("protocol") == Json("fluidnc") && d.number("feed") == 77);
+    b.press("assignOperation");
+    CHECK(d.objects().at(0).at("operationSettings").at("width") == Json(200) && d.objects().at(0).at("operationSettings").at("protocol") == Json("fluidnc"));
+}
+
+// Lettering has depths too, but the same one everywhere unless it is tilted.
+void lettering_is_resized() {
+    Drawing b;
+    const auto put = [&](const char *depths) {
+        b.editor().act([&] {
+            b.document().edit([&](Document::Parts &parts) {
+                parts.objects = Json::parse(std::string(R"([{"name":"Text","textOptions":{"textValue":"L"},"paths":[[[20,20],[80,20],[80,50],[20,20]]],"depths":)") + depths + "}]");
+            });
+        });
+        b.editor().select({0});
+    };
+    put("[[-2,-2,-2,-2]]");
+    b.close_up(0, 0, 120);
+    CHECK(b.find<QDoubleSpinBox>("object_w")->isEnabled());
+    b.set("object_w", 40);
+    CHECK(near(b.document().bounds(0), {20, 20, 60, 50}));
+    b.drag(60, 50, 100, 90);
+    CHECK(near(b.document().bounds(0), {20, 20, 100, 90}) && b.document().objects().at(0).at("depths") == Json::parse("[[-2,-2,-2,-2]]"));
+    put("[[-2,-5,-5,-2]]");
+    CHECK(!b.find<QDoubleSpinBox>("object_w")->isEnabled());
+    b.drag(80, 50, 100, 90);
+    CHECK(near(b.document().bounds(0), {20, 20, 80, 50}) && b.says("has depths for its size"));
 }
 
 // Escape ends a tool or a drag, and stops a machine that runs whatever else it ended.
@@ -531,6 +570,38 @@ void escape_stops() {
 }
 
 // 100,000 points: a drag only moves what is dragged, and the frames keep up with the hand.
+void vast() {
+    // A bed of any size, as a damaged file may give it, is drawn at once: its grid ends where Studio does.
+    Drawing b;
+    b.document().load(R"({"format": "pi-cnc-studio/1", "objects": [], "settings": {"width": 1e11, "height": 1e11}})");
+    b.canvas()->refresh();
+    b.canvas()->fit();
+    QElapsedTimer timer;
+    timer.start();
+    b.canvas()->grab();
+    CHECK(timer.elapsed() < 5000);
+}
+
+// The roughing of a relief: each pass has its depth where it is.
+void depths_keep_their_size() {
+    Drawing b;
+    b.editor().act([&] {
+        b.document().edit([](Document::Parts &parts) {
+            parts.objects = Json::parse(R"([{"name":"Relief roughing","paths":[[[20,20],[80,20],[80,50]]],"depths":[[-1,-2,-3]]}])");
+        });
+    });
+    b.close_up(0, 0, 120);
+    b.click(50, 20);
+    CHECK(b.editor().selected() == 0 && !b.find<QDoubleSpinBox>("object_w")->isEnabled() && b.find<QDoubleSpinBox>("object_x")->isEnabled());
+    b.drag(80, 50, 100, 90);
+    CHECK(near(b.document().bounds(0), {20, 20, 80, 50}) && b.says("has depths for its size"));
+    b.set("shapeW", 90);
+    b.press("scale");
+    CHECK(near(b.document().bounds(0), {20, 20, 80, 50}) && b.says("has depths for its size"));
+    b.set("object_x", 30);
+    CHECK(near(b.document().bounds(0), {30, 20, 90, 50}));
+}
+
 void large() {
     Drawing b;
     Document &d = b.document();
@@ -584,6 +655,8 @@ void large() {
 
 void test_drawing() {
     shapes_and_canvas();
+    depths_keep_their_size();
+    lettering_is_resized();
     gears_and_polygons();
     rotation();
     several();
@@ -592,5 +665,6 @@ void test_drawing() {
     outlines();
     layers_and_properties();
     escape_stops();
+    vast();
     large();
 }

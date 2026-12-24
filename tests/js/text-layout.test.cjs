@@ -48,3 +48,19 @@ test('finite values, option bounds and path budgets are enforced',()=>{
  assert.throws(()=>layout.warp([[[0,0],[NaN,1]]]),/finite/);
  assert.throws(()=>layout.warp([Array.from({length:100001},(_,i)=>[i%2,0])]),/too many vertices/);
 });
+test('contours that overlap are joined, holes stay and the rest is left alone',()=>{
+ const box=(x,y,w,h,turn=false)=>{const p=[[x,y],[x,y+h],[x+w,y+h],[x+w,y]];if(turn)p.reverse();return [...p,p[0]];};
+ const area=paths=>paths.reduce((sum,path)=>sum+path.slice(1).reduce((part,[x,y],i)=>part+(x*path[i][1]-path[i][0]*y)/2,0),0);
+ const apart=[box(0,0,4,4),box(1,1,2,2,true),box(6,0,3,3)];
+ assert.equal(layout.joined(apart),apart);
+ const crossed=layout.joined([box(0,2,10,2),box(4,0,2,6)]);
+ assert.equal(crossed.length,1);close(area(crossed),28);assert.deepEqual(crossed[0][0],crossed[0].at(-1));
+ const within=layout.joined([box(0,0,10,10),box(2,2,3,3)]);
+ assert.equal(within.length,1);close(area(within),100);
+ const beside=layout.joined([box(0,0,5,5),box(5,1,5,3)]);  // a side shared in part
+ assert.equal(beside.length,1);close(area(beside),40);
+ const holed=layout.joined([box(0,0,10,10),box(2,2,6,6,true),box(4,1,2,8)]);  // a bar across the hole of a ring
+ assert.equal(holed.length,3);close(area(holed),100-36+12);
+ const itself=layout.joined([[...box(0,0,4,4),...box(2,2,4,4),[0,0]]]);  // one contour that runs over itself
+ assert.equal(itself.length,1);close(area(itself),28);
+});

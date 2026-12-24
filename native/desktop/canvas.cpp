@@ -10,6 +10,7 @@
 
 #include "drawing/core/layers.hpp"
 #include "drawing/core/rotation.hpp"
+#include "drawing/core/shapes.hpp"
 
 namespace kerfkite {
 namespace desktop {
@@ -59,6 +60,7 @@ void Canvas::set_lines(Drawn &shape, const Json &paths) {
 
 void Canvas::refresh() {
     if (drag_ != Drag::View) drag_ = Drag::None;
+    begun_ = false;  // the selection is where the drawing now has it, not where a drag had taken it
     live_.clear();
     shapes_.clear();
     const Json &objects = document_.objects(), rows = document_.layers();
@@ -94,6 +96,7 @@ void Canvas::select(int index) {
 }
 
 void Canvas::select(std::vector<size_t> indexes) {
+    cancel_drag();  // what was dragged is not what is chosen now
     selection_ = std::move(indexes);
     selection_changed();
 }
@@ -247,8 +250,9 @@ void Canvas::paint_still(QPainter &painter) const {
     for (const double next : {5.0, 10.0, 50.0, 100.0, 500.0})
         if (step * scale_ < 12) step = next;
     painter.setPen(QPen(QColor("#dfe8ec"), 1));
-    for (double x = step; x < width; x += step) painter.drawLine(to_screen(x, 0), to_screen(x, height));
-    for (double y = step; y < height; y += step) painter.drawLine(to_screen(0, y), to_screen(width, y));
+    // To the 2000 mm Studio works with: a file may give any size of bed.
+    for (double x = step; x < std::min(width, 2000.0); x += step) painter.drawLine(to_screen(x, 0), to_screen(x, height));
+    for (double y = step; y < std::min(height, 2000.0); y += step) painter.drawLine(to_screen(0, y), to_screen(width, y));
     painter.setPen(QPen(QColor("#8fa3ad"), 1));
     painter.drawRect(stock);
     painter.setPen(QColor("#5a6b74"));
@@ -513,6 +517,7 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         const Json &object = document_.objects().at(selection_.back());
         if (handle.drag == Drag::Resize && object.contains("gear")) return emit said("Change the selected gear module in Properties to resize it.", true);
         if (handle.drag == Drag::Resize && object.contains("surface")) return emit said("Use relief setup for this object.", true);
+        if (handle.drag == Drag::Resize && has_depths_for_its_size(object)) return emit said("This object has depths for its size. Make it again at the size you want.", true);
         if (handle.drag == Drag::Turn) emit said("Drag to rotate; Shift snaps to 15°. Escape cancels.", false);
         if (handle.drag == Drag::Pivot) emit said("Drag pivot; double-click resets it to centre.", false);
         return begin(handle, world);

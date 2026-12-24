@@ -125,6 +125,11 @@ void joinery() {
     CHECK(b.says("V inlay added") && b.document().objects().size() == 7 && own(b, 6).at("operation") == Json("vcarve") && own(b, 6).contains("v_start_depth"));
     picture(b, "surfaces-joinery", "inlayKind");
 
+    // An outline that cannot be offset has no plug: the stock is not cleared away in its place.
+    draw(b, R"([{"name":"Bow tie","paths":[[[20,20],[60,60],[60,20],[20,60],[20,20]]]}])");
+    b.press("inlayMake");
+    CHECK(b.says("Repair self-crossing") && b.document().objects().size() == 1);
+
     // Two brackets nest into each other when they may be turned.
     draw(b, R"([{"name":"A","paths":[[[100,100],[160,100],[160,120],[120,120],[120,160],[100,160],[100,100]]]},
                 {"name":"B","paths":[[[250,100],[310,100],[310,120],[270,120],[270,160],[250,160],[250,100]]]}])");
@@ -353,10 +358,21 @@ void rotary() {
     CHECK(b.until([&] { return shown(b, "rotaryStatus").contains("Submitted"); }) && idle(b));
     CHECK(b.until([&] { return number_of(b.editor().status(), "progress") == 100; }, 60000) && !b.find<QCheckBox>("rotaryConfirmed")->isChecked());
     CHECK(b.until([&] { return b.find<QCheckBox>("rotaryConfirmed")->isEnabled(); }));
+    // What was said of the machine is not for the one connected since, however short the time between them was.
+    b.find<QCheckBox>("rotaryConfirmed")->setChecked(true);
+    b.find<QCheckBox>("confirmed")->setChecked(true);
+    const double before = number_of(b.editor().status(), "connections");
+    b.workstation.command("/api/disconnect", Json::object(), nullptr);
+    b.workstation.command("/api/connect", Json{{"port", "simulator"}, {"protocol", string_of(b.document().settings(), "protocol")}}, nullptr);
+    CHECK(b.until([&] { return number_of(b.editor().status(), "connections") == before + 1; }));
+    CHECK(!b.find<QCheckBox>("rotaryConfirmed")->isChecked() && !b.find<QCheckBox>("confirmed")->isChecked());
+    CHECK(b.until([&] { return b.find<QCheckBox>("rotaryConfirmed")->isEnabled(); }));
     b.find<QCheckBox>("rotaryConfirmed")->setChecked(true);
     b.find<QCheckBox>("confirmed")->setChecked(true);
     b.press("run");
     CHECK(b.says("Job sent") && idle(b));
+    // Its tick names the work zero, and is for one job as the other is.
+    CHECK(!b.find<QCheckBox>("rotaryConfirmed")->isChecked());
     // The ordinary preview is the flat job again.
     CHECK(previewed(b) && !b.editor().preview().contains("rotary") && !view->isVisible() && !b.button("rotaryExport")->isEnabled());
     b.press("connect");
@@ -411,6 +427,12 @@ void tiles() {
     CHECK(idle(b));
     b.press("tile_run_0_0");
     CHECK(b.said().contains("Tick the check that work zero") && !bool_of(b.editor().status(), "active"));
+    // Never cut level while the probed surface is to be followed.
+    b.find<QCheckBox>("levelUse")->setChecked(true);
+    b.find<QCheckBox>("confirmed")->setChecked(true);
+    b.press("tile_run_0_0");
+    CHECK(b.says("cannot follow a probed surface") && !b.find<QCheckBox>("confirmed")->isChecked() && !bool_of(b.editor().status(), "active"));
+    b.find<QCheckBox>("levelUse")->setChecked(false);
     b.find<QCheckBox>("confirmed")->setChecked(true);
     b.press("tile_run_0_0");
     CHECK(b.says("Tile column 1, row 1 submitted") && !b.find<QCheckBox>("confirmed")->isChecked());

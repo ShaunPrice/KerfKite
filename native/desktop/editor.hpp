@@ -105,6 +105,8 @@ signals:
     void preview_changed();
     void status_changed();
     void document_replaced();  // another project was opened, or a new one begun
+    void settling();           // what a part still holds back of what was typed goes into the drawing now
+    void leaving();            // the window was closed: what is not saved is left on purpose
 };
 
 // Helpers every part uses.

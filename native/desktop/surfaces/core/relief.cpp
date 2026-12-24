@@ -85,6 +85,7 @@ Json relief_request(const ReliefRequest &ask, const Json &settings, bool stl, co
 Change add_relief(const Drawing &drawing, const std::string &file, const Json &answer, const Json &solid_link) {
     check_place(answer.at("paths"), drawing.settings, "Relief exceeds the work area.");
     Json object = Json::object();
+    object["designLayerId"] = drawing.layer;
     object["name"] = "Relief · " + file;
     object["paths"] = answer.at("paths");
     object["depths"] = answer.at("path_depths");
@@ -132,7 +133,8 @@ Change add_roughing(const Drawing &drawing, const std::string &file, const Json 
     settings["operation"] = "line";
     settings["tool_diameter"] = ask.tool;
     settings["stepover"] = ask.stepover;
-    settings["depth"] = settings["step"] = rounded(-lowest, 3);
+    // Rounded up: a step a hair under the deepest pass would cut every pass twice.
+    settings["depth"] = settings["step"] = std::max(.01, std::ceil(-lowest * 1000 - 1e-6) / 1000);
     settings["tool_id"] = numbers.next();
     settings["tool_name"] = "Roughing · " + plain(ask.tool) + " mm flat";
     settings["tool_shape"] = "flat";

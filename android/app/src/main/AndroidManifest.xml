@@ -4,9 +4,13 @@
  <uses-permission android:name="android.permission.CAMERA"/>
  <uses-feature android:name="android.hardware.camera" android:required="false"/>
  <application android:networkSecurityConfig="@xml/pendant_network" android:icon="@mipmap/ic_launcher" android:label="@string/app_label" android:theme="@style/AppTheme" android:allowBackup="false">
-  <activity android:name=".PendantActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+  <!-- configChanges: a phone that is turned, folded or set to the dark theme lays the screen out again and keeps it.
+       Started again it would lose the pairing, and Stop with it, or the dimensions being typed. -->
+  <activity android:name=".PendantActivity" android:exported="false" android:windowSoftInputMode="adjustResize"
+   android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|colorMode|fontWeightAdjustment"/>
   <activity android:name=".ScanActivity" android:exported="false"/>
-  <activity android:name=".WorkshopActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+  <activity android:name=".WorkshopActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
+   android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|colorMode|fontWeightAdjustment">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
  </application>

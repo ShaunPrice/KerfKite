@@ -15,18 +15,25 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <istream>
 #include <memory>
 #include <mutex>
+#include <ostream>
+#include <streambuf>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "child_process.hpp"
 #include "design_extra.hpp"
 #include "kerfkite/errors.hpp"
 #include "http.hpp"
 #include "key_order.hpp"
+#include "mcp.hpp"
 #include "kerfkite/json.hpp"
 #include "phone_monitor.hpp"
 #include "step_exchange.hpp"
@@ -308,17 +315,24 @@ void stop_comes_first() {
     run["project"] = std::move(project);
     const auto lines = [&] { return parsed(client.get("/api/status")).at("log").size(); };
     for (const char *path : {"/api/run", "/api/arm"}) {
-        // The stop comes at a different part of the calculation in each turn, by how long this computer takes for it.
-        const auto begun = std::chrono::steady_clock::now();
-        CHECK(client.post(path, run).status == 200);
-        const std::chrono::duration<double> whole = std::chrono::steady_clock::now() - begun;
+        // The stop comes at a different part of the calculation in each turn, by how long this computer took for the last
+        // that went through: a first one can take many times as long as the others.
+        std::chrono::duration<double> whole{0};
+        const auto timed = [&] {
+            const auto begun = std::chrono::steady_clock::now();
+            http::Response answer = client.post(path, run);
+            if (answer.status == 200) whole = std::chrono::steady_clock::now() - begun;
+            return answer;
+        };
+        CHECK(timed().status == 200);
         CHECK(client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200 && idle(client));
         int refused = 0;
-        for (int turn = 0; turn < 24 && refused < 3; ++turn) {
+        for (int turn = 0; turn < 60 && refused < 3; ++turn) {
             const size_t log = lines();
+            const auto wait = whole * (turn % 6 + 1) / 8.0;
             http::Response started;
-            std::thread asked([&] { started = client.post(path, run); });
-            std::this_thread::sleep_for(whole * (turn % 6 + 1) / 8.0);
+            std::thread asked([&] { started = timed(); });
+            std::this_thread::sleep_for(wait);
             CHECK(client.get("/api/status").status == 200 && client.post("/api/command", Json::parse(R"({"action": "reset"})")).status == 200);
             asked.join();
             CHECK(parsed(client.get("/api/status")).at("active") == Json(false));
@@ -479,6 +493,7 @@ void phone_start() {
         Json action = Json::object();
         action["action"] = "start";
         action["control_epoch"] = epoch;
+        action["as_of"] = phone_state.at("as_of");
         phone_status = phone("POST", "/api/action", action.dump()).status;
     });
     check["arm_id"] = arm_id;
@@ -503,7 +518,9 @@ void phone_start() {
     const size_t ran = parsed(client.get("/api/status")).at("log").size();
     Json action = Json::object();
     action["action"] = "start";
-    action["control_epoch"] = parsed(phone("GET", "/api/status", "")).at("control_epoch");
+    const Json fresh = parsed(phone("GET", "/api/status", ""));
+    action["control_epoch"] = fresh.at("control_epoch");
+    action["as_of"] = fresh.at("as_of");
     const http::Response expired = phone("POST", "/api/action", action.dump());
     CHECK(expired.status == 400);
     CHECK(parsed(client.get("/api/status")).at("log").size() == ran);
@@ -530,7 +547,9 @@ struct Phone {
         if (paired) r.headers.emplace_back("authorization", bearer);
         return studio.monitor().handle(r);
     }
-    http::Response post(const std::string &path, const Json &body, bool paired = true) {
+    // As the phone does, for a status that it has just read, unless the test says of which.
+    http::Response post(const std::string &path, Json body, bool paired = true) {
+        if (body.contains("control_epoch") && !body.contains("as_of")) body["as_of"] = studio.jobs().now();
         http::Request r = request("POST", path, body.dump());
         if (paired) r.headers.emplace_back("authorization", bearer);
         return studio.monitor().handle(r);
@@ -735,12 +754,13 @@ void phone_jobs() {
         const std::string arm_id = parsed(armed).contains("arm_id") ? text_value(parsed(armed).at("arm_id")) : std::string();
         http::Request look = request("GET", "/api/status");
         look.headers.emplace_back("authorization", bearer);
-        const std::string epoch = text_value(parsed(studio.monitor().handle(look)).at("control_epoch"));
+        const Json seen_by_phone = parsed(studio.monitor().handle(look));
         std::atomic<int> status{0};
         std::thread phone([&] {
             Json body = Json::object();
             body["action"] = "start";
-            body["control_epoch"] = epoch;
+            body["control_epoch"] = seen_by_phone.at("control_epoch");
+            body["as_of"] = seen_by_phone.at("as_of");
             http::Request r = request("POST", "/api/action", body.dump());
             r.headers.emplace_back("authorization", bearer);
             status = studio.monitor().handle(r).status;
@@ -877,6 +897,50 @@ void pendant_actions() {
     CHECK(pendant(Json::parse(R"({"action": "zero"})"), "1d6b7c1e-0f3a-4c5b-8d2e-7a9b0c1d2e35").status == 400);
 }
 
+// The network delivers what a phone sent before its link was lost when the link comes back, long after the phone has
+// said that it failed. A Stop is always done; what may move the machine only for a status of the last seconds.
+void late_from_the_phone() {
+    std::atomic<double> now{100};
+    Options o = options();
+    o.clock = [&now] { return now.load(); };
+    Studio studio(o);
+    Phone phone(studio);
+    int sent = 0;
+    const auto at_age = [&](const char *path, Json body, double age) {
+        const Json seen = parsed(phone.get("/api/status"));
+        body["request_id"] = "0b8f6a3e-8f5d-4a59-9a39-6b1f0a2d7d" + std::to_string(10 + sent++);
+        body["control_epoch"] = seen.at("control_epoch");
+        body["as_of"] = seen.contains("as_of") ? seen.at("as_of") : Json(now.load());
+        now = now + age;
+        return phone.post(path, body);
+    };
+    const Json jog = Json::parse(R"({"action": "jog", "axis": "X", "distance": 1, "feed": 1000})");
+    CHECK(at_age("/api/pendant", jog, 5).status == 200);
+    CHECK(idle(phone.client));
+    const auto lines = [&] { return parsed(phone.client.get("/api/status")).at("log").size(); };
+    const size_t before = lines();
+    CHECK_TEXT(error_of(at_age("/api/pendant", jog, 7)), "too late");
+    CHECK_TEXT(error_of(at_age("/api/pendant", Json::parse(R"({"action": "home"})"), 60)), "too late");
+    CHECK_TEXT(error_of(at_age("/api/pendant", Json::parse(R"({"action": "zero"})"), -7)), "too late");
+    // From an app or a page that does not say it, nobody knows.
+    Json silent = jog;
+    silent["request_id"] = "0b8f6a3e-8f5d-4a59-9a39-6b1f0a2d7d99";
+    silent["control_epoch"] = phone.epoch();
+    silent["as_of"] = Json();
+    CHECK_TEXT(error_of(phone.post("/api/pendant", silent)), "too late");
+    silent.erase("as_of");
+    silent["request_id"] = "0b8f6a3e-8f5d-4a59-9a39-6b1f0a2d7d98";
+    http::Request older = request("POST", "/api/pendant", silent.dump());
+    older.headers.emplace_back("authorization", phone.bearer);
+    CHECK_TEXT(error_of(studio.monitor().handle(older)), "older than Studio");
+    CHECK(lines() == before);
+    studio.jobs().arm(std::vector<std::string>(60, "M5"), nullptr, false);
+    CHECK_TEXT(error_of(at_age("/api/action", Json::parse(R"({"action": "start"})"), 7)), "too late");
+    CHECK(phone.armed());
+    CHECK_TEXT(error_of(at_age("/api/action", Json::parse(R"({"action": "resume"})"), 7)), "too late");
+    CHECK(at_age("/api/action", Json::parse(R"({"action": "stop"})"), 600).status == 200);
+}
+
 void pairing_routes() {
     Studio studio(options());
     Client{studio}.post("/api/connect", Json::parse(R"({"port": "simulator"})"));
@@ -1009,6 +1073,38 @@ std::string relay_program;
 
 std::string round_trip(int port, const std::string &raw);
 
+// A stand-in for the relay: slow to start, and gone soon after.
+void relay_that_ends() {
+#ifndef _WIN32
+    const std::filesystem::path script = std::filesystem::temp_directory_path() / ("kerfkite-relay-" + std::to_string(::getpid()) + ".sh");
+    std::ofstream(script) << "#!/bin/sh\nsleep 1\necho fingerprint " << std::string(64, 'a') << "\necho port 9\nsleep 0.5\n";
+    std::filesystem::permissions(script, std::filesystem::perms::owner_all);
+    Options o = options();
+    o.pendant_tls = script.string();
+    Studio studio(o);
+    const auto stop_takes = [&] {
+        const auto begun = std::chrono::steady_clock::now();
+        CHECK(studio.monitor().handle(request("POST", "/api/action", R"({"action": "stop"})")).status == 401);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
+    };
+    // Whatever the workstation does about pairing meanwhile, a phone's request is looked at.
+    std::string first;
+    std::thread enabling([&] { first = studio.monitor().enable().at("token").get<std::string>(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(stop_takes() < 0.4);
+    enabling.join();
+    // The relay has ended by itself: no phone can reach the pairing, so it is off, and can be switched on again.
+    const auto ends = std::chrono::milliseconds(1000);
+    std::this_thread::sleep_for(ends);
+    CHECK(studio.monitor().info().at("enabled") == Json(false));
+    CHECK(studio.monitor().enable().at("token") != Json(first));
+    std::this_thread::sleep_for(ends);
+    CHECK(studio.monitor().enable().at("enabled") == Json(true));
+    studio.monitor().disable();
+    std::filesystem::remove(script);
+#endif
+}
+
 void pendant_tls() {
     {
         // Without the relay, pairing is HTTP and says it cannot encrypt.
@@ -1050,6 +1146,17 @@ void pendant_tls() {
     studio.monitor().set_plaintext(Json(true));
     CHECK(studio.monitor().enable().at("encryption") == Json("none"));
     studio.monitor().disable();
+    // A port that another program holds is named: the certificate has nothing to do with it.
+    http::Server taken("127.0.0.1", 0);
+    o.monitor_host = "127.0.0.1";
+    o.monitor_port = taken.port();
+    Studio second(o);
+    try {
+        second.monitor().enable();
+        CHECK(false);
+    } catch (const kerfkite::ValueError &e) {
+        CHECK_TEXT(std::string(e.what()), "Port " + std::to_string(taken.port()) + " may be in use");
+    }
 }
 
 // ---- the HTTP server on the loopback interface -------------------------------------------------------------
@@ -1093,6 +1200,14 @@ long long connect_only(int port) {
     return static_cast<long long>(s);
 }
 
+void send_only(long long s, const std::string &bytes) {
+#ifdef _WIN32
+    ::send(static_cast<SOCKET>(s), bytes.data(), static_cast<int>(bytes.size()), 0);
+#else
+    ::send(static_cast<int>(s), bytes.data(), bytes.size(), 0);
+#endif
+}
+
 void close_only(long long s) {
 #ifdef _WIN32
     ::closesocket(static_cast<SOCKET>(s));
@@ -1134,6 +1249,247 @@ void http_server_lifetime() {
     close_only(idle);
 }
 
+// Connections that send no request do not keep out one that has: with every place taken, the oldest gives way. A
+// thread the system refuses costs that connection only.
+void http_server_places() {
+    http::Server server("127.0.0.1", 0);
+    std::thread worker([&] { server.serve([](const http::Request &) { return http::Response::json("{}"); }, nullptr, 3); });
+    const int port = server.port();
+    std::vector<long long> idle;
+    for (int i = 0; i < 3; ++i) idle.push_back(connect_only(port));
+    for (int i = 0; i < 5; ++i) {
+        CHECK_TEXT(round_trip(port, "POST /api/action HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}"), "HTTP/1.1 200 OK");
+        idle.push_back(connect_only(port));
+    }
+    // Nor do connections that were refused and still send.
+    for (int i = 0; i < 80; ++i) {
+        idle.push_back(connect_only(port));
+        send_only(idle.back(), "nonsense");
+    }
+    CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 200 OK");
+    for (const long long s : idle) close_only(s);
+#if defined(__GLIBC__)
+    for (int i = 0; i < 500 && round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    pthread_attr_t usual, refused;
+    pthread_getattr_default_np(&usual);
+    pthread_attr_init(&refused);
+    pthread_attr_setstacksize(&refused, size_t(1) << 46);  // more than an address space holds
+    pthread_setattr_default_np(&refused);
+    CHECK(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").empty());
+    pthread_setattr_default_np(&usual);
+    pthread_attr_destroy(&refused);
+    pthread_attr_destroy(&usual);
+    CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 200 OK");
+#endif
+    server.stop();
+    worker.join();
+}
+
+// With every place taken by a request that is being worked on, an urgent one is answered and any other is told so.
+void http_server_busy() {
+    http::Server server("127.0.0.1", 0);
+    std::atomic<bool> over{false};
+    std::atomic<int> working{0};
+    std::thread worker([&] {
+        server.serve(
+            [&](const http::Request &request) {
+                for (++working; request.path == "/slow" && !over;) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                return http::Response::json("{}");
+            },
+            [](const http::Request &request) { return http::Allowance(1024, true, request.path == "/api/command"); }, 2);
+    });
+    const int port = server.port();
+    std::string replies[2];
+    std::vector<std::thread> askers;
+    for (std::string &reply : replies) askers.emplace_back([&reply, port] { reply = round_trip(port, "GET /slow HTTP/1.1\r\nHost: x\r\n\r\n"); });
+    for (int i = 0; i < 1000 && working < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    for (int i = 0; i < 20; ++i) {
+        CHECK_TEXT(round_trip(port, "POST /api/command HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}"), "HTTP/1.1 200 OK");
+        CHECK_TEXT(round_trip(port, "GET /slow HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 503 ");
+    }
+    over = true;
+    for (std::thread &asker : askers) asker.join();
+    for (const std::string &reply : replies) CHECK_TEXT(reply, "HTTP/1.1 200 OK");
+    server.stop();
+    worker.join();
+}
+
+// Programs started at the same moment on several threads hold their own pipes and no other's: with a copy of the
+// relay's input in another program, a pairing that ends would leave its relay running.
+void child_processes() {
+#ifdef __linux__
+    // How many descriptors a program has: the count when it is started alone, whatever this one was started with.
+    const auto descriptors = [](std::string &count) {
+        ChildProcess child("/bin/sh", {"-c", "ls /proc/self/fd | wc -l; exec cat > /dev/null"});
+        const bool told = child.readline(count, 20);
+        child.close_input();
+        return told && child.wait(20);
+    };
+    std::string alone;
+    CHECK(descriptors(alone) && !alone.empty());
+    std::atomic<int> wrong{0};
+    std::vector<std::thread> threads;
+    for (int k = 0; k < 6; ++k)
+        threads.emplace_back([&] {
+            for (int i = 0; i < 40; ++i) {
+                std::string count;
+                if (!descriptors(count) || count != alone) ++wrong;
+            }
+        });
+    for (std::thread &t : threads) t.join();
+    CHECK(wrong == 0);
+#endif
+}
+
+// ---- the assistant server over standard input and output ---------------------------------------------------
+
+// A client at the other end: next() gives each line to send, once the lines sent before have their answers.
+class AssistantClient : public std::streambuf {
+public:
+    explicit AssistantClient(std::function<bool(std::string &)> next) : next_(std::move(next)) {}
+
+private:
+    std::function<bool(std::string &)> next_;
+    std::string line_;
+    int_type underflow() override {
+        if (!next_(line_)) return traits_type::eof();
+        line_ += '\n';
+        setg(&line_[0], &line_[0], &line_[0] + line_.size());
+        return traits_type::to_int_type(line_[0]);
+    }
+};
+
+// What the server writes, a line at a time as it is flushed.
+class AssistantAnswers : public std::streambuf {
+public:
+    int lines() {
+        std::lock_guard<std::mutex> hold(lock_);
+        return lines_;
+    }
+    bool wait(int count) {
+        std::unique_lock<std::mutex> hold(lock_);
+        return changed_.wait_for(hold, std::chrono::seconds(20), [&] { return lines_ >= count; });
+    }
+
+private:
+    std::mutex lock_;
+    std::condition_variable changed_;
+    int lines_ = 0;
+    int_type overflow(int_type c) override {
+        std::lock_guard<std::mutex> hold(lock_);
+        if (c == '\n') ++lines_;
+        changed_.notify_all();
+        return c;
+    }
+    std::streamsize xsputn(const char *text, std::streamsize size) override {
+        for (std::streamsize i = 0; i < size; ++i) overflow(traits_type::to_int_type(text[i]));
+        return size;
+    }
+};
+
+// Each call runs on a thread of its own, which is given back when it has finished.
+void assistant_calls() {
+    mcp::Server assistant("KerfKite Studio", "1", "");
+    mcp::Tool tool;
+    tool.name = "nothing";
+    tool.input_schema = "{\"type\":\"object\",\"properties\":{}}";
+    tool.run = [](const Json &, mcp::Exchange &) {
+        mcp::Result r;
+        r.value = Json::object();
+        return r;
+    };
+    assistant.add(tool);
+    const auto mappings = [] {
+        size_t count = 0;
+        if (std::FILE *maps = std::fopen("/proc/self/maps", "r")) {  // Linux: each thread kept has two of its own
+            for (int c; (c = std::fgetc(maps)) != EOF;) count += c == '\n';
+            std::fclose(maps);
+        }
+        return count;
+    };
+    AssistantAnswers answers;
+    const size_t before = mappings();
+    size_t after = 0;
+    int sent = 0;
+    AssistantClient client([&](std::string &line) {
+        CHECK(answers.wait(sent));
+        if (sent == 500) after = mappings();
+        if (sent == 500 || answers.lines() < sent) return false;
+        line = sent++ ? "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"nothing\"}}"
+                      : "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+                        "\"clientInfo\":{\"name\":\"selftest\",\"version\":\"1\"}}}";
+        return true;
+    });
+    std::istream in(&client);
+    std::ostream out(&answers);
+    mcp::serve_stdio(assistant, in, out);
+    CHECK(answers.lines() == 500);
+    CHECK(after < before + 200);
+}
+
+// A call the client gives up while its confirmation is open does nothing, however the question is then answered.
+void assistant_cancelled() {
+    mcp::Server assistant("KerfKite Studio", "1", "");
+    std::atomic<int> moved{0}, refused{0};
+    mcp::Tool tool;
+    tool.name = "jog";
+    tool.input_schema = "{\"type\":\"object\",\"properties\":{}}";
+    tool.run = [&](const Json &, mcp::Exchange &exchange) {
+        mcp::Result r;
+        r.value = Json::object();
+        try {
+            if (exchange.confirm("Jog?") == "accept") ++moved;
+        } catch (const std::exception &) {
+            ++refused;
+            throw;
+        }
+        return r;
+    };
+    assistant.add(tool);
+    const auto call = [](const char *id) {
+        return std::string("{\"jsonrpc\":\"2.0\",\"id\":") + id + ",\"method\":\"tools/call\",\"params\":{\"name\":\"jog\"}}";
+    };
+    const auto accept = [](int question) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":\"kerfkite-" + std::to_string(question) + "\",\"result\":{\"action\":\"accept\"}}";
+    };
+    const auto cancel = [](const char *id) {
+        return std::string("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":") + id + "}}";
+    };
+    // Each line to send, and how many lines the server has written by then.
+    const std::vector<std::pair<int, std::string>> script = {
+        {0, "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"elicitation\":{}},"
+            "\"clientInfo\":{\"name\":\"selftest\",\"version\":\"1\"}}}"},
+        {1, call("7")},       // the question
+        {2, cancel("8")},     // another call's: nothing
+        {2, cancel("7")},     // the question is withdrawn, and the call fails
+        {4, accept(1)},       // too late
+        {4, call("7")},       // the same id again is a new call
+        {5, accept(2)},       // which goes ahead
+        {6, call("\"a\"")},
+        {7, accept(3)},
+        {8, cancel("\"a\"")},  // over already
+    };
+    AssistantAnswers answers;
+    size_t next = 0;
+    AssistantClient client([&](std::string &line) {
+        if (next == script.size()) return false;
+        CHECK(answers.wait(script[next].first));
+        line = script[next++].second;
+        return true;
+    });
+    std::istream in(&client);
+    std::ostream out(&answers);
+    mcp::serve_stdio(assistant, in, out);
+    CHECK(moved == 2 && refused == 1);
+    CHECK(answers.lines() == 8);
+}
+
+void ports_as_given() {
+    int port = -1;
+    CHECK(http::parse_port("0", port) && port == 0 && http::parse_port("8765", port) && port == 8765 && http::parse_port("65535", port) && port == 65535);
+    for (const char *wrong : {"", "65536", "70000", "8x", "-1", " 80", "+80", "99999999999", "http"}) CHECK(!http::parse_port(wrong, port));
+}
+
 void http_server() {
     Studio studio(options());
     http::Server server("127.0.0.1", 0);
@@ -1144,6 +1500,11 @@ void http_server() {
     const std::string host = "Host: 127.0.0.1:" + std::to_string(port) + "\r\n";
     CHECK_TEXT(round_trip(port, "GET /api/session HTTP/1.1\r\n" + host + "\r\n"), "HTTP/1.1 200 OK");
     CHECK_TEXT(round_trip(port, "GET /api/session HTTP/1.1\r\n" + host + "\r\n"), "\"token\":\"" + studio.token() + "\"");
+    // Another site cannot put the editor, whose buttons move a machine, in a frame under its own page.
+    for (const char *path : {"/", "/app.js", "/api/session", "/none"}) {
+        CHECK_TEXT(round_trip(port, std::string("GET ") + path + " HTTP/1.1\r\n" + host + "\r\n"), "\r\nContent-Security-Policy: frame-ancestors 'self'\r\n");
+        CHECK_TEXT(round_trip(port, std::string("GET ") + path + " HTTP/1.1\r\n" + host + "\r\n"), "\r\nX-Frame-Options: SAMEORIGIN\r\n");
+    }
     const std::string head = round_trip(port, "HEAD /app.js HTTP/1.1\r\n" + host + "\r\n");
     CHECK_TEXT(head, "Content-Type: text/javascript");
     CHECK(head.find("\r\n\r\n") + 4 == head.size());  // no body
@@ -1156,6 +1517,25 @@ void http_server() {
     std::snprintf(size, sizeof size, "%zx", project.size() - project.size() / 2);
     chunked += std::string(size) + "\r\n" + project.substr(project.size() / 2) + "\r\n0\r\n\r\n";
     CHECK_TEXT(round_trip(port, chunked), "\"lines\":[\"G21\"");
+    // A body is kept only with the session's token: any web page can have the browser send one without it.
+    http::Request posted;
+    posted.method = "POST";
+    posted.path = "/api/simulate";
+    CHECK(!studio.body_limit(posted).keep);
+    posted.headers.emplace_back("x-studio-token", studio.token());
+    CHECK(studio.body_limit(posted).keep && studio.body_limit(posted).bytes == 36 * 1024 * 1024);
+    CHECK_TEXT(round_trip(port, "POST /api/generate HTTP/1.1\r\n" + host + "Content-Type: text/plain\r\nContent-Length: 100000\r\n\r\n" + std::string(100000, 'x')), "Reload this page");
+    // The same request a byte a chunk: any division of the body is the same body.
+    std::string bytewise = chunked.substr(0, chunked.find("\r\n\r\n") + 4);
+    for (const char c : project) bytewise += std::string("1;note\r\n") + c + "\r\n";
+    CHECK_TEXT(round_trip(port, bytewise + "0\r\nX-Trailer: 1\r\n\r\n"), "\"lines\":[\"G21\"");
+    // A chunk size that wraps round to a place before it is refused, not read again for ever.
+    const std::string chunked_head = "POST /api/session HTTP/1.1\r\n" + host + "Transfer-Encoding: chunked\r\n\r\n";
+    CHECK_TEXT(round_trip(port, chunked_head + "20\r\n" + std::string(32, 'A') + "\r\nffffffffffffffec\r\n"), "413");
+    CHECK_TEXT(round_trip(port, chunked_head + "20\r\n" + std::string(32, 'A') + "\r\nfffffffffffffffec\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + "2\r\nABC\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + "2 \r\nAB\r\n"), "400");
+    CHECK_TEXT(round_trip(port, chunked_head + std::string(9000, '0')), "400");
     CHECK_TEXT(round_trip(port, "POST /api/generate HTTP/1.1\r\n" + host + "Content-Length: 99999999\r\n\r\n"), "413");
     CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\n" + host + "X-Long: " + std::string(70000, 'a') + "\r\n\r\n"), "431");
     CHECK_TEXT(round_trip(port, "NONSENSE\r\n\r\n"), "400");
@@ -1312,6 +1692,46 @@ void step_with_open_cascade() {
     const Json surface = Json::parse(R"({"surface": {"kind": "bspline", "poles": [[[0, 0, 0], [0, 10, 2], [0, 20, 0]], [[10, 0, 3], [10, 10, 5],
         [10, 20, 3]], [[20, 0, 0], [20, 10, 2], [20, 20, 0]]], "boundary": [[[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]],
         [[0.4, 0.4], [0.4, 0.6], [0.6, 0.6], [0.6, 0.4]]]}})");
+    // Spheres that other features cut keep the part that was left, however the cut lies.
+    const std::pair<const char *, double> cut[] = {
+        {R"([{"id": "a", "kind": "sphere", "radius": 8}, {"id": "b", "kind": "sphere", "radius": 8, "origin": [6, 0, 0]}])", 3294.5},
+        {R"([{"id": "a", "kind": "sphere", "radius": 8}, {"id": "b", "kind": "sphere", "op": "cut", "radius": 8, "origin": [6, 0, 0]}])", 1149.8},
+        {R"([{"id": "a", "kind": "sphere", "radius": 8}, {"id": "b", "kind": "cylinder", "op": "cut", "radius": 3, "height": 30, "origin": [3, 1, -10]}])", 1749.0},
+        {R"([{"id": "a", "kind": "cylinder", "radius": 5.51, "height": 19.77, "rotation": [90, 0, 90], "origin": [0.93, -4.83, -1.93]},
+             {"id": "b", "kind": "sphere", "radius": 6.18, "rotation": [90, 51.04, 0], "origin": [-0.73, 2.78, 0.71]}])", 2832.5},
+        // One that comes back whole only as splines, and was refused.
+        {R"([{"id": "a", "kind": "cylinder", "radius": 3, "height": 18, "rotation": [202, 0, 0], "origin": [-1, 0, 0]},
+             {"id": "b", "kind": "sphere", "radius": 8, "rotation": [0, 0, 45], "origin": [-5, -5, -3]}])", 2551.5},
+        // One whose measures differ by a little more than a thousandth when it is read back, which is no other shape.
+        {R"([{"id": "a", "kind": "sphere", "radius": 7, "origin": [-1, -4, 1]}, {"id": "b", "kind": "sphere", "op": "intersect", "radius": 7, "origin": [-1, 3, -3]}])", 332.6},
+        // One with a face that no mesh could be made of when it is read back.
+        {R"([{"id": "a", "kind": "sphere", "radius": 5, "rotation": [45, 0, 45], "origin": [-3, -4, 0]},
+             {"id": "b", "kind": "cylinder", "radius": 7, "topRadius": 3, "height": 8, "origin": [4, -3, 1]}])", 1130.1}};
+    for (const auto &each : cut) {
+        Json ball = Json::parse(R"({"version": 1})");
+        ball["features"] = Json::parse(each.first);
+        const http::Response out = client.post("/api/solid-cad/step/export", with(Json::object(), "model", ball));
+        CHECK(out.status == 200);
+        const double volume = parsed(client.post("/api/solid-cad/step/import", with(Json::object(), "content", Json(base64_text(out.body))))).at("volume").get<double>();
+        const double meshed = parsed(client.post("/api/solid-cad", with(Json::object(), "model", ball))).at("volume").get<double>();
+        CHECK(std::fabs(volume - each.second) < 1 && std::fabs(volume - meshed) < 0.01 * meshed);
+    }
+    // Three balls that Open CASCADE puts together as 702 cubic millimetres where 202 are left.
+    Json wrong = Json::parse(R"({"version": 1, "features": [{"id": "a", "kind": "sphere", "radius": 4, "origin": [0, 1, -4]},
+        {"id": "b", "kind": "sphere", "radius": 5, "rotation": [0, 101, 0], "origin": [4, -2, -5]}, {"id": "c", "kind": "sphere", "op": "cut", "radius": 8, "origin": [-1, 2, -5]}]})");
+    const http::Response refused = client.post("/api/solid-cad/step/export", with(Json::object(), "model", wrong));
+    CHECK(refused.status == 400 && refused.body.find("could not put this part together") != std::string::npos);
+    // A shallow dish cut from a ball of 7.6 metres is thinner than the ball's flat faces are off, and is written.
+    wrong["features"] = Json::parse(R"([{"id": "a", "kind": "sphere", "radius": 7600, "origin": [0, 0, 7600]}, {"id": "b", "kind": "cylinder", "op": "intersect", "radius": 200, "height": 2.6}])");
+    CHECK(client.post("/api/solid-cad/step/export", with(Json::object(), "model", wrong)).status == 200);
+    // The bounds are those of the shape that is left, not of the faces before they were cut.
+    const Json rest = with(Json::object(), "model", Json::parse(R"({"version": 1, "features": [
+        {"id": "a", "kind": "sphere", "radius": 9.6, "rotation": [0, 0, 128.16], "origin": [-5.48, 2.94, 2.46]},
+        {"id": "b", "kind": "sphere", "op": "cut", "radius": 6.97, "rotation": [90, 133.09, -144.1], "origin": [-5.82, -4.27, 4.45]},
+        {"id": "c", "kind": "box", "op": "cut", "size": [16.72, 8.98, 14.35], "rotation": [0, 126.64, 163.49], "origin": [4.47, -5.57, -5.18]}]})"));
+    const Json own = parsed(client.post("/api/solid-cad", rest)).at("bounds");
+    const Json exact = parsed(client.post("/api/solid-cad/step/import", with(Json::object(), "content", Json(base64_text(client.post("/api/solid-cad/step/export", rest).body))))).at("bounds");
+    for (size_t i = 0; i < 6; ++i) CHECK(std::fabs(own.at(i).get<double>() - exact.at(i).get<double>()) < 0.05);
     const http::Response sheet = client.post("/api/solid-cad/step/export", surface);
     CHECK(sheet.status == 200);
     const Json face = parsed(client.post("/api/solid-cad/step/import", with(Json::object(), "content", Json(base64_text(sheet.body)))));
@@ -1360,12 +1780,20 @@ int main(int argc, char **argv) {
     phone_jobs();
     monitor_app();
     pendant_actions();
+    late_from_the_phone();
     pairing_routes();
     design_routes();
     key_order_reading();
+    relay_that_ends();
     pendant_tls();
     http_server();
+    ports_as_given();
+    child_processes();
+    assistant_calls();
+    assistant_cancelled();
     http_server_lifetime();
+    http_server_places();
+    http_server_busy();
     step_checks_of_the_text();
     step_without_open_cascade();
     step_with_open_cascade();

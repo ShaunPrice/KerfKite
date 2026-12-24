@@ -188,7 +188,22 @@ std::vector<std::string> PhoneMonitor::order_addresses(const std::vector<std::st
     return out;
 }
 
+void PhoneMonitor::set_token(const std::string &token) {
+    std::lock_guard<std::mutex> hold(token_mutex_);
+    token_ = token;
+}
+
+// A relay that has ended by itself takes the pairing with it: no phone can reach it any more.
+void PhoneMonitor::end_without_relay() {
+    {
+        std::lock_guard<std::recursive_mutex> hold(lock_);
+        if (!relay_ || !relay_->wait(0)) return;
+    }
+    disable();
+}
+
 Json PhoneMonitor::info() {
+    end_without_relay();
     std::lock_guard<std::recursive_mutex> hold(lock_);
     json out = json::object();
     out["enabled"] = listener_ != nullptr;
@@ -221,9 +236,10 @@ void PhoneMonitor::set_plaintext(const Json &plaintext) {
 }
 
 Json PhoneMonitor::enable() {
+    end_without_relay();
     std::lock_guard<std::recursive_mutex> hold(lock_);
     if (listener_) return info();
-    token_ = token_urlsafe(32);
+    set_token(token_urlsafe(32));
     revoked_ = false;
     {
         std::lock_guard<std::mutex> hold_recent(recent_mutex_);
@@ -234,7 +250,7 @@ Json PhoneMonitor::enable() {
         // Behind the relay the monitor app is reached only through the loopback interface.
         listener_ = std::make_unique<http::Server>(encrypted ? std::string("127.0.0.1") : host_, encrypted ? 0 : port_);
     } catch (const std::exception &) {
-        token_.clear();
+        set_token(std::string());
         throw ValueError("Phone listener could not start. Check the monitor port and TLS certificate.");
     }
     bound_port_ = listener_->port();
@@ -264,8 +280,9 @@ Json PhoneMonitor::enable() {
             relay_.reset();
             listener_->stop();
             listener_.reset();
-            token_.clear();
-            throw ValueError(certificate_.empty() ? "The phone listener could not create its certificate."
+            set_token(std::string());
+            throw ValueError(certificate_.empty() ? "The phone listener could not start. Port " + std::to_string(port_) + " may be in use: close the other "
+                                                    "program, another KerfKite perhaps, and try again."
                                                   : "Phone listener could not start. Check the monitor port and TLS certificate.");
         }
         fingerprint_ = certificate_.empty() ? fingerprint : std::string();
@@ -274,7 +291,7 @@ Json PhoneMonitor::enable() {
     http::Server *server = listener_.get();
     worker_ = std::thread([this, server] {
         server->serve([this](const http::Request &request) { return handle(request); },
-                      [](const http::Request &) { return static_cast<size_t>(2048); }, 8);
+                      [](const http::Request &request) { return http::Allowance(2048, true, request.path == "/api/action"); }, 8);
     });
     return info();
 }
@@ -294,7 +311,7 @@ Json PhoneMonitor::disable() {
         listener_->stop();
         listener = std::move(listener_);
         worker = std::move(worker_);
-        token_.clear();
+        set_token(std::string());
         fingerprint_.clear();
     }
     // Outside the monitor's lock, which a request still being answered may be waiting for: the listener waits
@@ -321,7 +338,7 @@ void PhoneMonitor::begin_action(const Json &data, bool required) {
 
 http::Response PhoneMonitor::handle(const http::Request &request) {
     const std::string token = [&] {
-        std::lock_guard<std::recursive_mutex> hold(lock_);
+        std::lock_guard<std::mutex> hold(token_mutex_);
         return token_;
     }();
     const std::string *authorization = request.header("authorization");
@@ -338,6 +355,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
             const json state = device_.status();
             json phone = jobs_.status();
             phone["control_epoch"] = jobs_.control_epoch();
+            phone["as_of"] = jobs_.now();
             // Explicit allowlist: no saved machine configuration or serial-port inventory.
             json result = json::object();
             for (const char *key : {"connected", "simulated", "state", "active", "progress", "position", "work_position", "position_lost", "error", "recoverable",
@@ -364,6 +382,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
                 const json *action = field(data, "action");
                 const std::string name = action && action->is_string() ? action->get<std::string>() : std::string();
                 if (name != "stop") jobs_.require_current_controls(field(data, "control_epoch"));
+                if (name == "start" || name == "resume") jobs_.require_recent(field(data, "as_of"));
                 if (name == "start") {
                     jobs_.start();
                 } else if (name == "pause" || name == "resume" || name == "stop") {
@@ -376,6 +395,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
             } else {
                 begin_action(data, true);
                 jobs_.require_current_controls(field(data, "control_epoch"));
+                jobs_.require_recent(field(data, "as_of"));
                 const json state = device_.status();
                 const json *error = field(state, "error");
                 const bool faulted = error && !error->is_null() && !(error->is_string() && error->get<std::string>().empty());
@@ -406,6 +426,7 @@ http::Response PhoneMonitor::handle(const http::Request &request) {
                 }
                 std::set<std::string> given;
                 for (const auto &item : data.items()) given.insert(std::string(item.key()));
+                given.erase("as_of");
                 if (given != allowed) throw ValueError("Unexpected pendant action fields.");
                 jobs_.disarm();
                 if (name != "jog" && zero_may_move) zero_may_move();

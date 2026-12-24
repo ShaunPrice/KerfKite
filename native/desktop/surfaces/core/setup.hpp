@@ -20,7 +20,7 @@ Json lesson_job();                                     // the job of the clamp c
 Json lesson_check(const Json &lines, double clamp_y);  // its request to /api/fixture-collision
 
 // The request to /api/simulate for a preview of this project.
-Json stock_request(const Json &preview, const Json &settings, const std::string &relief_tool);
+Json stock_request(const Json &preview, const Json &project, const std::string &relief_tool);
 
 }  // namespace surfaces
 }  // namespace desktop

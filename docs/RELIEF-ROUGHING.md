@@ -32,7 +32,9 @@ The roughing cutter's contact is worked out as for a finishing pass with the sam
 
 A pass at a level runs along a raster wherever stock is left below the level above. It cuts at the level, or at the cutter's contact where that is higher. So each pass takes at most one step of depth, no pass goes below the contact, and when the last level is done the cutter has been to its contact everywhere. Along a level a pass is one straight move; where it follows the contact it has a point at each raster vertex, like the finishing pass.
 
-The passes carry their own levels, so the roughing object's step down is set to its whole depth: the job cuts each pass once.
+The passes carry their own levels, so the roughing object's step down is set to its whole depth, up to 50 mm: the job cuts each pass once. The 10 mm limit of the **Step down** field is for operations that are divided into levels, not for these passes.
+
+Neither the relief nor its roughing can be resized afterwards, because the depths belong to the size they were worked out for. For another size, generate both again.
 
 The limits are those of the relief: undercuts cannot be machined, the model is seen from above, and the cutter's overhang at the edges of the map must be clear. Roughing is refused beyond 400 levels or 400,000 points: use a larger step, a wider stepover or a coarser map.
 

@@ -161,7 +161,7 @@
     if(!$('rotaryConfirmed').checked)throw Error('Confirm the independent rotary drive, degree calibration, work zero and fixture in Rotary.');
     return {rotary:o,rotary_confirmed:true};
   }
-  window.KerfKiteRotary={clear,current,request};
+  window.KerfKiteRotary={clear,current,request,withdraw(){$('rotaryConfirmed').checked=false;enabled();}};
   run('rotaryPreview',async()=>{
     invalidate();const jobRevision=revision,epoch=previewEpoch;
     const o=options(), project=machiningProject(),document=JSON.stringify(project);
@@ -175,7 +175,7 @@
     const description=`${o.postprocessor} · ${job.mode} · ${o.output_axis} ${angles}° · ${count} posted lines · ${job.segments.length} cutting segments`;
     $('rotaryMetrics').textContent=description;$('rotaryCode').textContent=job.lines.slice(0,120).join('\n')+(count>120?'\n…':'');
     $('summary').textContent=description+' · Wrapped program selected.';$('gcode').textContent=job.lines.join('\n');
-    $('rotaryResult').hidden=false;$('rotaryProgress').value=100;renderToolpaths();drawCylinder();enabled();
+    $('rotaryResult').hidden=false;$('rotaryProgress').value=100;renderToolpaths();window.render3D?.();drawCylinder();enabled();
     report((job.warnings||[]).join(' '));
   });
   run('rotaryExport',()=>{
@@ -187,7 +187,7 @@
     const project=machiningProject(), extra=request(project,preview);
     if(!$('rotaryConfirmed').checked)throw Error('Review the wrapped program and confirm the machine setup.');
     if(latest.state!=='Idle'||latest.active)throw Error('Wait for the connected controller to be idle.');
-    busy=true;$('rotaryConfirmed').checked=false;enabled();
+    busy=true;withdrawConfirmation();enabled();
     try{await api('run',{project,...extra,confirmed:true});report('Submitted the reviewed rotary program. Monitor the controller status.');}
     finally{busy=false;enabled();}
   });

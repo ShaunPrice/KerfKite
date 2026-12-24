@@ -24,7 +24,7 @@ const text=(()=>{
   const tool=read('text-tool.js'),scope=vm.createContext({TextEncoder,TextDecoder,atob,console:{warn(){}},CNCTextLayout:layout,KerfStrokeFont:strokes,$:id=>({value:fields[id]})});
   for(const name of ['vendor/opentype.min.js','vendor/fonts.js'])vm.runInContext(read(name),scope);
   vm.runInContext(cut(read('app.js'),'function bounds(','\n}\n')+'\n}\n'+cut(tool,'const parsedFonts=','const bezierPanel=')+cut(tool,'function textObject(','function readTextObject(')+
-    ';globalThis.tool={textGeometry,textObject,textKeys,textFont,letteringPaths,fonts:Object.keys(CNCFonts)};',scope);
+    ';globalThis.tool={textGeometry,textObject,textKeys,textFont,fontOutline,flattenLetters,letteringPaths,fonts:Object.keys(CNCFonts)};',scope);
   return scope.tool;
 })();
 const fontFile=name=>name===strokes.name?'':path.join(own,'fonts',name+'.ttf');
@@ -47,6 +47,30 @@ test('every character of every bundled font has the same outline, point for poin
     for(let i=0;i<all.length;i+=20)lines.push([String.fromCodePoint(...all.slice(i,i+20)),fontFile(name),pick([1,7.3,40,200]),pick([0,0.4,-1])]);
     same('text.letters',lines,(value,file,size,spacing)=>text.letteringPaths(value,size,spacing),1e-11);
   }
+});
+test('an outline whose font leaves the last side to be understood is closed',()=>{
+  // As opentype.js gives the letters of an OpenType font with PostScript outlines: no Z, here two triangles.
+  const line=(type,x,y)=>({type,x,y}),paths=plain(text.flattenLetters([line('M',0,0),line('L',4,0),line('L',4,-3),line('M',5,0),line('L',9,0),line('L',9,-3),line('L',5,0)]));
+  assert.deepEqual(paths,[[[0,0],[4,0],[4,3],[0,0]],[[5,0],[9,0],[9,3],[5,0]]].map(path=>path.map(([x,y])=>[x,y||0])));
+});
+test('letters drawn with contours over one another come out as one outline',{skip},()=>{
+  const round=(paths,x,y)=>{let times=0,met=0;for(const path of paths)for(let i=1;i<path.length;i++){const [a,b]=path[i-1],[c,d]=path[i];if((b>y)!==(d>y)&&a+(y-b)/(d-b)*(c-a)>x){times+=d>b?1:-1;met++;}}return [times,met];};
+  let overlaps=0;
+  for(const name of text.fonts){
+    fields.textFont=name;
+    const drawn=[...'AKMRWabdeghkpqx348#&$ØøŁ'];
+    ask(drawn.map(letter=>['text.letters',[letter,fontFile(name),30,0]])).forEach(({value},i)=>{
+      const raw=plain(text.flattenLetters(text.fontOutline(text.textFont(),drawn[i],30))),all=raw.flat(),xs=all.map(p=>p[0]),ys=all.map(p=>p[1]);
+      const left=Math.min(...xs),bottom=Math.min(...ys),wide=Math.max(...xs)-left,high=Math.max(...ys)-bottom;
+      for(let k=0;k<300;k++){
+        const x=left+random()*wide,y=bottom+random()*high,[times]=round(raw,x,y);
+        if(Math.abs(times)>1)overlaps++;
+        // What machining takes for the inside, crossed an odd number of times, is all of the letter and nothing else.
+        assert.equal(round(value,x,y)[1]%2,times?1:0,`${name} ${drawn[i]} at ${x}, ${y}`);
+      }
+    });
+  }
+  assert.ok(overlaps>30,`${overlaps} places lie in more than one contour`);
 });
 test('kerned words, accents and characters a font lacks',{skip},()=>{
   const words=['AVATAR To. Wa, Ty LT','Ýou fjord “quoted”','Tomorrow, 1/2 & “fi”','a','WAVE\ttab','Ω≈ç√','水','😀','A\u00a0V','xʻx','Größe §12','ĄŻ ŁT Ťv'];

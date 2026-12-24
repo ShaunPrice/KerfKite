@@ -283,12 +283,58 @@ void the_word_is_for_this_job() {
     confirmed(b)->setChecked(true);
     b.press("connect");
     CHECK(b.until([&] { return b.state() == "Not connected"; }) && !confirmed(b)->isChecked());
-    ready(b);
+    confirmed(b)->setChecked(true);  // before there is a machine to speak of
+    connect_port(b, "FAKE");
+    CHECK(idle(b) && !confirmed(b)->isChecked() && !b.button("run")->isEnabled());
+    b.press("zero");
+    CHECK(idle(b));
     confirmed(b)->setChecked(true);
     CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
     CHECK(asked(b, "POST", "/api/setup/setting", Json{{"confirmed", true}, {"key", "100"}, {"value", 90}}).contains("ok"));
     CHECK(b.until([&] { return !confirmed(b)->isChecked(); }) && !b.button("run")->isEnabled());
     CHECK(b.until([&] { return b.find<QLabel>("notice")->text().contains("steps, direction or homing"); }));
+    b.workstation.close();
+}
+
+// The rotary panel's tick names the work zero too.
+void the_word_for_a_cylinder() {
+    emulated::GrblSetup setup;
+    setup.rotary = true;
+    Machine m(setup);
+    struct Hal : Machine::Link {  // says of itself that it is a grblHAL with a rotary axis
+        using Link::Link;
+        std::string readline(size_t limit) override {
+            if (!more.empty()) {
+                const std::string line = more.front();
+                more.erase(more.begin());
+                return line;
+            }
+            const std::string line = Link::readline(limit);
+            if (line.compare(0, 5, "[OPT:") == 0) more = {"[FIRMWARE:grblHAL]\r\n", "[AXS:4:XYZA]\r\n", "$376=1\r\n", "$113=1000\r\n", "$123=100\r\n"};
+            return line;
+        }
+        std::vector<std::string> more;
+    };
+    m.options.open = [&m](const std::string &) { return std::make_unique<Hal>(m); };
+    Bench b(true, m.options);
+    b.editor().act([&] {
+        b.document().edit([](Document::Parts &p) {
+            for (const auto &[name, value] : {std::pair{"width", 40}, {"height", 40}, {"safe", 3}}) p.settings[name] = value;
+            p.settings["protocol"] = "grblhal";
+            p.objects = Json::parse(R"([{"name":"Wrapped","paths":[[[3,0],[6,15.7],[3,31.4]]]}])");
+            p.extras["rotary"] = Json{{"diameter", 10}, {"postprocessor", "grblhal"}};
+        });
+    });
+    ready(b);
+    b.press("rotaryPreview");
+    auto *said = b.find<QCheckBox>("rotaryConfirmed");
+    CHECK(b.until([&] { return said->isEnabled(); }));
+    said->setChecked(true);
+    CHECK(b.button("rotaryRun")->isEnabled());
+    // The steps of an axis changed, and with them where the work zero is. The machine is seen idle before and after.
+    CHECK(asked(b, "POST", "/api/setup/setting", Json{{"confirmed", true}, {"key", "100"}, {"value", 90}}).contains("ok"));
+    CHECK(b.until([&] { return bool_of(b.editor().status(), "position_lost") && b.button("zero")->isEnabled(); }));
+    CHECK(!said->isChecked());
     b.workstation.close();
 }
 
@@ -501,6 +547,54 @@ void numbers_as_typed() {
     QLocale::setDefault(own);
 }
 
+// What stands in a field is what is meant, also while the keyboard is still in it: a shortcut, and a button on a Mac, leave it there.
+void typed_and_not_left() {
+    Bench b(false);
+    b.press("rectangle");
+    auto *depth = b.find<QDoubleSpinBox>("depth");
+    b.editor().show_section("Operation");
+    b.window.activateWindow();
+    const auto type = [&](const QString &text) {
+        depth->setFocus();
+        CHECK(depth->hasFocus());
+        depth->selectAll();
+        for (const QChar c : text) {
+            QKeyEvent key(QEvent::KeyPress, c.unicode(), Qt::NoModifier, c);
+            QApplication::sendEvent(depth, &key);
+        }
+    };
+    type("2");
+    CHECK(b.document().number("depth") == 1);
+    b.act("preview_action");
+    CHECK(b.says("Preview ready") && b.document().number("depth") == 2 && b.editor().previewed_request().at("depth") == Json(2));
+    type("3");
+    CHECK(!b.window.export_to(b.folder.filePath("a.nc")) && b.document().number("depth") == 3);
+    type("4");
+    CHECK(b.window.save_to(b.folder.filePath("a.cncstudio.json")) && b.document().number("depth") == 4 && !b.window.isWindowModified());
+    type("5");
+    auto *jog = b.button("preview");
+    jog->setFocusPolicy(Qt::TabFocus);  // as on a Mac
+    mouse(jog, QEvent::MouseButtonPress);
+    mouse(jog, QEvent::MouseButtonRelease);
+    CHECK(depth->hasFocus() && b.says("Preview ready") && b.editor().previewed_request().at("depth") == Json(5));
+    // A name, and a clamp that is measured in a line of text.
+    const auto write = [&](const char *field, const QString &text) {
+        auto *line = b.find<QLineEdit>(field);
+        line->setFocus();
+        CHECK(line->hasFocus());
+        line->selectAll();
+        line->insert(text);
+    };
+    b.editor().select({0});
+    b.editor().show_section("Object properties");
+    write("propertyName", "Lid");
+    CHECK(b.window.save_to(b.folder.filePath("b.cncstudio.json")) && b.document().objects().at(0).at("name") == Json("Lid") && !b.window.isWindowModified());
+    b.editor().show_section("Fixture clearance");
+    write("fixture_stickout", "25");
+    CHECK(b.window.save_to(b.folder.filePath("b.cncstudio.json")) && b.document().extra("fixtureSetup").is_object() && b.document().extra("fixtureSetup").at("tool").at("stickout") == Json(25) &&
+          !b.window.isWindowModified());
+}
+
 // What goes to a file or to a controller is the same in every language.
 struct Written {
     std::string project, program;
@@ -607,6 +701,9 @@ void before_its_settings() {
     status["zero_axes"] = "XYZA";
     CHECK(kerfkite::desktop::zero_question(status) == "Set work zero to where the tool is now, on X, Y, Z and A? The rotary axis has to be at its start angle.");
     CHECK(notice_of(status).text.find("Turn the rotary axis to its start angle first: work zero is set on X, Y, Z and A together.") != std::string::npos);
+    CHECK(notice_of(status).text.find("Homing does instead") != std::string::npos);
+    status["protocol"] = "marlin";  // homing takes it away there
+    CHECK(notice_of(status).text.find("Marlin forgets it when it restarts and when it homes") != std::string::npos);
 }
 
 }  // namespace
@@ -614,11 +711,13 @@ void before_its_settings() {
 void test_safety() {
     before_its_settings();
     numbers_as_typed();
+    typed_and_not_left();
     every_language();
     hold_and_stop_wait_for_nothing();
     nothing_after_a_stop();
     stop_above_every_dialog();
     the_word_is_for_this_job();
+    the_word_for_a_cylinder();
     refused_twice();
     unplugged();
     leaving();

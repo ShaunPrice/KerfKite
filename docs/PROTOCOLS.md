@@ -28,7 +28,7 @@ All operation cuts precede one final M30. Each separately exported tool stage ha
 
 These profiles reuse the conservative XYZ GRBL serial transport; they are not TCP, WebSocket or HTTP drivers. They retain head-mode, maximum power, travel and job completion checks. Firmware identification is recorded when supplied by $I. FluidNC explicitly queries $30, $32 and $I in acknowledgement order, so older firmware that omits $32 from $$ can report it separately. Missing required readback keeps the driver unready. Nonfinite settings and unexpected reboot banners invalidate readiness.
 
-FluidNC YAML must be configured separately for the mounted spindle or laser. Studio refuses automatic FluidNC head-setting writes. Neither profile enables extra axes, firmware plugins, automatic tool changes or unverified status extensions. grblHAL compatibility settings must provide the GRBL 1.1 response format used by this driver. Test connection, homing, work zero, motion, hold, abort and completion on the actual configured machine before cutting.
+FluidNC YAML must be configured separately for the mounted spindle or laser. Studio refuses automatic FluidNC head-setting writes. Neither profile enables extra axes, firmware plugins, automatic tool changes or unverified status extensions. grblHAL compatibility settings must provide the GRBL 1.1 response format used by this driver. On a grblHAL that waits for the operator at a tool change, an M6 in a macro holds the machine until **Resume**. Test connection, homing, work zero, motion, hold, abort and completion on the actual configured machine before cutting.
 
 ## How a job is sent
 
@@ -37,6 +37,16 @@ A GRBL-family controller has a small buffer for lines it has received and one fo
 On the simulated controllers of the self-tests, a circle of 3,000 moves of 0.2 mm at 3,000 mm/min took 35.4 seconds one line at a time, 14.9 of them standing still, and 15.7 seconds this way without a stop. This is not a measurement of a machine.
 
 When a line of a job is refused, the lines after it may already be in the controller. Studio resets it at once, which stops the machine and empties both buffers.
+
+When the cable comes out, the job ends. Connecting again waits for the moves the controller still holds and sends nothing more of the job.
+
+## What is sent at disconnect
+
+Disconnecting, or closing the program, stops what is at work. During a job the stop is sent: a reset, or M112 on Marlin. For a spindle or laser that a macro left on, M5 is sent, or the stop when the machine is not idle. The port stays open until the controller has confirmed, for two and a half seconds at most, and a stop that is not confirmed is sent again in that time. With nothing running nothing is sent.
+
+## Positions in inches
+
+A GRBL-family controller with `$13=1` reports its position, work offset and probe contacts in inches. Studio converts them and shows millimetres. Programs are in millimetres (G21) either way.
 
 ## Remaining integrations
 

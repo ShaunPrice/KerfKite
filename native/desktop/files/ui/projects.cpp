@@ -99,12 +99,15 @@ public:
         QObject::connect(timer_, &QTimer::timeout, this, [this] { draft(); });
         QObject::connect(&editor, &Editor::changed, this, [this] { changed(); });
         QObject::connect(&editor, &Editor::document_replaced, this, [this] { ++project_; });
+        QObject::connect(&editor, &Editor::leaving, this, [this] {
+            // What was in it is saved, or left on purpose: its draft is no longer offered aloud. A log-out or a signal
+            // ends the program without this.
+            timer_->stop();
+            if (outstanding_) settle();
+            outstanding_ = false;
+        });
         // Once the window is there: what it says as it opens would cover this.
         QTimer::singleShot(0, this, [this] { begin(); });
-    }
-    ~Projects() override {
-        // The window was closed, and what was in it saved or left on purpose: its draft is no longer offered aloud.
-        if (outstanding_) settle();
     }
 
 private:
@@ -167,8 +170,11 @@ private:
                 store.write(kDraft, row);
                 return out;
             },
-            [this](const Json &answer) {
-                if (answer.contains("error")) return failure(string_of(answer, "error"));
+            [this, waits = !spare.empty()](const Json &answer) {
+                if (answer.contains("error")) {
+                    if (waits) unseen_ = true, outstanding_ = false;  // the earlier session's draft is still the one there
+                    return failure(string_of(answer, "error"));
+                }
                 if (answer.contains("kept")) {
                     Json rows = rows_;
                     rows.push_back(answer.at("kept"));
@@ -289,6 +295,7 @@ private:
         revisions_->setAccessibleName(chosen ? "Saved revisions for " + text(string_of(*chosen, "name")) : QString("Saved revisions"));
     }
     void save(bool copy) {
+        emit editor_.settling();
         const Document &document = editor_.document();
         const std::string old = project_id(document.metadata()), id = copy || old.empty() ? new_ids("", 1).front() : old, name = current_name(), now = now_text();
         const auto held = std::make_shared<Document>(document.copy());
@@ -309,7 +316,7 @@ private:
                 out["summary"] = row_summary(row);
                 return out;
             },
-            [this, id, name, revision, project = project_](const Json &answer) {
+            [this, id, name, revision, held, project = project_](const Json &answer) {
                 if (answer.contains("error")) return failure(string_of(answer, "error"));
                 Json rows = without(id);
                 rows.push_back(answer.at("summary"));
@@ -319,7 +326,7 @@ private:
                 if (project != project_) return;  // another project is open by now
                 Document &document = editor_.document();
                 Json metadata = document.metadata();
-                const bool same = document.revision() == revision && current_name() == name;
+                const bool same = document.revision() == revision && current_name() == name && document.extras() == held->extras();
                 const std::string shown = current_name();
                 for (const auto &item : answer.at("metadata").items()) metadata[item.key()] = item.value();
                 if (shown != name) metadata["name"] = shown;

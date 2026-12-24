@@ -7,8 +7,12 @@
 
 #include "kerfkite/json.hpp"
 
+class QSaveFile;
+
 namespace kerfkite {
 namespace desktop {
+
+bool write_whole(QSaveFile &file, const std::string &bytes);  // false: file.errorString() says why
 
 class Store {
 public:

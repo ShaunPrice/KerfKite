@@ -54,7 +54,7 @@ check('changing a polygon or gear that has been moved, turned and stretched',()=
 });
 check('mirroring, arrays and the Bézier curve',()=>{
   const act=(id,object,answers)=>{const objects=[object];let click;
-    const context={structuredClone,Math,Number,Error,Array,CNCOrnaments:{},task:f=>f,objects,selected:0,selectedObject:()=>objects[0],invalidate(){},draw(){},shape:()=>answers,addGenerated:(n,p)=>objects.push({name:n,paths:p}),prompt:()=>String(answers.shift()),
+    const context={structuredClone,Math,Number,Error,Array,CNCLayout:layout,CNCOrnaments:{},task:f=>f,objects,selected:0,selectedObject:()=>objects[0],invalidate(){},draw(){},shape:()=>answers,addGenerated:(n,p)=>objects.push({name:n,paths:p}),prompt:()=>String(answers.shift()),
       bounds:p=>{const f=p.flat();return[Math.min(...f.map(q=>q[0])),Math.min(...f.map(q=>q[1])),Math.max(...f.map(q=>q[0])),Math.max(...f.map(q=>q[1]))];},$:()=>({set onclick(f){click=f;}})};
     const text=source('advanced-editor.js'),line=start=>{const a=text.indexOf(start);return text.slice(a,text.indexOf('\n',a));};
     vm.runInNewContext(line('function askNumber')+line(`$('${id}').onclick`),context);click();return plain(objects);};

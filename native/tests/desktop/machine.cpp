@@ -90,6 +90,31 @@ void rest(Bench &b, int milliseconds) {
 
 // ---- set-up tools ----------------------------------------------------------------------------------------------
 
+void set_up_said_once() {
+    Bench b(false);
+    connect_port(b, "simulator");
+    CHECK(idle(b));
+    // What was said of the plate and the probe holds for this set-up: not for another probing, after a job, or for the
+    // controller that is connected next.
+    auto *plate = b.find<QCheckBox>("setupProbeConfirmed"), *probe = b.find<QCheckBox>("levelConfirmed");
+    tick(b, "setupProbeConfirmed");
+    choose(b, "setupProbeAxes", "xyz");
+    CHECK(!plate->isChecked());
+    b.press("rectangle");
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
+    for (const char *name : {"setupProbeConfirmed", "levelConfirmed", "confirmed"}) tick(b, name);
+    CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+    b.press("run");
+    CHECK(!plate->isChecked() && !probe->isChecked() && b.says("Job sent"));
+    CHECK(idle(b));
+    for (const char *name : {"setupProbeConfirmed", "levelConfirmed"}) tick(b, name);
+    b.press("connect");
+    CHECK(b.until([&] { return !bool_of(b.editor().status(), "connected"); }));
+    connect_port(b, "simulator");
+    CHECK(idle(b) && !plate->isChecked() && !probe->isChecked());
+}
+
 void setup_tools_on_the_simulator() {
     Bench b(false);
     for (const char *name : {"setupProbeRun", "setupMacroRun", "setupCalWrite", "levelProbe", "applyHead", "armPhone"}) CHECK(!b.button(name)->isEnabled());
@@ -104,6 +129,13 @@ void setup_tools_on_the_simulator() {
     set(b, "setupProbeThickness", 12);
     set(b, "setupProbeWall", 8);
     CHECK(b.find<QDoubleSpinBox>("setupProbeTool")->value() == 3.175);
+    // A cutter too wide for the plate is refused, and not taken for a narrower one.
+    b.editor().act([&] { b.document().set("tool_diameter", 25.4); });
+    tick(b, "setupProbeConfirmed");
+    b.press("setupProbeRun");
+    CHECK(b.says("Cutter diameter must be between 0.1 and 25"));
+    b.editor().act([&] { b.document().set("tool_diameter", 3.175); });
+    CHECK(b.until([&] { return b.button("setupProbeRun")->isEnabled(); }));
     tick(b, "setupProbeConfirmed");
     picture(b, b.button("setupProbeRun")->parentWidget(), "machine-touch-plate");
     b.picture("machine-window");
@@ -674,7 +706,10 @@ struct PhoneBench {
         return answer.get();
     }
     Json status() { return ask("GET", "/api/status").body; }
-    Answer act(const char *action) { return ask("POST", "/api/action", Json{{"action", action}, {"control_epoch", string_of(status(), "control_epoch")}}); }
+    Answer act(const char *action) {
+        const Json seen = status();
+        return ask("POST", "/api/action", Json{{"action", action}, {"control_epoch", string_of(seen, "control_epoch")}, {"as_of", seen.at("as_of")}});
+    }
     void pair(bool plain) {
         b.editor().show_section("Phone pendant");
         CHECK(b.until([&] { return label(b, "phone-pair-status") == "Pairing is off." && b.button("phone-enable")->isEnabled(); }));
@@ -790,7 +825,9 @@ void phone_ends_with_the_window() {
     p->pair(true);
     connect_port(b, "FAKE");
     CHECK(idle(b));
-    const Json jog{{"action", "jog"}, {"axis", "X"}, {"distance", 10}, {"feed", 5}, {"request_id", "7e2b8a34-6f3f-4b66-9b9c-2f8a0c4b8d11"}, {"control_epoch", string_of(p->status(), "control_epoch")}};
+    const Json seen = p->status();
+    const Json jog{{"action", "jog"}, {"axis", "X"}, {"distance", 10}, {"feed", 5}, {"request_id", "7e2b8a34-6f3f-4b66-9b9c-2f8a0c4b8d11"},
+                   {"control_epoch", string_of(seen, "control_epoch")}, {"as_of", seen.at("as_of")}};
     CHECK(p->ask("POST", "/api/pendant", jog).status == 200);
     CHECK(b.until([&] { return b.state() == "Jog"; }));
     // The window is closed while the machine moves: it is stopped, and nothing answers a phone after it.
@@ -913,6 +950,7 @@ void decimal_comma() {
 }  // namespace
 
 void test_machine() {
+    set_up_said_once();
     setup_tools_on_the_simulator();
     setup_tools_on_simulated_marlin();
     setup_tools_on_an_emulated_controller();

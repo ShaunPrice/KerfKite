@@ -479,6 +479,11 @@ Wrapped wrap(const Source &job, const json &options, bool generated) {
         throw ValueError(
             "Rotary job requires initialized axial and angular coordinates and a nonzero cutting move");
     output.push_back("G94 F" + fixed(last_feed, 6));
+    if (linuxcnc) {
+        // LinuxCNC refuses a file that ends without a program end, and stops with an error where one is missing.
+        own_rule("a rotary program for LinuxCNC ends with M30");
+        output.push_back("M30");
+    }
     json fixture_value;  // None
     if (fixture) fixture_value = json{{"axial_min", f_low}, {"axial_max", f_high}, {"min_radius", f_core}};
     Wrapped result;

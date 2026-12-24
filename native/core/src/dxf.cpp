@@ -172,6 +172,8 @@ std::vector<Record> records(const std::vector<Tag> &tags, size_t begin, size_t e
     return out;
 }
 
+long long whole(const Record &record, int code, long long fallback);
+
 // Entities in order, each POLYLINE with its VERTEX records and each INSERT without its ATTRIB records.
 std::vector<Record> entities(std::vector<Record> list) {
     std::vector<Record> out;
@@ -179,7 +181,9 @@ std::vector<Record> entities(std::vector<Record> list) {
         Record &record = list[i];
         if (record.type == "POLYLINE") {
             size_t j = i + 1;
-            while (j < list.size() && list[j].type == "VERTEX") record.vertices.push_back(std::move(list[j++]));
+            for (; j < list.size() && list[j].type == "VERTEX"; ++j)
+                // The frame a spline was fitted to is no part of the polyline: the fitted vertices beside it are.
+                if (!(whole(list[j], 70, 0) & 16) || (whole(record, 70, 0) & (16 | 64))) record.vertices.push_back(std::move(list[j]));
             if (j < list.size() && list[j].type == "SEQEND") ++j;
             out.push_back(std::move(record));
             i = j - 1;
@@ -347,9 +351,12 @@ void bulge_points(const Vec3 &p, const Vec3 &q, double bulge, const Affine &fram
     out.push_back(frame.apply(q));
 }
 
-// (end - start) % full, the whole turn when it is nothing but the ends differ; nothing when they are equal.
+// (end - start) % full, the whole turn when it is nothing but the ends differ; nothing when they are equal. Files round
+// their angles (6.28319, 6.28318530717959), and what differs from a turn by that alone is a turn: read as written, the
+// closed curve would be left open or, a little past the turn, be next to nothing.
 double span(double start, double end, double full) {
     if (start == end) return 0;
+    if (std::fabs(std::fabs(end - start) - full) <= 3e-6 * full) return full;
     const double value = pytrig::modulo(end - start, full);
     return value == 0 ? full : value;
 }
@@ -699,6 +706,7 @@ using Ring = std::vector<Point>;
 
 struct Document {
     long long units = 0;
+    bool complete = false;  // the file has its end mark
     std::vector<Record> model;
     std::map<std::string, std::vector<Record>> blocks;  // by folded name
     std::map<std::string, Vec3> bases;
@@ -961,7 +969,10 @@ Document read_document(const std::string &text) {
     Document doc;
     size_t i = 0;
     while (i < tags.size()) {
-        if (tags[i].code == 0 && trimmed(tags[i].value) == "EOF") break;
+        if (tags[i].code == 0 && trimmed(tags[i].value) == "EOF") {
+            doc.complete = true;
+            break;
+        }
         if (tags[i].code != 0 || trimmed(tags[i].value) != "SECTION" || i + 1 >= tags.size() || tags[i + 1].code != 2) unreadable();
         const std::string name = trimmed(tags[i + 1].value);
         size_t end = i + 2;
@@ -1031,7 +1042,10 @@ std::string title(const std::string &kind) {
 
 class Reader {
 public:
-    Reader(const Document &doc, Drawing &drawing) : doc_(doc), drawing_(drawing) {}
+    Reader(const Document &doc, Drawing &drawing) : doc_(doc), drawing_(drawing) {
+        for (const Record &layer : doc.layers)
+            if (const std::string *named = first(layer, 2)) layers_.emplace(folded(*named), &layer);
+    }
 
     std::map<std::string, size_t> skipped;
     size_t clipped_instances = 0;
@@ -1041,8 +1055,13 @@ public:
         if (++visited_ > kMaxEntities) throw ValueError("Flattened DXF exceeds 20000 entities");
         const std::string *given = first(record, 8);
         std::string layer = given ? *given : std::string("0");
-        if (layer == "0") layer = parent_layer;
+        if (layer == "0" || frozen_) layer = parent_layer;
         const std::string &kind = record.type;
+        // A dynamic block carries every one of its variants, those not chosen marked invisible.
+        if (whole(record, 60, 0) == 1) {
+            ++skipped["invisible " + kind];
+            return;
+        }
         if (kind == "INSERT") {
             insert(record, transform, layer, ancestry, mask);
             return;
@@ -1073,6 +1092,10 @@ public:
             if (path.empty() || path.back() != xy) path.push_back(xy);
             if (path.size() + source_points_ > kMaxPoints) throw ValueError("Simplify DXF curves to at most 100000 vertices");
         }
+        if (path.size() < 2 && (kind == "ARC" || kind == "ELLIPSE")) {
+            ++skipped[kind + " that ends where it starts"];  // some programs mean a full circle by it, others nothing
+            return;
+        }
         source_points_ += path.size();
         for (const std::vector<Point> &run : clipped(path, mask)) drawing_.path(layer + " \xc2\xb7 " + title(kind), layer, run);
         colour(layer);
@@ -1081,7 +1104,14 @@ public:
 private:
     const Document &doc_;
     Drawing &drawing_;
+    std::map<std::string, const Record *> layers_;  // by folded name
     size_t visited_ = 0, source_points_ = 0;
+    size_t frozen_ = 0;  // how many of the blocks being read are placed on a frozen layer, which hides all they hold
+
+    const Record *layer_named(const std::string &name) const {
+        const auto found = layers_.find(folded(name));
+        return found == layers_.end() ? nullptr : found->second;
+    }
 
     void insert(const Record &record, const Affine &transform, const std::string &layer, const std::vector<std::string> &ancestry,
                 const Window *mask) {
@@ -1107,6 +1137,9 @@ private:
         const Affine plane = ocs(extrusion(record));
         std::vector<std::string> inner = ancestry;
         inner.push_back(block);
+        const Record *own_layer = layer_named(layer);
+        const size_t frozen = own_layer && (whole(*own_layer, 70, 0) & 1) ? 1 : 0;
+        frozen_ += frozen;
         for (long long row = 0; row < rows; ++row) {
             for (long long column = 0; column < columns; ++column) {
                 const double ox = static_cast<double>(column) * column_spacing, oy = static_cast<double>(row) * row_spacing;
@@ -1141,15 +1174,14 @@ private:
                 for (const Record &child : layout->second) read(child, frame, layer, inner, use);
             }
         }
+        frozen_ -= frozen;
     }
 
     // The layer table's colour and visibility for a layer that has outlines.
     void colour(const std::string &layer) {
         if (!drawing_.has_layer(layer)) return;
-        const std::string key = folded(layer);
-        for (const Record &entry : doc_.layers) {
-            const std::string *named = first(entry, 2);
-            if (!named || folded(*named) != key) continue;
+        if (const Record *found = layer_named(layer)) {
+            const Record &entry = *found;
             const long long number = whole(entry, 62, 7), flags = whole(entry, 70, 0);
             const std::string *true_colour = first(entry, 420);
             long long rgb = -1;
@@ -1167,7 +1199,6 @@ private:
                 extra["color"] = text;
             }
             extra["visible"] = !(number < 0 || (flags & 1));
-            return;
         }
     }
 };
@@ -1183,6 +1214,7 @@ Json dxf_drawing(const std::string &text, double default_scale) {
     } else if (!unit_scale(doc.units, scale)) {
         throw ValueError("Unrecognised DXF drawing units");
     }
+    if (!doc.complete) drawing.warnings.push_back("The DXF stops before its end mark (EOF), so part of the drawing may be missing. Export or copy it again.");
     Reader reader(doc, drawing);
     const Affine units = scaling(scale);
     for (const Record &record : doc.model) reader.read(record, units, "0", {}, nullptr);

@@ -31,12 +31,13 @@
    if(asking(status))return {text:"Reading the controller's settings. If this stays, disconnect and connect again.",level:'warning'};
    if(status.state==='Alarm')return {text:'The controller is locked, as many are after they start. Use Home. If the machine has no homing switches, check that it is safe, use Unlock and set work zero.',level:'warning'};
    if(status.state==='Door open')return {text:'The safety door is open and the job is held. Close it, then use Resume.',level:'warning'};
-   if(status.position_lost&&!status.active)return {text:"Work zero is not set: the controller has restarted, was stopped while moving, or had a setting changed that moves it (an axis's steps, direction or homing). Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting."+(zeroLetters(status).length>3?` Turn the rotary axis to its start angle first: work zero is set on ${zeroAxes(status)} together.`:''),level:'warning'};
+   if(status.position_lost&&!status.active)return {text:(status.protocol==='marlin'?'Work zero is not set: Marlin forgets it when it restarts and when it homes, and it moves with a changed M92. Set it again before you run a job, after homing.':
+     "Work zero is not set: the controller has restarted, was stopped while moving, or had a setting changed that moves it (an axis's steps, direction or homing). Set it again before you run a job. Homing does instead on a machine that keeps its zero, but not after a changed setting.")+(zeroLetters(status).length>3?` Turn the rotary axis to its start angle first: work zero is set on ${zeroAxes(status)} together.`:''),level:'warning'};
    return {text:'',level:''};
  }
  /* The operator's word for a job is for the machine as it was: not for one connected since, or that lost its work zero. */
  function withdrawn(before,now){
-   return !!before?.connected&&!now?.connected||!!now?.position_lost&&!before?.position_lost;
+   return !!before?.connected&&(!now?.connected||now.connections!==before.connections)||!!now?.position_lost&&!before?.position_lost;
  }
  function allowed(status){
    const connected=!!status?.connected,active=!!status?.active,idle=connected&&!active&&status.state==='Idle'&&!status.error&&!asking(status);
@@ -51,7 +52,9 @@
      reset:connected,
    };
  }
- const api={position,notice,allowed,withdrawn,zeroQuestion};
+ // Laid over the last status when the server does not answer: only a hold and a stop are still offered.
+ const UNKNOWN={state:'Unknown',position:null,work_position:null,recoverable:false};
+ const api={position,notice,allowed,withdrawn,zeroQuestion,UNKNOWN};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  else root.KerfKiteMachineStatus=api;
 })(typeof window!=='undefined'?window:globalThis);

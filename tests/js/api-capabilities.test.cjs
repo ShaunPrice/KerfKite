@@ -10,7 +10,7 @@ test('old server cannot silently drop holding tabs in preview, rotary or tool st
 });
 // What was asked for before a stop and reaches the server after it is refused there, by the count of stops it carries.
 function editor(answers){
- const sent=[],context={offline:false,window:{studioSession:{}},token:'test',JSON,fetch:async(url,{method,headers})=>{sent.push([url,method,headers['X-KerfKite-Stops']]);const [ok,body]=answers(url);return {ok,json:async()=>body};}};
+ const sent=[],context={offline:false,window:{studioSession:{}},token:'test',JSON,AbortSignal,fetch:async(url,{method,headers})=>{sent.push([url,method,headers['X-KerfKite-Stops']]);const [ok,body]=answers(url);return {ok,json:async()=>body};}};
  vm.createContext(context);vm.runInContext(apiSource,context);return {api:context.api,sent};
 }
 test('every request to the machine carries the stops counted when it was asked for',async()=>{

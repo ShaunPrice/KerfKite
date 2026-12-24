@@ -12,6 +12,14 @@ test('router centreline retracts and steps down to exact depth',()=>{
   assert.deepEqual(result.bounds,[10,10,20,20]);
 });
 
+test('a depth that is a whole number of steps is not cut twice at the bottom',()=>{
+  // 2.1/0.7 is 3.0000000000000004: one step more than asked would run the whole job again at the last depth.
+  for(const [depth,step,passes] of [[2.1,.7,3],[9.8,.7,14],[4.2,.3,14],[1.2,.5,3],[1,.1,10],[2.101,.7,4]]){
+    const down=generate(sample({depth,step})).lines.filter(line=>line.startsWith('G1 Z'));
+    assert.equal(down.length,passes,`${depth} in steps of ${step}`);assert.equal(new Set(down).size,passes);assert.equal(down.at(-1),`G1 Z-${depth.toFixed(3)} F100.0`);
+  }
+});
+
 test('laser travel is off with no Z and repeat passes',()=>{
   const result=generate(sample({mode:'laser',passes:2}));
   assert.equal(result.lines.filter(line=>line==='M4 S1000').length,2);

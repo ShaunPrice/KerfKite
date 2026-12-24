@@ -41,10 +41,9 @@ $('levelProbe').onclick=task(async()=>{
   const project=current();
   if(!$('levelConfirmed').checked)throw Error('Confirm the probe setup first');
   const number=id=>Number($(id).value);
-  busy=true;
+  busy=true;$('levelConfirmed').checked=false;
   try{
     show(await api('level/probe',{project,confirmed:true,spacing:number('levelSpacing'),feed:number('levelFeed'),clearance:number('levelClearance'),depth:number('levelDepth')}));
-    $('levelConfirmed').checked=false;
     message('Probing started; keep clear of the machine');
     for(;;){
       await new Promise(resolve=>setTimeout(resolve,400));

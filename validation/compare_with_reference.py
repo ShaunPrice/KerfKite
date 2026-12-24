@@ -17,7 +17,18 @@ ADDED = {
     # After 0.8.1: the page shows the version it talks to.
     '/api/session': {'version'},
     # After 0.8.1: what the operator has to do after an alarm, a restart or a refusal, and where the tool is on the work.
-    '/api/status': {'notice', 'notices', 'position_lost', 'recoverable', 'stops', 'work_position', 'zero_axes'},
+    # How many connections there have been, and for a phone the moment its status was read.
+    '/api/status': {
+        'as_of',
+        'connections',
+        'notice',
+        'notices',
+        'position_lost',
+        'recoverable',
+        'stops',
+        'work_position',
+        'zero_axes',
+    },
 }
 
 
@@ -69,6 +80,12 @@ def assistant(module):
                 native[0][1] = without_added('/api/status', reference[0][1], native[0][1])
             except (IndexError, KeyError, TypeError):
                 pass  # a refusal
+        # After 0.8.1: before an action that may move the machine, the status is read for the moment it gives back.
+        # Where that is refused, the refusal is the answer and the action is not sent.
+        if ' pendant_' in label and reference[1] and native[1] and native[1][0][:2] == ['GET', '/api/status']:
+            if reference[1][0][0] == 'POST':
+                refused = len(native[1]) == 1 and native[0] == reference[0]
+                native[1] = reference[1] if refused else native[1][1:]
         return compare(tally, label, reference, native, own)
 
     module['Tally'].compare = known

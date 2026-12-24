@@ -98,7 +98,15 @@ Job single(const json &project) {
     const double power = number(get(project, "power"), "Power / RPM", 1, 100000, "1", "100000");
     const double safe = setting(project, "safe", 5, "Clearance Z", 0.1, 100, "0.1", "100");
     double depth = setting(project, "depth", 1, "Cut depth", 0.01, 50, "0.01", "50");
-    const double step = setting(project, "step", 0.5, "Step down", 0.01, 10, "0.01", "10");
+    // Paths with depths of their own can carry their levels already, as the roughing of a relief does, and are then
+    // cut in one go: a step as deep as the whole cut.
+    const bool own_depths = !none(get(project, "path_depths"));
+    const json *step_value = get(project, "step");
+    double asked = 0;
+    if (own_depths && step_value && !none(step_value) &&
+        !((plain_number(*step_value, asked) || (step_value->is_string() && float_from_text(step_value->get_ref<const std::string &>(), asked))) && asked >= 0.01 && asked <= 10))
+        own_rule("the limits of the step down for paths with their own depths");
+    const double step = setting(project, "step", 0.5, "Step down", 0.01, own_depths ? 50 : 10, "0.01", own_depths ? "50" : "10");
     const double plunge = setting(project, "plunge", 100, "Plunge feed", 1, 1000, "1", "1000");
     const double passes = setting(project, "passes", 1, "Passes", 1, 100, "1", "100");
     if (passes != std::floor(passes)) throw ValueError("Passes must be a whole number");
@@ -259,7 +267,10 @@ Job single(const json &project) {
         // A pen goes over its lines as often as asked, always at the one height.
         levels.assign(static_cast<size_t>(passes), -depth);
     } else {
-        const double level_count = std::ceil(depth / step);
+        // A depth that is a whole number of steps can divide to a hair more than that number: 2.1 / 0.7 is
+        // 3.0000000000000004. That is not one more pass, which would go over the whole job again at the same depth.
+        const double level_count = std::ceil(depth / step - 1e-9);
+        if (level_count != std::ceil(depth / step)) own_rule("a depth that is a whole number of steps but for rounding");
         for (double i = 0; i < level_count; ++i) levels.push_back(-py_min(depth, step * (i + 1)));
     }
     count = 0;

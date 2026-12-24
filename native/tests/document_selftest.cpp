@@ -148,6 +148,25 @@ void files() {
         CHECK(refused([&] { d.load(bad); }));
     CHECK(d.save() == sound);
 
+    // Numbers written as text are numbers, as in the web editor's fields; what is none is refused by its name.
+    const std::string open = R"({"format": "pi-cnc-studio/1", "objects": [{"name": "a", "paths": [[[0, 0], [10, 0]]], "powers": [[1, 0.5]],)";
+    d.load(open + R"("operationSettings": {"power": "800"}}], "settings": {"mode": "laser", "power": null, "kerf": null, "feed": " 900 ", "crosshatch": true}})");
+    CHECK(d.setting("power") == Json(1000) && d.setting("kerf") == Json(0.1) && d.setting("feed") == Json(900) && d.setting("crosshatch") == Json(1));
+    CHECK(d.project().at("operations").at(0).at("path_powers") == Json::parse("[[800, 400]]"));
+    d.load(open + R"("designLayerId": "default"}], "settings": {"mode": "laser"}, "extras": {"designLayers": [
+        {"id": "default", "name": "Default", "color": "#176a9a", "visible": true, "output": true, "settings": {"power": "600"}}]}})");
+    CHECK(d.project().at("operations").at(0).at("path_powers") == Json::parse("[[600, 300]]"));
+    // No value in an object is none, for the core to refuse as it does in the web editor. It keeps nothing from being saved.
+    d.load(open + R"("operationSettings": {"power": null}}], "settings": {"mode": "laser"}})");
+    CHECK(d.project().at("operations").at(0).at("power").is_null() && !d.save().empty());
+    const std::string readable = d.save();
+    CHECK(refused([&] { d.load(open + R"("operationSettings": {"power": "full"}}], "settings": {"mode": "laser"}})"); }));
+    CHECK(refused([&] { d.load(open + R"("designLayerId": "default"}], "settings": {"mode": "laser", "power": "full"}})"); }));
+    CHECK(refused([&] { d.load(open + R"("designLayerId": "default"}], "settings": {"mode": "laser", "power": false}})"); }));
+    CHECK(d.save() == readable);
+    d.load(open + R"("operationSettings": {"power": ""}}], "settings": {"mode": "laser", "kerf": ""}})");
+    CHECK(d.project().at("operations").at(0).at("power").is_null() && d.setting("kerf") == Json(0.1));
+
     // A job this editor would make differently is named, not made.
     d.load(R"({"format": "pi-cnc-studio/1", "objects": [], "extras": {"laserOrder": {"enabled": true}, "solidCAD": {"features": [{}]}}})");
 

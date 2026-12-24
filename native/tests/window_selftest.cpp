@@ -158,6 +158,7 @@ void controller() {
     b.picture("4-stopped");
     b.until([] { return false; }, 200);
     CHECK(firmware.moved == stood);
+    CHECK(b.until([&] { return b.button("unlock")->isEnabled(); }));  // once the controller has told its settings again
     b.press("unlock");
     CHECK(b.until([&] { return b.state() == "Idle"; }));
     b.window.document().set("feed", 400);

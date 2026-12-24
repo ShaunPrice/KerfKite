@@ -171,3 +171,11 @@ test('a V inlay is sized from the bit and the depths',()=>{
   assert.throws(()=>vInlay(5,12.7,4,3,1.5),/V-bit angle/);
   assert.throws(()=>vInlay(60,12.7,4,3,1.5,.05),/V detail sampling/);
 });
+test('a V inlay is not made without the ground round its plug when the server fails',async()=>{
+  let fail=null;const square=[[20,20],[60,20],[60,60],[20,60],[20,20]];
+  const page=new (require('./web-page.cjs').Page)({files:['joinery.js'],server:(path,{action,distance}={})=>{if(path!=='geometry')return;const refusal=fail?.(distance);if(refusal)throw Error(refusal);return {paths:[square]};}});
+  await page.settle();page.set({width:300,height:200,inlayKind:'v',inlayTool:3.175,inlayAngle:60,inlayVDiameter:12.7,inlayDepth:4,inlayStart:3,inlayAbove:1.5});page.context.__leaf={name:'Leaf',paths:[square]};page.get('objects=[__leaf];selected=0;invalidate()');
+  for(const lost of [()=>true,d=>d>0,d=>d<0]){fail=d=>lost(d)&&'Failed to fetch';await assert.rejects(page.press('inlayMake'),/Failed to fetch/);assert.equal(page.json('objects.length'),1);}
+  fail=d=>d<0&&'Operation produced empty geometry';await page.press('inlayMake');  // a pocket too narrow to clear is the V-bit's alone
+  assert.deepEqual(page.json('objects.map(o=>[o.name,o.paths.length])').slice(1),[['V inlay pocket · carve · Leaf',1],['V inlay plug · clear · Leaf',2],['V inlay plug · carve · Leaf',2]]);
+});

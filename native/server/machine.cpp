@@ -180,6 +180,16 @@ void stand_aside(const std::atomic<int> &waiting) {
     std::this_thread::yield();
 }
 
+// Waits for what a transport's loop does, for so many seconds of the wall's clock at the most.
+bool within(double seconds, const std::function<bool()> &done) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+    while (!done()) {
+        if (std::chrono::steady_clock::now() >= end) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+}
+
 // What Grbl's numbered messages mean (error:N answers a line, ALARM:N locks the machine).
 const char *error_meaning(int number) {
     switch (number) {
@@ -204,7 +214,7 @@ const char *error_meaning(int number) {
     default: return "";
     }
 }
-const char *alarm_meaning(int number) {
+const char *alarm_meaning(int number, const std::string &firmware) {
     switch (number) {
     case 1: return "a limit switch was hit; the position may be lost";
     case 2: return "the move would leave the machine's travel";
@@ -215,16 +225,20 @@ const char *alarm_meaning(int number) {
     case 7: return "the safety door was opened while homing";
     case 8: return "homing did not clear the limit switch";
     case 9: return "homing did not find the limit switch";
-    case 10: return "homing did not find the second limit switch";
+    case 10:  // each firmware has its own from here on
+        return starts(firmware, "GrblHAL") ? "the emergency stop is pressed"
+               : firmware.find("FluidNC") != std::string::npos || starts(firmware, "Grbl 1.3") ? "the spindle could not be controlled"
+               : starts(firmware, "Grbl 1.1")                                                  ? "homing did not find the second limit switch"
+                                                                                              : "";
     default: return "";
     }
 }
 // "ALARM:1" as "ALARM:1 (a limit switch was hit; the position may be lost)".
-std::string explained(const std::string &line) {
+std::string explained(const std::string &line, const std::string &firmware = std::string()) {
     const size_t colon = line.find(':');
     char *end = nullptr;
     const long number = colon == std::string::npos ? 0 : std::strtol(line.c_str() + colon + 1, &end, 10);
-    const std::string meaning = number <= 0 || !end || *end ? "" : starts(line, "ALARM:") ? alarm_meaning(static_cast<int>(number)) : error_meaning(static_cast<int>(number));
+    const std::string meaning = number <= 0 || !end || *end ? "" : starts(line, "ALARM:") ? alarm_meaning(static_cast<int>(number), firmware) : error_meaning(static_cast<int>(number));
     return meaning.empty() ? line : line + " (" + meaning + ")";
 }
 
@@ -233,6 +247,11 @@ std::vector<std::pair<char, double>> words_of(const std::string &line) {
     std::vector<std::pair<char, double>> out;
     for (size_t i = 0; i < line.size();) {
         const char letter = line[i++];
+        if (letter == ';') break;
+        if (letter == '(') {  // a comment says nothing to the machine
+            i = line.find(')', i);
+            if (i == std::string::npos) break;
+        }
         if (letter < 'A' || letter > 'Z') continue;
         const size_t end = std::min(line.find_first_not_of("+-.0123456789 ", i), line.size());
         double value = 0;
@@ -257,13 +276,31 @@ public:
     void letters(const std::string &names) { letters_ = names; }
 
     // The controller does not know where it stands on X, Y and Z.
-    void lose() { lost_ = 7; }
+    void lose() {
+        lost_ = 7;
+        homed_ = false;
+    }
 
     // Homed: it knows again, but may count from another place than before.
     void homed() {
         lost_ = 0;
-        moved_ |= homing_;
-        homing_ = 0;
+        moved_ |= homing_ | unhomed_;
+        homing_ = unhomed_ = 0;
+        homed_ = true;
+    }
+
+    // Marlin has homed: on the axes it did, G92 is forgotten and the zero is where the machine homed to.
+    void forgotten(const std::string &line) {
+        int axes = 0;
+        for (const char letter : line) axes |= axis_of(letter);  // "G28 X" has no number
+        lost_ |= axes ? axes : 7;
+    }
+
+    // Grbl has been reset: what G92 set is gone, and work zero is where it was before. So is the tool length of G43.1.
+    void reset() {
+        moved_ |= temporary_;
+        temporary_ = 0;
+        no_tool_length();
     }
 
     // The controller has carried out a line.
@@ -289,14 +326,20 @@ public:
         const auto has = [&](char letter, double value) { return std::find(words.begin(), words.end(), std::make_pair(letter, value)) != words.end(); };
         // Marlin: the stored settings read back, or those the firmware came with.
         if (has('M', 501) || has('M', 502)) moved_ = kEvery;
+        if (has('G', 92.1)) moved_ |= std::exchange(temporary_, 0);
+        if (has('G', 49)) no_tool_length();
+        if (has('G', 43.1)) tool_length_ = true;
         const bool zeroes = (has('G', 10) && has('L', 20) && has('P', 1)) || has('G', 92), steps = has('M', 92);
         if (!zeroes && !steps) return;
         for (const auto &word : words) {
             const int axis = axis_of(word.first);
             if (!axis) continue;
             if (zeroes) {
+                if (has('G', 92)) temporary_ |= axis;
+                if (word.first == 'Z') zero_with_tool_ = tool_length_;
                 lost_ &= ~axis;
                 moved_ &= ~axis;
+                unhomed_ = homed_ ? unhomed_ & ~axis : unhomed_ | (axis & 7);
                 continue;
             }
             const std::string key = lower(std::string("m92 ") + word.first), value = fixed(word.second, 6);
@@ -365,15 +408,20 @@ private:
         if (!key.empty() && std::all_of(key.begin(), key.end(), [](char c) { return c >= '0' && c <= '9'; })) {
             const int number = key.size() > 4 ? 0 : std::atoi(key.c_str());
             double value = 0;
-            if (number >= 100 && number <= 108) moved_ |= 1 << (number - 100);           // steps per millimetre or degree
-            if (number == 3) moved_ |= turned(before, now);                              // which way an axis runs
+            // The axes that after homing stand at the end of their travel and not at 0.
+            const auto ends = known_.find("23");
+            const int far = ends == known_.end() ? kEvery : turned(&kNone, ends->second);
+            if (number >= 100 && number <= 108) {  // steps per millimetre or degree
+                moved_ |= 1 << (number - 100);
+                homing_ |= far & 1 << (number - 100);  // that end is as many millimetres from 0, and so other steps
+            }
+            if (number == 3) {  // which way an axis runs, to its switch too
+                moved_ |= turned(before, now);
+                homing_ |= turned(before, now);
+            }
             if (number == 23) homing_ |= turned(before, now);                            // at which end its switch is
             if (number == 27 || (number == 22 && python_float(now, value) && value != 0)) homing_ = kEvery;  // how far off the switch it stops; whether it homes
-            if (number >= 130 && number <= 138) {
-                // Its travel, which is where it stands after homing to the end it counts down to.
-                const auto ends = known_.find("23");
-                homing_ |= (ends == known_.end() ? kEvery : turned(&kNone, ends->second)) & 1 << (number - 130);
-            }
+            if (number >= 130 && number <= 138) homing_ |= far & 1 << (number - 130);  // its travel
             return;
         }
         if (starts(key, "m92 ")) {
@@ -390,7 +438,13 @@ private:
         }
         if (!axes) axes = kEvery;
         if (names("homing") || names("/home/") || names("pulloff") || names("max_travel") || names("maxtravel")) homing_ |= axes;
-        else if (names("steps_per_mm") || names("stepspermm") || names("direction") || names("dirinvert")) moved_ |= axes;
+        else if (names("steps_per_mm") || names("stepspermm") || names("direction") || names("dirinvert")) moved_ |= axes, homing_ |= axes;
+    }
+
+    // Z zero set while a tool length was in use is elsewhere without it.
+    void no_tool_length() {
+        if (std::exchange(zero_with_tool_, false)) moved_ |= axis_of('Z');
+        tool_length_ = false;
     }
 
     inline static const std::string kNone = "0";
@@ -398,6 +452,10 @@ private:
     int lost_ = 0;    // the controller itself does not know: homing answers for it
     int moved_ = 0;   // it knows, and work zero is elsewhere: only setting it again answers for it
     int homing_ = 0;  // the same from the next homing on
+    bool homed_ = true;  // since the controller last lost its position, or it has not said that it did
+    int unhomed_ = 0;    // zero was set when it had: it counted from anywhere then, and homing makes it count from elsewhere
+    int temporary_ = 0;  // set with G92: Grbl forgets it when it is reset
+    bool tool_length_ = false, zero_with_tool_ = false;  // the same of G43.1
     std::map<std::string, std::string> known_;  // the settings, by their names in lower case
 };
 
@@ -421,6 +479,22 @@ bool streams(const std::string &line) {
     return true;
 }
 
+// Whether the spindle or laser may be on after a line, when it was as given before.
+bool turning(const std::string &line, bool before) {
+    if (line.find('M') == std::string::npos && line.find('m') == std::string::npos) return before;
+    for (const auto &word : words_of(upper(line)))
+        if (word.first == 'M') before = word.second == 3 || word.second == 4 ? true : word.second == 5 || word.second == 2 || word.second == 30 ? false : before;
+    return before;
+}
+
+// Whether the work coordinates in use are others than G54's after a line, when they were as given before.
+bool elsewhere(const std::string &line, bool before) {
+    if (line.find('5') == std::string::npos) return before;
+    for (const auto &word : words_of(upper(line)))
+        if (word.first == 'G' && word.second >= 54 && word.second < 60) before = word.second != 54;
+    return before;
+}
+
 // The seconds a line asks the controller to wait (G4 P), and 0 for any other.
 double dwell_of(const std::string &line) {
     const std::vector<std::string> parts = split_space(line);
@@ -429,6 +503,17 @@ double dwell_of(const std::string &line) {
     for (const std::string &word : parts) {
         if (word == "G4" || word == "G04") dwell = true;
         if (word[0] == 'P') python_float(word.substr(1), seconds);
+    }
+    return dwell && std::isfinite(seconds) && seconds > 0 ? seconds : 0;
+}
+
+// The same for Marlin, to which P is milliseconds and S seconds.
+double marlin_dwell_of(const std::string &line) {
+    bool dwell = false;
+    double seconds = 0;
+    for (const auto &word : words_of(upper(line))) {
+        if (word.first == 'G' && word.second == 4) dwell = true;
+        if (word.first == 'P' || word.first == 'S') seconds = word.first == 'P' ? word.second / 1000 : word.second;
     }
     return dwell && std::isfinite(seconds) && seconds > 0 ? seconds : 0;
 }
@@ -458,7 +543,8 @@ public:
         json out = json::object();
         out["connected"] = connected_;
         out["simulated"] = simulated_;
-        out["state"] = state_;
+        // Its last word is not what it does now: one whose power was cut is not idle.
+        out["state"] = !simulated_ && connected_ && !active_ && state_ == "Idle" && options_.clock() - last_status_ > 3 ? std::string("Not answering") : state_;
         out["error"] = opt(error_);
         // A command the controller refused without stopping anything, counted so that it is shown once.
         out["notice"] = opt(notice_);
@@ -494,6 +580,7 @@ public:
         Turn hold(m_, waiting_);
         error_.reset();
         notice_.reset();
+        was_at_start_ = std::exchange(at_start_, false);
         position_ = json();
         position_count_ = 0;
         progress_ = 0;
@@ -502,10 +589,15 @@ public:
         forget_readback();
         zero_.letters("XYZABCUVW");
         banner_.reset();
-        ever_ready_ = false;
+        ever_ready_ = placed_ = false;
+        unplaced_ = 0;
         stopped_by_.reset();
         reset_at_.reset();
         partial_.clear();
+        inches_ = false;
+        restarted_ = relative_ = false;
+        elsewhere_ = port != "simulator";  // until it restarts, or is told: nobody knows what was used before
+        unit_ = 1;
         window_ = kWindow;
         simulated_ = port == "simulator";
         ready_ = simulated_;
@@ -526,19 +618,45 @@ public:
         // Allow USB-reset boot banners to settle before querying configuration.
         ask_at_ = options_.clock() + 2;
         stop_ = false;
-        thread_ = std::thread([this] { loop(); });
+        ended_ = false;
+        thread_ = std::thread([this] {
+            loop();
+            ended_ = true;
+        });
     }
 
+    // What moves or turns is stopped first, and the port stays open until the controller has confirmed it: a reset that it
+    // did not hear is sent again, and a port that closes at once can lose what was still on its way out.
     void disconnect() override {
+        {
+            Turn hold(m_, waiting_);
+            if (link_ && connected_) {
+                try {
+                    if (active_ || (turning_ && reported_ != "Idle")) {
+                        if (active_) zero_.lose();
+                        clear();
+                        ready_ = false;
+                        forget_readback();
+                        soft_reset();
+                        turning_ = false;
+                    } else if (turning_) {
+                        // Left on by a macro: without a connection nobody could turn it off. One that holds reads no line.
+                        send("M5", options_.clock());
+                    }
+                } catch (...) {
+                }
+            }
+        }
+        if (thread_.get_id() != std::this_thread::get_id())
+            within(2.5, [this] {
+                Turn hold(m_, waiting_);
+                return ended_ || !link_ || !connected_ || (!reset_at_ && sent_.empty());
+            });
         {
             Turn hold(m_, waiting_);
             stop_ = true;
             if (link_) {
                 try {
-                    if (active_) {
-                        link_->write("\x18");
-                        zero_.lose();
-                    }
                     link_->close();
                 } catch (...) {
                 }
@@ -563,11 +681,11 @@ public:
                 throw ValueError("Invalid G-code line");
         queue_.assign(lines.begin(), lines.end());
         probes_.clear();
-        relative_ = false;
         total_ = static_cast<long>(lines.size());
         acked_ = 0;
         progress_ = 0;
         active_ = true;
+        restarted_ = false;
         strict_ = false;
         single_.clear();
         state_ = "Run";
@@ -610,22 +728,29 @@ public:
         Turn hold(m_, waiting_);
         if (!connected_) throw RuntimeError("Connect first");
         if (action == "reset") {
-            if (simulated_) write("\x18");
-            else soft_reset();
+            // Nothing more is sent, whether or not the port takes the reset.
             clear();
             ready_ = simulated_;
             state_ = simulated_ ? "Idle" : "Stopped";
             if (simulated_) {
                 error_.reset();
-            } else {
-                error_ = "Stopped. Check the machine, then use Unlock or Home before going on.";
+                relative_ = false;
+                unit_ = 1;
+                return;
+            }
+            error_ = "Stopped. Check the machine, then use Unlock or Home before going on.";
+            log_.append(*error_);
+            forget_readback();
+            try {
+                soft_reset();
+            } catch (const std::exception &e) {
+                error_ = std::string("The stop could not be sent (") + e.what() + "). Use the machine's own emergency stop";
                 log_.append(*error_);
-                forget_readback();
+                throw RuntimeError(*error_);
             }
             return;
         }
         if (action == "hold") {
-            write("!");
             if (simulated_) {
                 if (active_) {
                     paused_ = true;
@@ -634,17 +759,23 @@ public:
                 return;
             }
             if (!paused_ || resume_requested_at_) {
-                hold_requested_at_ = options_.clock();
+                hold_requested_at_ = hold_sent_at_ = options_.clock();
                 resume_requested_at_.reset();
                 paused_ = true;
                 state_ = "Hold requested";
+            }
+            try {
+                write("!");
+            } catch (const std::exception &e) {
+                fault(std::string("The feed hold could not be sent (") + e.what() + "); job aborted");
+                throw RuntimeError(*error_);
             }
             return;
         }
         if (action == "resume") {
             const double now = options_.clock();
             if (!simulated_) check_timeouts(now);
-            if (error_ || !ready_ || !paused_) throw RuntimeError("No resumable held job");
+            if (error_ || (active_ && !ready_ && !recovering()) || !paused_) throw RuntimeError("No resumable held job");
             if (!simulated_ && (!held_since_ || state_ != "Hold" || now - last_status_ > 2))
                 throw RuntimeError("Wait for a fresh, fully stopped feed hold before resuming");
             write("~");
@@ -690,7 +821,7 @@ public:
         } else if (action == "unlock") {
             line = "$X";
         } else if (action == "zero") {
-            line = "G10 L20 P1";
+            line = elsewhere_ ? "G54 G10 L20 P1" : "G10 L20 P1";  // the zero of a job, and the one shown from now on
             for (const char axis : simulated_ ? std::string("XYZ") : zero_.to_set(axes_)) line += std::string(" ") + axis + "0";
         } else {
             throw ValueError("Unsupported command");
@@ -707,6 +838,10 @@ private:
 
     // $H or $X on its own, from a locked or stopped controller.
     void launch(const std::string &line) {
+        paused_ = false;
+        hold_requested_at_.reset();
+        held_since_.reset();
+        resume_requested_at_.reset();
         queue_.assign(1, line);
         probes_.clear();
         total_ = 1;
@@ -723,6 +858,12 @@ private:
     bool recovering() const { return active_ && (single_ == "$H" || single_ == "$X"); }
     bool homing() const { return active_ && !sent_.empty() && sent_.front() == "$H"; }
     bool readback() const { return !reset_at_ && settings_.contains("30") && settings_.contains("32") && sent_.empty() && init_remaining_.empty() && !ask_at_; }
+    // Whether it is at work on moves from before this connection, or holds them. It is asked for its settings when it has finished:
+    // until then what it says is about them, its receive buffer may be full, and one that holds reads no line.
+    bool at_work(double now) const {
+        if (now - last_status_ > 3) return false;  // or it was, and has been switched off since
+        return reported_ == "Run" || reported_ == "Jog" || reported_ == "Home" || (!error_ && (reported_ == "Hold" || reported_ == "Tool" || starts(reported_, "Door")));
+    }
     bool recoverable() const {
         return connected_ && link_ && !active_ && readback() && options_.clock() - last_status_ <= 2 && (reported_ == "Alarm" || reported_ == "Idle");
     }
@@ -755,6 +896,16 @@ private:
         return out;
     }
 
+    // X, Y and Z of the machine position; empty until a controller that reports work coordinates ($10=0) has said where their zero is.
+    std::vector<double> machine_position() const {
+        std::vector<double> out;
+        if (position_.is_null()) return out;
+        const bool work = position_.at("basis") == json("WPos");
+        if (work && work_offset_.is_null()) return out;
+        for (const char *axis : {"x", "y", "z"}) out.push_back(position_.at(axis).get<double>() + (work ? work_offset_.at(axis).get<double>() : 0));
+        return out;
+    }
+
     // The numbers of a report's field, "MPos:1.000,2.000,3.000"; empty when it is damaged.
     static std::vector<double> numbers(const std::string &part) {
         std::vector<double> values;
@@ -766,12 +917,36 @@ private:
         return values;
     }
 
+    // The same in millimetres: a controller with $13=1 reports the axes that run straight in inches.
+    std::vector<double> millimetres(const std::string &part) const {
+        std::vector<double> values = numbers(part);
+        for (size_t k = 0; inches_ && k < values.size() && k < 3; ++k) values[k] *= 25.4;
+        return values;
+    }
+    // [PRB:x,y,z:1] in millimetres.
+    std::string contact(const std::string &line) const {
+        const std::vector<double> values = inches_ ? millimetres(line) : std::vector<double>();
+        const size_t flag = line.rfind(':');
+        if (values.size() < 3 || flag <= 5) return line;
+        std::string out = "[PRB:";
+        for (size_t k = 0; k < values.size(); ++k) out += (k ? "," : "") + fixed(values[k], 4);
+        return out + line.substr(flag);
+    }
+
+    // By its banner, or what it says of itself.
+    std::string firmware() const {
+        const bool hal = std::find(identification_.begin(), identification_.end(), "[FIRMWARE:grblHAL]") != identification_.end();
+        return hal ? "GrblHAL" : banner_.value_or("");
+    }
+
     void notice(const std::string &text) {
         notice_ = text;
         ++notices_;
     }
 
     void send(const std::string &line, double now) {
+        turning_ = turning(line, turning_);
+        elsewhere_ = elsewhere(line, elsewhere_);
         write(line + "\n");
         if (sent_.empty()) sent_at_ = now;
         sent_.push_back(line);
@@ -826,7 +1001,9 @@ private:
     // writing its memory does not hear it, so without a banner it is sent again.
     void soft_reset() {
         resets_left_ = 3;
+        restarted_ = false;
         reset_at_ = options_.clock();
+        zero_.reset();
         write("\x18");
     }
     void repeat_reset(double now) {
@@ -841,6 +1018,14 @@ private:
         }
     }
 
+    // The same for a feed hold: a controller that still says it runs, or stands idle in the middle of a job, has missed it.
+    void repeat_hold(double now) {
+        if (!hold_requested_at_ || held_since_ || resume_requested_at_ || now - hold_sent_at_ < 1 || last_status_ - hold_sent_at_ < 0.5) return;
+        if (reported_ != "Run" && reported_ != "Idle") return;
+        hold_sent_at_ = now;
+        write("!");
+    }
+
     void end_confirmed_hold(double now) {
         if (!held_since_) return;
         // A final acknowledgement can start the completion interval during the hold.
@@ -853,6 +1038,7 @@ private:
     void check_timeouts(double now) {
         if (!active_) {
             // Asking for the settings. A controller that never answers is asked again from time to time.
+            if (at_work(now)) sent_at_ = now;  // held, or moving still: it reads the question later
             if (sent_.empty() || now - sent_at_ <= options_.timeout) return;
             if (error_) {
                 forget_readback();
@@ -869,7 +1055,7 @@ private:
         }
         if (now - last_status_ > 3) {
             fault("Status timeout; job aborted");
-        } else if (!held_since_) {
+        } else if (!held_since_ && !(resume_requested_at_ && (reported_ == "Hold" || reported_ == "Tool"))) {
             // An acknowledgement may wait for every move before it: M5 is answered when the cut has ended. The
             // controller is overdue when it neither answers nor says it is moving.
             const double answered = std::max(sent_at_, moving_at_), drained = std::max(drain_after_, moving_at_);
@@ -888,11 +1074,6 @@ private:
         if (!simulated_ && options_.clock() - last_status_ > 2) throw RuntimeError("Controller status is stale");
     }
 
-    static bool simulation_word(const std::string &word) {
-        static const std::regex pattern(R"([XYZABCFLP][+-]?(?:\d+(?:\.\d*)?|\.\d+))");
-        return std::regex_match(word, pattern);
-    }
-
     double surface(double x, double y) const {
         if (options_.surface) return options_.surface(x, y);
         return 0.0015 * x - 0.001 * y + 0.00001 * std::pow(x - 40, 2);
@@ -900,10 +1081,6 @@ private:
 
     // _simulate: the simulated position through one line; false when a probe finds no surface.
     bool simulate(const std::string &line) {
-        if (line == "G91" || line == "G90") {
-            relative_ = line == "G91";
-            return true;
-        }
         if (!line.empty() && line[0] == '$' && line.find('=') != std::string::npos) {
             // A setting written: the simulator keeps it, as a controller would report it back.
             const size_t equals = line.find('=');
@@ -911,20 +1088,19 @@ private:
             if (python_float(line.substr(equals + 1), parsed) && std::isfinite(parsed)) settings_[line.substr(1, equals - 1)] = parsed;
             return true;
         }
+        // The words as a controller reads them, in any order and spacing, with the modes the lines before have left.
         std::vector<std::pair<char, double>> words;
-        const std::vector<std::string> parts = split_space(line);
-        for (size_t i = 1; i < parts.size(); ++i)
-            if (simulation_word(parts[i])) {
-                const char letter = parts[i][0];
-                const double value = std::strtod(parts[i].c_str() + 1, nullptr);
-                bool replaced = false;
-                for (auto &w : words)
-                    if (w.first == letter) {
-                        w.second = value;
-                        replaced = true;
-                    }
-                if (!replaced) words.emplace_back(letter, value);
-            }
+        double does = -1;  // G4, G10, G38.2 and the like, which take the line's axes for themselves
+        for (const auto &word : words_of(upper(line))) {
+            const double g = word.first == 'G' ? word.second : -1;
+            if (g == 90 || g == 91) relative_ = g == 91;
+            else if (g == 20 || g == 21) unit_ = g == 20 ? 25.4 : 1;
+            else if (g == 4 || g == 10 || g == 28 || g == 30 || g == 38.2 || g == 53 || g == 92) does = g;
+            else if (word.first != 'G') words.push_back(word);
+        }
+        for (auto &w : words)
+            if (std::strchr("XYZ", w.first)) w.second *= unit_;
+        if (does == 4 || does == 28 || does == 30) return true;
         std::vector<std::pair<std::string, double>> axes;
         for (const auto &w : words)
             if (std::strchr("XYZABC", w.first)) axes.emplace_back(std::string(1, static_cast<char>(std::tolower(w.first))), w.second);
@@ -946,11 +1122,16 @@ private:
             return false;
         };
         const auto axis_index = [](const std::string &axis) { return axis == "x" ? 0 : axis == "y" ? 1 : axis == "z" ? 2 : -1; };
-        const bool moves = starts(line, "G0 ") || starts(line, "G1 ") || starts(line, "G38.2 ");
-        if (relative_ && moves)
+        const bool probes = does == 38.2, moves = does < 0 || does == 53;
+        if (does == 53)
+            for (auto &a : axes) {
+                const int k = axis_index(a.first);
+                if (k >= 0) a.second -= offset_[k];
+            }
+        else if (relative_ && (moves || probes))
             for (auto &a : axes)
                 if (position.contains(a.first)) a.second += position[a.first].get<double>();
-        const int probed = starts(line, "G38.2 ") && axes.size() == 1 ? axis_index(axes[0].first) : -1;
+        const int probed = probes && axes.size() == 1 ? axis_index(axes[0].first) : -1;
         if (probed >= 0 && plate_.on) {
             // Machine coordinates of the cutter's tip, and of where the probing move would end.
             const double m[3] = {position["x"].get<double>() + offset_[0], position["y"].get<double>() + offset_[1],
@@ -986,11 +1167,11 @@ private:
             position_ = position;
             return true;
         }
-        if (starts(line, "G0 ") || starts(line, "G1 ")) {
+        if (moves) {
             for (const auto &a : axes) position[a.first] = a.second;
-        } else if (starts(line, "G10 ")) {
+        } else if (does == 10 || does == 92) {
             double l = 0, p = 0;
-            if (word('L', l) && l == 20 && word('P', p) && p == 1)
+            if (does == 92 || (word('L', l) && l == 20 && word('P', p) && p == 1))
                 for (const auto &a : axes) {
                     const int k = axis_index(a.first);
                     if (k >= 0) {
@@ -998,7 +1179,7 @@ private:
                         position[a.first] = a.second;
                     }
                 }
-        } else if (starts(line, "G38.2 ") && axes.size() == 1 && axes[0].first == "z") {
+        } else if (probes && axes.size() == 1 && axes[0].first == "z") {
             const double mx = position["x"].get<double>() + offset_[0], my = position["y"].get<double>() + offset_[1];
             const double height = surface(mx, my);
             if (axes[0].second + offset_[2] > height) {  // the move ends above the stock: no contact
@@ -1015,14 +1196,22 @@ private:
         return true;
     }
 
-    std::string motion_status(const std::string &status, double now) {
-        const std::string motion = split(status, ':')[0];
+    std::string motion_status(const std::string &reported, double now) {
+        // grblHAL waits for the tool of an M6 to be changed, and goes on with a cycle start, as from a hold.
+        const std::string status = reported == "Tool" ? "Hold" : reported, motion = split(status, ':')[0];
         if (resume_requested_at_) {
             if (motion == "Run" || motion == "Idle") {
                 resume_requested_at_.reset();
                 paused_ = false;
             } else if (motion == "Hold" || motion == "Door") {
-                return "Resuming";
+                // What it said before it heard the resume, or that it restores its spindle first (Door:3). Any other word
+                // of the door is a new hold: it was opened before the machine ran.
+                // So is a hold that stays: the machine's hold button was pressed as soon.
+                const bool stays = (status == "Hold" || status == "Hold:0") && now - *resume_requested_at_ >= options_.timeout;
+                const bool opened = stays || status == "Door:1" || status == "Door:2" || (status == "Door:0" && now - *resume_requested_at_ >= 1);
+                if (!opened) return "Resuming";
+                held_since_ = std::exchange(resume_requested_at_, std::nullopt);  // it has not moved since
+                hold_requested_at_ = now;
             }
         }
         if (!active_ && motion == "Idle") {
@@ -1030,8 +1219,9 @@ private:
             hold_requested_at_.reset();
             held_since_.reset();
         }
-        if ((active_ && motion == "Hold" && !paused_) || (motion == "Door" && !paused_)) {
-            // A controller-panel feed hold, or its safety door, must also stop host transmission.
+        if ((motion == "Hold" || motion == "Door") && !paused_) {
+            // A controller-panel feed hold, or its safety door, must also stop host transmission. So must one that
+            // took hold as the job ended, or of an idle machine: Resume answers for it.
             paused_ = true;
             hold_requested_at_ = now;
         }
@@ -1047,6 +1237,22 @@ private:
         if (status == "Door:0") return "Hold";  // closed again: the job can be resumed
         if (motion == "Door") return "Door open";
         return status == "Hold:1" ? "Decelerating" : motion;
+    }
+
+    void now_ready() {
+        // It stands where one without homing counts from after it was switched on. A controller with a USB port of its own has
+        // said its banner before this connection: work zero is then elsewhere on the machine than it was set.
+        // One that reports work coordinates says only every so many reports where their zero is. Until then nobody can tell, and
+        // it is not ready. Where it never says it, as Grbl can be built, work zero has to be set again.
+        if (!placed_) {
+            const bool told = !machine_position().empty();
+            if (!told && position_count_ && ++unplaced_ <= kOffsetReports) return;
+            if (told || position_count_) {
+                placed_ = true;
+                if ((!told || (at_start_ && !was_at_start_)) && settings_.contains("22") && settings_["22"] == json(0.0)) zero_.lose();
+            }
+        }
+        ready_ = ever_ready_ = true;
     }
 
     // The oldest unanswered line is acknowledged.
@@ -1066,6 +1272,7 @@ private:
         sent_.pop_front();
         in_flight_ -= std::min(in_flight_, answered.size() + 1);
         sent_at_ = now;
+        if (answered == "$H" && hold_requested_at_) hold_requested_at_ = now;  // it looks at it only now
         if (answered == "$H") zero_.homed();
         else zero_.answered(answered);
         if (active_ && (answered == "$H" || answered == "$X") && recovering()) {
@@ -1073,7 +1280,7 @@ private:
             stopped_by_.reset();
             notice_.reset();
             last_status_ = now;  // none came while it homed
-            ready_ = ever_ready_ = true;
+            now_ready();
         }
         if (!active_ && !init_remaining_.empty()) {
             const std::string next = init_remaining_.front();
@@ -1107,7 +1314,7 @@ private:
                 const std::string &part = parts[i];
                 static const char *names = "xyzabcuvw";
                 if (starts(part, "MPos:") || starts(part, "WPos:")) {
-                    const std::vector<double> values = numbers(part);
+                    const std::vector<double> values = millimetres(part);
                     if (values.size() >= 3 && values.size() <= 9) {
                         position_count_ = axes_ = static_cast<int>(values.size());
                         json position = json::object();
@@ -1118,18 +1325,26 @@ private:
                         position_count_ = 0;
                     }
                 } else if (starts(part, "WCO:")) {
-                    const std::vector<double> values = numbers(part);
+                    const std::vector<double> values = millimetres(part);
                     if (values.size() >= 3 && values.size() <= 9) {
                         work_offset_ = json::object();
                         for (size_t k = 0; k < values.size(); ++k) work_offset_[std::string(1, names[k])] = values[k];
                     }
                 }
             }
-            reported_ = reported;
+            const std::vector<double> stands = machine_position();
+            at_start_ = !stands.empty() && std::all_of(stands.begin(), stands.end(), [](double v) { return std::fabs(v) < 1e-6; });
+            reported_ = reported == "Door" ? parts[0] : reported;
             if (reported == "Run" || reported == "Jog" || reported == "Home" || reported == "Check") moving_at_ = now;
             if (reported == "Alarm" && active_ && !recovering()) {
                 fault("The controller went into alarm; job aborted");
                 return;
+            }
+            // Stopped, and holding again since: its door was opened, or its hold button pressed. It reads no line then, not
+            // even the question for its settings. Another reset ends that without moving anything, which '~' might.
+            if (error_ && restarted_ && !active_ && (reported_ == "Hold" || reported_ == "Door:0") && now - restarted_at_ > 1) {
+                forget_readback();
+                soft_reset();
             }
             if (reported == "Alarm" && !ever_ready_) zero_.lose();  // locked before this connection: nothing says since when
             if (!error_ && !(reported == "Alarm" && recovering())) state_ = motion_status(parts[0], now);
@@ -1148,7 +1363,7 @@ private:
                     progress_ = 100;
                 }
             }
-            if (readback() && !error_) ready_ = ever_ready_ = true;
+            if (readback() && !error_) now_ready();
         } else if (!line.empty() && line[0] == '$' && line.find('=') != std::string::npos) {
             const size_t equals = line.find('=');
             std::string key = line.substr(1, equals - 1);
@@ -1166,6 +1381,10 @@ private:
                     return;
                 }
                 settings_[key] = parsed;
+                if (key == "13" && inches_ != (parsed != 0)) {
+                    inches_ = parsed != 0;
+                    position_ = work_offset_ = json();  // read in the other unit; the next reports give them again
+                }
                 zero_.reported(key, words[0], std::fabs(parsed) * 1e-6);
             } else {
                 zero_.reported(key, strip(value), 0);  // a pin or a list of axes
@@ -1173,7 +1392,7 @@ private:
         } else if (line == "ok") {
             if (!sent_.empty()) acknowledged(now);
         } else if (starts(line, "[PRB:")) {
-            if (active_ && probes_.size() < 1000) probes_.push_back(line);
+            if (active_ && probes_.size() < 1000) probes_.push_back(contact(line));
         } else if (starts(line, "error:")) {
             if (!sent_.empty() && !active_) {
                 // A controller busy with something else is asked again; a query it does not know is passed over.
@@ -1198,7 +1417,13 @@ private:
             // motion, and a homing cycle that failed.
             const long number = std::strtol(line.c_str() + 6, nullptr, 10);
             if (number == 1 || number == 3 || number >= 6) zero_.lose();
-            fault(explained(line));
+            const bool stopped = error_.has_value() && !reset_at_;
+            fault(explained(line, firmware()));
+            if (stopped && (number == 1 || number == 2)) {
+                // A limit after the stop: the controller answers nothing until it is reset once more.
+                forget_readback();
+                soft_reset();
+            }
         } else if (starts(line, "[VER:") || starts(line, "[OPT:") || starts(line, "[FIRMWARE:") || starts(line, "[AXS:") ||
                    starts(line, "[MSG:Using machine:")) {
             identification_.push_back(line);
@@ -1219,9 +1444,13 @@ private:
             // After a reset of ours it still counts from the same place, or says otherwise with an alarm. After any
             // other start it counts from where it stands, until it is homed.
             if (!reset_at_) zero_.lose();
+            zero_.reset();
             if (restarted && !error_) fault("Unexpected controller reset; check the machine, then use Unlock or Home");
             forget_readback();
             reset_at_.reset();
+            restarted_ = true;
+            restarted_at_ = now;
+            turning_ = elsewhere_ = false;
             ask_at_ = now + 0.2;
         }
     }
@@ -1230,6 +1459,7 @@ private:
     bool pause() {
         if (options_.wait) {
             if (options_.wait()) return true;
+            stand_aside(waiting_);
         } else if (simulated_) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         } else {
@@ -1269,7 +1499,8 @@ private:
                     continue;
                 }
                 repeat_reset(now);
-                if (ask_at_ && now > *ask_at_) {
+                repeat_hold(now);
+                if (ask_at_ && now > *ask_at_ && !at_work(now)) {
                     ask_at_.reset();
                     send("$$", now);
                 }
@@ -1295,6 +1526,7 @@ private:
         } catch (const std::exception &e) {
             std::lock_guard<std::recursive_mutex> hold(m_);
             error_.reset();  // nothing sent now can reach it: this is what the operator has to know
+            at_start_ = at_start_ && !active_;  // it may have moved since its last report
             fault(std::string("Serial connection failed: ") + e.what());
             connected_ = false;
         }
@@ -1308,6 +1540,8 @@ private:
     std::optional<double> ask_at_;  // when to ask for the settings, after a connection or a reset
     std::optional<double> reset_at_;  // when a reset was sent that no banner has confirmed
     int resets_left_ = 0;
+    bool restarted_ = false;        // its banner has come, and nothing has been started since
+    double restarted_at_ = 0;
     bool ever_ready_ = false;       // a banner before that is the boot, after it an unexpected reset
     std::vector<std::string> identification_;
     std::optional<std::string> banner_, spindle_type_, error_, notice_, stopped_by_;
@@ -1318,12 +1552,19 @@ private:
     bool strict_ = false, idle_seen_ = false;
     WorkZero zero_;
     int axes_ = 3;  // as many as its last whole report had
+    bool at_start_ = false, was_at_start_ = false;  // its last report gave 0 on X, Y and Z; that of the connection before
+    bool placed_ = false;  // it was looked at, once in a connection, whether it stands there
+    static constexpr int kOffsetReports = 32;  // Grbl says where work zero is every 10 reports, and every 30 while it moves
+    int unplaced_ = 0;                         // reports of this connection that did not say enough to tell
     json work_offset_;
     double moving_at_ = 0;  // when the controller last said it was moving
     int position_count_ = 0;
+    bool inches_ = false;  // $13=1
+    bool turning_ = false;  // the spindle or laser may be on, since a connection that broke off too
+    bool elsewhere_ = false;  // a macro left it in the coordinates of G55 to G59
     std::unique_ptr<Link> link_;
     std::thread thread_;
-    std::atomic<bool> stop_{false};
+    std::atomic<bool> stop_{false}, ended_{true};
     bool connected_ = false, simulated_ = false, active_ = false, paused_ = false, draining_ = false, ready_ = false;
     std::string state_ = "Disconnected";
     json position_;
@@ -1332,10 +1573,12 @@ private:
     std::deque<std::string> queue_;
     double sent_at_ = 0, last_status_ = 0, drain_after_ = 0, progress_ = 0;
     long total_ = 0, acked_ = 0, receive_sequence_ = 0, drain_sequence_ = 0;
+    double hold_sent_at_ = 0;
     std::optional<double> hold_requested_at_, held_since_, resume_requested_at_;
     std::vector<std::string> probes_;
     double offset_[3] = {0, 0, 0};
     bool relative_ = false;  // the simulator's distance mode (G91)
+    double unit_ = 1;        // the millimetres of its unit: 25.4 after G20
     struct {
         bool on = false;
         double x = 0, y = 0, top = 0, thickness = 0, wall = 0, radius = 0;
@@ -1406,6 +1649,7 @@ public:
         Turn hold(m_, waiting_);
         simulated_ = port == "simulator";
         error_.reset();
+        stops_left_ = 0;
         number_ = 0;
         progress_ = 0;
         acked_ = total_ = 0;
@@ -1425,6 +1669,8 @@ public:
         }
         queries_.clear();
         if (!simulated_) queries_ = {"M115", "M211", "M503"};
+        // A connection that broke off in a job: the firmware may still carry out the moves it held. M400 ends with them.
+        if (!simulated_ && broken_off_) queries_.push_front("M400");
         ready_ = simulated_;
         state_ = simulated_ ? "Idle" : "Connecting";
         if (!simulated_) {
@@ -1436,17 +1682,41 @@ public:
             }
         }
         connected_ = true;
+        initialized_ = simulated_;
+        since_ = options_.clock();
         stop_ = false;
-        thread_ = std::thread([this] { loop(); });
+        ended_ = false;
+        thread_ = std::thread([this] {
+            loop();
+            ended_ = true;
+        });
     }
 
+    // As Grbl's: the port stays open until the firmware has halted, or has said something after the M5.
     void disconnect() override {
+        long asked = 0;
+        bool awaited = false;
+        {
+            Turn hold(m_, waiting_);
+            if (link_ && connected_) {
+                asked = heard_;
+                try {
+                    if (active_) error_.reset(), fault("Disconnected during a job; M112 sent");
+                    else if (turning_ && !error_) write("M5\n"), awaited = true, turning_ = false;  // left on by a macro
+                } catch (...) {
+                }
+            }
+        }
+        if (thread_.get_id() != std::this_thread::get_id())
+            within(2.5, [&] {
+                Turn hold(m_, waiting_);
+                return ended_ || !link_ || !connected_ || (stops_left_ <= 0 && (!awaited || heard_ != asked));
+            });
         {
             Turn hold(m_, waiting_);
             stop_ = true;
             if (link_) {
                 try {
-                    if (active_) write("M112\n");
                     link_->close();
                 } catch (...) {
                 }
@@ -1490,6 +1760,7 @@ public:
         Turn hold(m_, waiting_);
         if (!connected_) throw RuntimeError("Connect first");
         if (action == "reset") {
+            error_.reset();  // every Stop is sent
             fault("M112 emergency abort requested");
             return;
         }
@@ -1586,27 +1857,23 @@ private:
 
     // The replies of the simulated firmware to one line, before its ok; an "Error:" reply stands in place of the ok.
     std::vector<std::string> simulate(const std::string &line) {
-        const std::vector<std::string> parts = split_space(line);
-        if (parts.empty()) return {};
-        const std::string &code = parts[0];
-        double value[3] = {0, 0, 0}, feed = 0;
+        // As Marlin reads it: the line's first word is the command, however it is spaced, and what follows belongs to it.
+        const std::vector<std::pair<char, double>> words = words_of(upper(line));
+        if (words.empty()) return {};
+        char code_text[40];
+        std::snprintf(code_text, sizeof code_text, "%c%g", words[0].first, words[0].second);
+        const std::string code = code_text;
+        double value[3] = {0, 0, 0};
         bool has[3] = {false, false, false};
-        for (size_t i = 1; i < parts.size(); ++i) {
-            const std::string &word = parts[i];
-            const size_t k = std::string("XYZ").find(word[0]);
-            double parsed = 0;
-            if (word.size() < 2 || !python_float(word.substr(1), parsed)) continue;
-            if (k != std::string::npos) {
-                value[k] = parsed;
-                has[k] = true;
-            } else if (word[0] == 'F') {
-                feed = parsed;
-            }
+        for (size_t i = 1; i < words.size(); ++i) {
+            const size_t k = std::string("XYZ").find(words[i].first);
+            if (k == std::string::npos) continue;
+            value[k] = words[i].second;
+            has[k] = true;
         }
-        (void)feed;
         if (code == "G91" || code == "G90") {
             sim_.relative = code == "G91";
-        } else if (code == "G0" || code == "G1") {
+        } else if (code == "G0" || code == "G1" || code == "G2" || code == "G3") {
             for (int k = 0; k < 3; ++k)
                 if (has[k]) sim_.at[k] = sim_.relative ? sim_.at[k] + value[k] : value[k];
         } else if (code == "G92") {
@@ -1616,7 +1883,9 @@ private:
                     sim_.at[k] = value[k];
                 }
         } else if (code == "G28") {
-            for (int k = 0; k < 3; ++k) sim_.at[k] = 0, sim_.origin[k] = 0;
+            const bool all = line.find_first_of("XYZxyz") == std::string::npos;
+            for (int k = 0; k < 3; ++k)
+                if (all || line.find("XYZ"[k]) != std::string::npos) sim_.at[k] = 0, sim_.origin[k] = 0;
         } else if (code == "G38.2") {
             int probed = -1, count = 0;
             for (int k = 0; k < 3; ++k)
@@ -1669,13 +1938,27 @@ private:
         strict_ = false;
     }
 
+    // Stops the firmware and keeps the first reason: a firmware that is stopped says so with an error of its own.
     void fault(const std::string &message) {
+        if (error_) {
+            log_.append(message);
+            return;
+        }
         error_ = message + "; reconnect required. Motion stop is not confirmed.";
         log_.append(*error_);
         ready_ = false;
         state_ = "Fault";
         clear();
+        stops_left_ = 3;
+        halt();
+    }
+
+    // M112 on a line of its own: a line before it whose end was lost on the way would swallow it. Sent again until the
+    // firmware says that it has halted.
+    void halt() {
+        stopped_at_ = options_.clock();
         try {
+            write("\n");
             write("M112\n");
         } catch (...) {
         }
@@ -1688,6 +1971,7 @@ private:
 
     void send(const std::string &line, const std::string &kind) {
         const long number = number_++;
+        turning_ = turning(line, turning_);
         pending_ = Pending{number, frame(number, line), kind, line};
         resends_ = 0;
         resend_handshake_ = false;
@@ -1754,7 +2038,9 @@ private:
         std::smatch found;
         if (std::regex_match(line, found, resend)) {
             const long number = std::strtol(found[1].str().c_str(), nullptr, 10);
-            if (!pending_ || number != pending_->number || resends_ >= kMaxResends) {
+            // The first line may have joined onto the rest of one from before this connection: whichever number the firmware asks
+            // for, that line sets its count and moves nothing.
+            if (!pending_ || (number != pending_->number && pending_->kind != "init") || resends_ >= kMaxResends) {
                 fault("Unsupported or excessive resend; refusing to replay acknowledged motion");
                 return;
             }
@@ -1766,6 +2052,7 @@ private:
             return;
         }
         const std::string low = lower(line);
+        if (low.find("halted") != std::string::npos || low.find("kill() called") != std::string::npos) stops_left_ = 0;
         // Marlin reports checksum/sequence errors before requesting a resend.
         if (starts(low, "error:")) {
             if (low.find("checksum") != std::string::npos || low.find("line number") != std::string::npos ||
@@ -1775,7 +2062,7 @@ private:
             fault(line);
             return;
         }
-        if (strict_ && low.find("unknown command") != std::string::npos) {
+        if (strict_ && low.find("unknown command") != std::string::npos && !(pending_ && pending_->line == "M5")) {
             fault("The firmware does not know a command this program depends on (" + line.substr(0, 60) + ")");
             return;
         }
@@ -1790,6 +2077,17 @@ private:
             return;
         }
         if (low == "start") {
+            stops_left_ = 0;
+            turning_ = broken_off_ = false;
+            if (!ready_ && !error_ && (!pending_ || pending_->kind == "init" || pending_->kind == "query")) {
+                // It has only now left its bootloader, and has not heard what was sent to it: nothing but questions.
+                pending_.reset();
+                resend_handshake_ = initialized_ = false;
+                queries_ = {"M115", "M211", "M503"};
+                number_ = 0;
+                since_ = options_.clock();
+                return;
+            }
             if (ready_ || pending_) fault("Unexpected firmware restart");
             return;
         }
@@ -1810,15 +2108,17 @@ private:
             return;
         }
         const std::string kind = pending_->kind;
-        if (pending_->line == "G28") zero_.homed();
+        static const std::regex homes(R"(G0*28(?:[^.\d].*|$))");
+        if (std::regex_match(pending_->line, homes)) zero_.forgotten(pending_->line);
         else zero_.answered(pending_->line);
         pending_.reset();
         if (kind == "init" || kind == "query") {
             if (!queries_.empty()) {
                 const std::string next = queries_.front();
                 queries_.pop_front();
-                send(next, "query");
+                send(next, next == "M400" ? "init" : "query");
             } else {
+                broken_off_ = false;
                 queries_done();
             }
         } else if (kind == "finish") {
@@ -1835,6 +2135,7 @@ private:
     bool pause() {
         if (options_.wait) {
             if (options_.wait()) return true;
+            stand_aside(waiting_);
         } else if (simulated_) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         } else {
@@ -1847,12 +2148,10 @@ private:
     // with a motion of its own, gets longer: a firmware built without the "busy" messages says nothing meanwhile.
     double patience() const {
         static const std::regex slow(R"((?:G0*28|G0*4|G38\.\d|M0*400|M0*[345])(?:\s.*|$))");
-        return std::regex_match(pending_->line, slow) ? std::max(options_.timeout, 300.0) + dwell_of(pending_->line) : options_.timeout;
+        return std::regex_match(pending_->line, slow) ? std::max(options_.timeout, 300.0) + marlin_dwell_of(pending_->line) : options_.timeout;
     }
 
     void loop() {
-        const double started = options_.clock();
-        bool initialized = simulated_;
         try {
             for (;;) {
                 if (pause()) return;
@@ -1867,12 +2166,13 @@ private:
                         else fault("Oversized firmware response");
                         receive_buffer_.clear();
                     } else if (!receive_buffer_.empty() && receive_buffer_.back() == '\n') {
+                        ++heard_;
                         receive(strip(ascii(receive_buffer_)));
                         receive_buffer_.clear();
                     }
-                    if (!initialized && !error_ && now - started >= boot_delay_) {
+                    if (!initialized_ && !error_ && now - since_ >= boot_delay_) {
                         send("M110 N0", "init");
-                        initialized = true;
+                        initialized_ = true;
                     }
                 } else if (pending_) {
                     bool refused = false;
@@ -1889,7 +2189,13 @@ private:
                     pending_.reset();
                     queries_done();
                 }
-                if (pending_ && now - sent_at_ > patience()) fault("Acknowledgement/completion timeout");
+                if (pending_ && now - sent_at_ > patience())
+                    fault(pending_->kind == "init" ? "The firmware did not answer. Check the port. After a stop it has to be reset, or switched off and on, first"
+                                                   : "Acknowledgement/completion timeout");
+                if (error_ && stops_left_ > 0 && now - stopped_at_ >= 0.5) {
+                    --stops_left_;
+                    halt();
+                }
                 if (active_ && !paused_ && !pending_ && !queue_.empty() && !error_) {
                     const auto next = queue_.front();
                     queue_.pop_front();
@@ -1898,6 +2204,8 @@ private:
             }
         } catch (const std::exception &e) {
             std::lock_guard<std::recursive_mutex> hold(m_);
+            error_.reset();
+            broken_off_ = broken_off_ || active_;
             fault(std::string("Serial connection failed: ") + e.what());
             connected_ = false;
         }
@@ -1909,7 +2217,7 @@ private:
     std::atomic<int> waiting_{0};
     WorkZero zero_;
     std::thread thread_;
-    std::atomic<bool> stop_{false};
+    std::atomic<bool> stop_{false}, ended_{true};
     std::unique_ptr<Link> link_;
     bool connected_ = false, simulated_ = false, ready_ = false, active_ = false, paused_ = false, resend_handshake_ = false;
     std::string state_ = "Disconnected";
@@ -1922,7 +2230,13 @@ private:
     std::optional<Pending> pending_;
     long number_ = 0, total_ = 0, acked_ = 0;
     double progress_ = 0, sent_at_ = 0;
-    int resends_ = 0;
+    int resends_ = 0, stops_left_ = 0;
+    long heard_ = 0;  // the lines it has said
+    bool turning_ = false;  // the spindle or laser may be on
+    bool broken_off_ = false;  // a job was running when the link was lost
+    bool initialized_ = false;  // the line numbers were begun, boot_delay_ after since_: the connection, or its "start"
+    double since_ = 0;
+    double stopped_at_ = 0;  // when M112 was last sent
     std::string receive_buffer_;
 };
 

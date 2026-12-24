@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.method.DigitsKeyListener;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -17,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
+import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 import org.json.JSONException;
 
@@ -143,7 +145,10 @@ public final class WorkshopActivity extends Activity {
     private EditText number(LinearLayout parent,String name,String value,boolean integer){
         TextView text=label(name,13);parent.addView(text);EditText e=new EditText(this);
         e.setId(View.generateViewId());text.setLabelFor(e.getId());
-        e.setSingleLine();e.setInputType(InputType.TYPE_CLASS_NUMBER|(integer?0:InputType.TYPE_NUMBER_FLAG_DECIMAL));
+        int type=InputType.TYPE_CLASS_NUMBER|(integer?0:InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setSingleLine();e.setInputType(type);
+        // Android's number field takes a point only, and drops the comma that some number pads have instead: 12,5 became 125.
+        if(!integer && separator()!='.'){e.setKeyListener(DigitsKeyListener.getInstance("0123456789."+separator()));e.setRawInputType(type);}
         e.setText(value);e.setSelectAllOnFocus(true);parent.addView(e);return e;
     }
     private void editor(boolean editing){
@@ -178,10 +183,12 @@ public final class WorkshopActivity extends Activity {
         }));
         dialog.show();
     }
-    private static double value(EditText field){return Double.parseDouble(field.getText().toString());}
-    private void deleteSelected(){new AlertDialog.Builder(this).setMessage("Delete the selected shape?")
+    private static char separator(){return DecimalFormatSymbols.getInstance().getDecimalSeparator();}
+    private static double value(EditText field){return Double.parseDouble(field.getText().toString().replace(separator(),'.'));}
+    private void deleteSelected(){final Part chosen=design.parts.get(design.selected);new AlertDialog.Builder(this).setMessage("Delete the selected shape?")
         .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
-            design.parts.remove(design.selected);design.selected=Math.min(design.selected,design.parts.size()-1);save();refresh();
+            if(!design.parts.remove(chosen))return; // two quick taps ask twice
+            design.selected=Math.min(design.selected,design.parts.size()-1);save();refresh();
         }).show();}
     private static String trim(double v){return v==(long)v?Long.toString((long)v):Double.toString(v);}
     private void manage(){
@@ -208,7 +215,10 @@ public final class WorkshopActivity extends Activity {
         menu.addView(label("Open a saved project",16));
         for(DraftLibrary.Entry entry:library.list()){
             Button item=button(entry.name,()->{
-                try{Design loaded=library.load(entry);library.choose(entry);activate(entry,loaded);dialog.dismiss();}
+                Design loaded;
+                try{loaded=library.load(entry);}
+                catch(Exception damaged){dialog.dismiss();offerDiscard(entry,damaged);return;}
+                try{library.choose(entry);activate(entry,loaded);dialog.dismiss();}
                 catch(Exception failure){showError(failure);}
             });
             if(active!=null && entry.id.equals(active.id))item.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
@@ -238,10 +248,18 @@ public final class WorkshopActivity extends Activity {
                 .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
             try{
                 DraftLibrary.Entry old=active, replacement=null;Design loaded=null;
-                for(DraftLibrary.Entry next:library.list())if(!next.id.equals(old.id)){replacement=next;loaded=library.load(next);break;}
+                for(DraftLibrary.Entry next:library.list())if(!next.id.equals(old.id))
+                    try{loaded=library.load(next);replacement=next;break;}catch(Exception damaged){/* the next one, then */}
                 if(replacement==null){loaded=new Design();replacement=library.create("Untitled",loaded);}
                 library.delete(old,replacement);activate(replacement,loaded);
             }catch(Exception failure){showError(failure);}
+        }).show();
+    }
+    private void offerDiscard(DraftLibrary.Entry entry,Exception damaged){
+        new AlertDialog.Builder(this).setTitle("“"+entry.name+"” could not be opened")
+                .setMessage(damaged.getMessage()+"\n\nIts copy in Pocket may be damaged. Delete it? Exported files stay in their original locations.")
+                .setNegativeButton("Keep",null).setPositiveButton("Delete",(d,w)->{
+            try{library.discard(entry);}catch(Exception failure){showError(failure);}
         }).show();
     }
     private void showError(Exception e){new AlertDialog.Builder(this).setTitle("Project could not be opened")
@@ -262,9 +280,8 @@ public final class WorkshopActivity extends Activity {
                 }
                 String source=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString();
                 JSONObject doc=ProjectFile.parse(source);
-                JSONObject metadata=doc.optJSONObject("metadata");String name=metadata==null?"Imported project":metadata.optString("name","Imported project").trim();
-                if(name.isEmpty())name="Imported project";
-                final String projectName=DraftLibrary.clean(name);
+                JSONObject metadata=doc.optJSONObject("metadata");
+                final String projectName=DraftLibrary.imported(metadata==null?null:metadata.opt("name"));
                 Design imported=Design.importProject(source,doc,projectName);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;

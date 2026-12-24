@@ -444,6 +444,11 @@ void an_assistants_window_has_no_pad() {
     b.editor().show_section("Manual and pendant control");
     b.press("pendantRefresh");
     CHECK(b.find<QComboBox>("pendantDevice")->count() == 1 && pad.reads == 0 && b.find<QLabel>("pendantStatus")->text().contains("assistant"));
+    b.editor().show_section("Phone pendant");  // nor a phone
+    CHECK(b.until([&] { return b.button("phone-enable")->isEnabled(); }) && b.find<QLabel>("phone-pair-status")->text() == "Pairing is off.");
+    CHECK(b.find<QComboBox>("phone-host")->count() == 0);
+    b.press("phone-enable");
+    CHECK(b.until([&] { return b.find<QLabel>("phone-pair-status")->text().contains("operator workstation"); }));
 }
 
 // ---- the camera ---------------------------------------------------------------------------------------------------

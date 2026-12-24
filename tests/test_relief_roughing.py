@@ -124,6 +124,20 @@ class RoughingTests(Base):
         self.assertAlmostEqual(deepest, rough['lowest'], 3)
         self.assertEqual(job['bounds'], [10, 10, 130, 100])
 
+    def test_a_deep_relief_is_roughed_in_one_go_as_well(self):
+        # The passes carry their levels, so the step down is the whole depth, here more than the 10 mm of other cuts.
+        rough = call('relief-roughing', self.request(depth=24, rough_step=4), 'roughing')
+        self.assertLess(rough['lowest'], -15)
+        project = dict(
+            mode='router', protocol='grbl', width=200, height=150, feed=900, plunge=200, power=12000, safe=5, depth=24, step=24,
+            tool_diameter=6, paths=rough['paths'], path_depths=rough['path_depths'],
+        )  # fmt: skip
+        lines = generate(project)['lines']
+        self.assertEqual(sum(line.startswith('G1 Z') for line in lines), len(rough['paths']))
+        project['path_depths'] = None
+        with self.assertRaisesRegex(ValueError, 'Step down must be between 0.01 and 10'):
+            generate(project)
+
     def test_requests_are_checked(self):
         request = self.request()
         for step in (None, 0, 0.01, 101, '2', True):

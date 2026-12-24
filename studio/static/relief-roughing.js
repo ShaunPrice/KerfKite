@@ -15,18 +15,21 @@ box.innerHTML=`<h3>Roughing first</h3>
 make.closest('details').append(box);
 $('roughStrategy').onchange=()=>{$('roughStepoverLabel').textContent=$('roughStrategy').value==='adaptive'?'Width of cut to keep · mm':'Stepover · mm';};
 $('makeRoughing').onclick=task(async()=>{
- const {file,data}=await window.CNCReliefRequest();
- const adaptive=$('roughStrategy').value==='adaptive';
+ const project=projectsOpened,{file,data}=await window.CNCReliefRequest();
+ requireEntered(['roughAllowance']);const adaptive=$('roughStrategy').value==='adaptive';
  const tool=Number($('roughTool').value),stepover=Number($('roughStepover').value),allowance=Number($('roughAllowance').value),step=Number($('roughStep').value);
  if(!(tool>=.1&&tool<=50))throw Error('Roughing cutter diameter must be between 0.1 and 50 mm');
  if(!(stepover>0&&stepover<=tool))throw Error('The roughing stepover must be more than 0 and no more than the cutter diameter');
  if(adaptive&&stepover<.08*tool)throw Error('For adaptive clearing the width of cut must be at least 8% of the cutter diameter');
  message('Calculating roughing passes…');
  const result=await api('relief-roughing',{...data,tool_shape:'flat',tool_diameter:tool,stepover,allowance,rough_step:step,...(adaptive?{rough_strategy:'adaptive'}:{})});
+ if(project!==projectsOpened)throw Error('Another project was opened meanwhile. Add the roughing passes there if they are wanted.');
  if($('reliefFile').files[0]!==file)throw Error('The relief source changed. Add the roughing passes again.');
  const [bx,by,mx,my]=bounds(result.paths);
  if(bx<0||by<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('The roughing passes exceed the work area.');
- const settings=editorSettings();
+ const settings=enteredSettings();
+ // Rounded up: a step a hair under the deepest pass would cut every pass twice.
+ const whole=Math.max(.01,Math.ceil(-result.lowest*1000-1e-6)/1000);
  // The passes carry their own levels, so the job takes each in one go: its step down is the whole depth.
  // Roughing and finishing use different cutters, so each is a stage of its own: both carry a tool identity
  // for Manual tool changes. A finishing relief that already has one keeps it.
@@ -34,7 +37,7 @@ $('makeRoughing').onclick=task(async()=>{
  const taken=new Set(objects.map(o=>o.operationSettings?.tool_id).filter(Number.isInteger));
  const free=()=>{let id=1;while(taken.has(id))id++;taken.add(id);return id;};
  const object={designLayerId:window.CNCDesignLayers?.activeId?.()||'default',name:(adaptive?'Relief roughing (adaptive) · ':'Relief roughing · ')+file.name,paths:result.paths,depths:result.path_depths,
-   operationSettings:{...settings,mode:'router',operation:'line',tool_diameter:tool,stepover,depth:Number((-result.lowest).toFixed(3)),step:Number((-result.lowest).toFixed(3)),tool_id:free(),tool_name:`Roughing · ${tool} mm flat`,tool_shape:'flat'}};
+   operationSettings:{...settings,mode:'router',operation:'line',tool_diameter:tool,stepover,depth:whole,step:whole,tool_id:free(),tool_name:`Roughing · ${tool} mm flat`,tool_shape:'flat'}};
  const next=objects.slice();
  if(finishing>=0&&!Number.isInteger(next[finishing].operationSettings?.tool_id)){
    const shape=next[finishing].surface?.tool_shape==='flat'?'flat':'ball',diameter=next[finishing].surface?.tool_diameter||settings.tool_diameter;

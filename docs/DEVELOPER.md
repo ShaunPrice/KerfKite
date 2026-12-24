@@ -4,7 +4,7 @@ KerfKite Studio combines a browser-based design workspace, native C++ programs f
 
 ## Set up a simulator checkout
 
-Install CMake 3.16 or newer, a C++17 compiler and Go 1.24 for the phone pendant's TLS relay. For STEP exchange install Open CASCADE 7.6 or later (on Debian and Ubuntu `libocct-data-exchange-dev` and `libocct-modeling-algorithms-dev`); CMake then builds the add-on `kerfkite-step` as well. Install Node.js 22 for the JavaScript checks and Python 3.10 or later for the harnesses. Build and run from the repository root:
+Install CMake 3.16 or newer (`ctest --test-dir` needs 3.20), a C++17 compiler and Go 1.24 for the phone pendant's TLS relay. For STEP exchange install Open CASCADE 7.6 or later (on Debian and Ubuntu `libocct-data-exchange-dev` and `libocct-modeling-algorithms-dev`); CMake then builds the add-on `kerfkite-step` as well. Install Node.js 22 for the JavaScript checks and Python 3.10 or later for the harnesses. Build and run from the repository root:
 
 ```sh
 cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
@@ -58,7 +58,7 @@ python ../kerfkite-reference/validation/server_route_parity.py --server build/na
 
 Replace `REFERENCE` with the commit the workflow names. [The native core](NATIVE.md) describes each comparison and the rules by which the programs differ from the reference on purpose.
 
-What the programs have been given since is named in `validation/compare_with_reference.py`, which runs the reference's own comparison of the workstation server, the hosted editor or the assistant server and allows only those members to be new:
+What the programs have been given since is named in `validation/compare_with_reference.py`, which runs the reference's own comparison of the workstation server, the hosted editor or the assistant server and allows only those members, and the status that the assistant's pendant tools read before an action, to be new:
 
     python validation/compare_with_reference.py ../kerfkite-reference/validation/server_route_parity.py --server build/native/kerfkite-studio
 

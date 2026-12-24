@@ -27,6 +27,8 @@ The computer's USB ports are listed only after **Machine > Use a real machine...
 - **Dark appearance.** **View > Appearance** chooses light, dark or the computer's own setting.
 - **Keyboard.** Tab goes through the design tabs, the drawing, the command line and the machine's side in turn. The arrow keys go from tab to tab. **Help > Keyboard shortcuts** lists the rest. While keyboard jogging is on, a key pressed on the drawing or a 3D view does not move the machine: click in the pendant panel first.
 - **Closing.** The window asks about a project, a CAD script or a macro that is not saved, and never closes over a running job without stopping it.
+- **The same file twice.** **Save** asks before it replaces a project file that another window, or a folder kept the same on two computers, has changed since you opened or saved it.
+- **A log-out or a shutdown.** Changes that were not saved are offered as a recovery draft at the next start.
 - **Damaged files.** What cannot be read in the library or the settings is left out and the rest opens. A project that cannot be read says why.
 
 What the program keeps is in your user account: the library, templates, tools, machine profiles and macros. The web editor keeps its own in the browser, so the two do not share them. Move work between them as project files.

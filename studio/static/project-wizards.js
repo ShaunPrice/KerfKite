@@ -74,9 +74,10 @@ function dividers(raw){
  const strip=(length,count,fromTop)=>{
    // count slots at equal spacing; each is slot wide and half the height deep.
    const points=fromTop?[[0,0],[length,0],[length,height]]:[[0,height],[0,0]];
-   const pitch=length/(count+1);
+   // The strips stand between equal compartments, so those at the ends are not half a thickness wider.
+   const pitch=(length+thickness)/(count+1);
    if(count&&pitch<slot+1)throw Error('The compartments are too small for this material');
-   const xs=Array.from({length:count},(_,i)=>pitch*(i+1));
+   const xs=Array.from({length:count},(_,i)=>pitch*(i+1)-thickness/2);
    if(fromTop){for(const x of xs.reverse())points.push([x+slot/2,height],[x+slot/2,height/2],[x-slot/2,height/2],[x-slot/2,height]);points.push([0,height]);}
    else{for(const x of xs)points.push([x-slot/2,0],[x-slot/2,height/2],[x+slot/2,height/2],[x+slot/2,0]);points.push([length,0],[length,height]);}
    points.push([...points[0]]);return points;
@@ -125,19 +126,25 @@ const task=root.task||(fn=>fn);
 $('wizardKind').onchange=()=>{for(const [id,kind] of [['wizardBox','box'],['wizardDividers','dividers'],['wizardSign','sign']])$(id).hidden=$('wizardKind').value!==kind;};
 const value=id=>$(id).value;
 $('wizardAdd').onclick=task(()=>{
- const kind=$('wizardKind').value,gap=number(value('wizardGap'),'Gap between parts',0,100),margin=2;
- const width=Number($('width').value),height=Number($('height').value),tool=Number($('tool_diameter').value)||3.175;
- let parts,note;
+ const kind=$('wizardKind').value,settings=enteredSettings(),router=settings.mode==='router',tool=Number($('tool_diameter').value)||3.175;
+ // A cutter that goes round the parts takes its own width between two of them, and half of it past the sheet's edge.
+ const gap=Math.max(number(value('wizardGap'),'Gap between parts',0,100),router?tool:0),margin=router?Math.max(2,tool/2):2;
+ const width=Number($('width').value),height=Number($('height').value);
+ let parts,note,relieved=0,short=0;
+ const relieve=()=>{for(const part of parts){const r=joinery.dogbone(part.paths[0],tool/2+.05,{side:'outside'});relieved+=r.corners;short+=r.skipped;part.paths=[r.path];}};
+ const cutWith=(slot,wider)=>router&&tool>=slot-1e-9?` The slots are ${slot.toFixed(2)} mm wide and will not be cut with a cutter of ${tool} mm: use a smaller one.`
+   :short?` ${short} corners are too tight for a dog-bone with this cutter: use a smaller cutter${wider}.`:'';
  if(kind==='box'){
    const made=box({width:value('boxWidth'),depth:value('boxDepth'),height:value('boxHeight'),thickness:value('boxThickness'),finger:value('boxFinger'),fit:value('boxFit'),lid:$('boxLid').checked});
    parts=made.parts.map(p=>({name:`Box · ${p.name}`,paths:[p.path],operation:'outside'}));
-   let relieved=0,short=0;
-   if($('boxDogbones').checked)for(const part of parts){const r=joinery.dogbone(part.paths[0],tool/2+.05,{side:'outside'});relieved+=r.corners;short+=r.skipped;part.paths=[r.path];}
-   note=`Box added: ${parts.length} panels, ${made.fingers.width} × ${made.fingers.depth} × ${made.fingers.height} fingers, inside ${made.inside.map(v=>v.toFixed(1)).join(' × ')} mm${relieved?`, ${relieved} dog-bones`:''}.${short?` ${short} corners are too tight for a dog-bone with this cutter: use a smaller cutter or wider fingers.`:''}`;
+   if($('boxDogbones').checked)relieve();
+   const slot=Math.min(value('boxWidth')/made.fingers.width,value('boxDepth')/made.fingers.depth,value('boxHeight')/made.fingers.height)+Number(value('boxFit'));
+   note=`Box added: ${parts.length} panels, ${made.fingers.width} × ${made.fingers.depth} × ${made.fingers.height} fingers, inside ${made.inside.map(v=>v.toFixed(1)).join(' × ')} mm${relieved?`, ${relieved} dog-bones`:''}.${cutWith(slot,' or wider fingers')}`;
  }else if(kind==='dividers'){
    const made=dividers({width:value('dividerWidth'),depth:value('dividerDepth'),height:value('dividerHeight'),thickness:value('dividerThickness'),columns:value('dividerColumns'),rows:value('dividerRows'),fit:value('dividerFit')});
    parts=made.parts.map(p=>({name:p.name,paths:[p.path],operation:'outside'}));
-   note=`${parts.length} dividers added; each compartment is ${made.compartment.map(v=>v.toFixed(1)).join(' × ')} mm.`;
+   if(router)relieve();  // two strips only close on each other when the bottoms of their slots are square
+   note=`${parts.length} dividers added; each compartment is ${made.compartment.map(v=>v.toFixed(1)).join(' × ')} mm.${cutWith(Number(value('dividerThickness'))+Number(value('dividerFit')),'')}`;
  }else{
    const made=sign({width:value('signWidth'),height:value('signHeight'),radius:value('signRadius'),hole:value('signHole'),inset:value('signInset')});
    parts=[{name:'Sign blank',paths:[made.outline],operation:'outside'}];
@@ -149,7 +156,7 @@ $('wizardAdd').onclick=task(()=>{
  const placed=joinery.nest(boxes.map(b=>({w:b[2]-b[0],h:b[3]-b[1]})),width-2*margin,height-2*margin,gap);
  const shift=new Map(placed.placements.map(p=>[loose[p.index],[margin+p.x-boxes[p.index][0],margin+p.y-boxes[p.index][1]]]));
  const sheetShift=shift.get(loose[0]);
- const settings=editorSettings(),router=settings.mode==='router',layer=window.CNCDesignLayers?.activeId?.()||'default';
+ const layer=window.CNCDesignLayers?.activeId?.()||'default';
  const added=parts.map(p=>{
    const [dx,dy]=shift.get(p)||sheetShift;
    const object={designLayerId:layer,name:p.name,paths:p.paths.map(path=>path.map(([x,y])=>[x+dx,y+dy]))};

@@ -5,8 +5,10 @@
 #include <limits>
 #include <set>
 
+#include "drawing/core/geometry.hpp"
 #include "drawing/core/layers.hpp"
 #include "drawing/core/layout.hpp"
+#include "drawing/core/shapes.hpp"
 #include "kerfkite/errors.hpp"
 #include "machining/core/laser_order.hpp"
 
@@ -86,6 +88,21 @@ void check_objects(const Json &objects) {
     if (paths > 3000 || points > 100000) refuse("This project is larger than Studio opens: 3000 outlines and 100000 points.");
 }
 
+// Numbers written as text, by a script perhaps, are read as the web editor's fields read them. What is no number at all is
+// said now: it would stop every later look at the job, and the project could no more be saved.
+void read_numbers(Json &settings) {
+    static const Json known = defaults();
+    for (const auto &item : known.items()) {
+        Json *given = settings.is_object() && settings.contains(item.key()) ? &settings[item.key()] : nullptr;
+        // Emptied in the web editor, which asks for it: no number, and not 0, which is a setting of its own.
+        if (given && item.value().is_number() && given->is_string() && given->get_ref<const std::string &>().find_first_not_of(" \t\r\n") == std::string::npos) *given = Json();
+        if (!given || given->is_null() || !item.value().is_number() || (given->is_number() && std::isfinite(given->get<double>()))) continue;
+        const double value = given->is_boolean() && item.key() != "crosshatch" ? std::nan("") : as_number(*given);
+        if (!std::isfinite(value)) throw ValueError("This project's setting \"" + item.key() + "\" is not a number.");
+        settings[item.key()] = number_json(value);
+    }
+}
+
 double distance_to(const Json &a, const Json &b, double x, double y) {
     const double ax = a.at(0).get<double>(), ay = a.at(1).get<double>(), dx = b.at(0).get<double>() - ax, dy = b.at(1).get<double>() - ay;
     const double length = dx * dx + dy * dy, t = length > 0 ? std::max(0.0, std::min(1.0, ((x - ax) * dx + (y - ay) * dy) / length)) : 0;
@@ -124,7 +141,17 @@ void Document::load(const std::string &text) {
     if (extras && !extras->is_object()) refuse("This project's settings cannot be read.");
     State next{*objects, defaults(), extras ? *extras : Json::object()};
     if (settings)
-        for (const auto &item : settings->items()) next.settings[item.key()] = item.value();
+        for (const auto &item : settings->items())
+            next.settings[item.key()] = item.value();
+    read_numbers(next.settings);
+    const Json first = defaults();
+    for (const auto &item : first.items())
+        if (next.settings[item.key()].is_null()) next.settings[item.key()] = item.value();  // none: the first value, as in the web editor
+    for (Json &object : next.objects)
+        if (member(object, "operationSettings")) read_numbers(object["operationSettings"]);
+    if (const Json *rows = member(next.extras, "designLayers"); rows && rows->is_array())
+        for (Json &row : next.extras["designLayers"])
+            if (member(row, "settings")) read_numbers(row["settings"]);
     for (const char *key : kJob) next.settings.erase(key);  // made from the drawing each time
     std::swap(state_, next);
     try {
@@ -327,9 +354,13 @@ Json Document::project() const {
             take(own, kGlobal);
             operation["paths"] = object.at("paths");
             const Json *mode = member(operation, "mode"), *depths = member(object, "depths"), *powers = member(object, "powers");
-            if (depths && *mode == Json("router")) operation["path_depths"] = *depths;
+            // Lettering that is not tilted has the one depth everywhere: that of its outline cut as a line. A V-carve, a pocket
+            // or a profile of it has the depth on the CAM tab.
+            const Json *kind = member(operation, "operation");
+            const bool line = !kind || kind->is_null() || *kind == Json("line") || *kind == Json("");
+            if (depths && *mode == Json("router") && (line || has_depths_for_its_size(object))) operation["path_depths"] = *depths;
             if (powers && *mode == Json("laser")) {
-                const double full = operation.at("power").get<double>();
+                const double full = as_number(operation, "power");
                 Json scaled = Json::array();
                 for (const Json &path : *powers) {
                     Json line = Json::array();
@@ -452,6 +483,7 @@ void Document::place(size_t index, const Box &to) {
     // A gear is drawn from its module: stretched, it would no longer mesh as it says. A relief has its depths for its size.
     if (state_.objects.at(index).contains("gear")) refuse("Change the selected gear module in Properties to resize it.");
     if (state_.objects.at(index).contains("surface")) refuse("Use relief setup for this object.");
+    if (has_depths_for_its_size(state_.objects.at(index))) refuse("This object has depths for its size. Make it again at the size you want.");
     edit([&](Parts &parts) { transform(parts.objects.at(index).at("paths"), by); });
 }
 

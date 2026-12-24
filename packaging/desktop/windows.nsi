@@ -67,10 +67,17 @@ FunctionEnd
 !macro StopWhileRunning un
 Function ${un}StopWhileRunning
   again:
+  ; Every program of an installation: an assistant keeps kerfkite-mcp.exe running without a window.
+  Push "kerfkite-step.exe"
+  Push "kerfkite-cam.exe"
+  Push "kerfkite-web.exe"
+  Push "kerfkite-mcp.exe"
+  Push "kerfkite-pendant-tls.exe"
   Push "kerfkite-desktop.exe"
   Push "kerfkite-studio.exe"
+  Push "KerfKiteNative.exe"
   Push "KerfKite.exe"
-  StrCpy $1 3
+  StrCpy $1 9
   StrCpy $2 0
   next:
   Pop $0
@@ -86,7 +93,7 @@ Function ${un}StopWhileRunning
   IntOp $1 $1 - 1
   StrCmp $1 0 0 next
   StrCmp $2 0 done
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "KerfKite is running. Let its job finish, save your work and quit it, then choose Retry." /SD IDCANCEL IDRETRY again
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "KerfKite is running. Let its job finish, save your work and quit it, and close an assistant that uses KerfKite, then choose Retry." /SD IDCANCEL IDRETRY again
   SetErrorLevel 32
   Quit
   done:

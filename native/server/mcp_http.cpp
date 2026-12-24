@@ -414,7 +414,16 @@ http::Response post(Server &server, const http::Request &request) {
     return r;
 }
 
+bool authorized(TokenVerifier &verifier, const http::Request &request) {
+    const std::string *authorization = first(request, "authorization");
+    return authorization && authorization->size() >= 7 && py_lower(authorization->substr(0, 7)) == "bearer " && verifier.verify(authorization->substr(7));
+}
+
 }  // namespace
+
+http::Allowance body_limit(TokenVerifier &verifier, const http::Request &request) {
+    return {static_cast<size_t>(64) << 20, request.method == "POST" && request.path == "/mcp" && authorized(verifier, request)};
+}
 
 http::Response serve_http(Server &server, TokenVerifier &verifier, const http::Request &request, int port) {
     const RemoteAuth &auth = verifier.auth();
@@ -450,11 +459,7 @@ http::Response serve_http(Server &server, TokenVerifier &verifier, const http::R
         if (!ok) return untyped(403, "Forbidden Origin");
     }
     // AuthenticationMiddleware with the bearer backend, for every request that passes the guard.
-    bool authenticated = false;
-    if (const std::string *authorization = first(request, "authorization")) {
-        if (!authorization->empty() && authorization->size() >= 7 && py_lower(authorization->substr(0, 7)) == "bearer ")
-            authenticated = verifier.verify(authorization->substr(7));
-    }
+    const bool authenticated = (request.method != "POST" || !request.dropped) && authorized(verifier, request);
     // Starlette's router.
     const std::string &path = request.path;
     if (path == kMetadataPath) {

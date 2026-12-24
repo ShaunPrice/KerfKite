@@ -25,6 +25,8 @@ using http::Response;
 const char *const kSessionCookie = "__Host-cnc-session";
 const char *const kLoginCookie = "__Host-cnc-login";
 const size_t kMaxContent = 10 * 1024 * 1024;  // MAX_CONTENT_LENGTH
+const size_t kMaxLogin = 64 * 1024;           // a login form, which anyone may send
+const size_t kMaxFile = 17 * 1024 * 1024;     // a file of 8 MiB as JSON, where a quote or a line end takes two bytes
 const char *const kPolicy =
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; "
     "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
@@ -294,7 +296,22 @@ WebApp::WebApp(WebStore &store, WebOptions options, Json destinations, std::vect
 
 void WebApp::add(const std::string &method, const std::string &path, Route route) { routes_[method + " " + path] = std::move(route); }
 
-size_t WebApp::body_limit(const Request &) const { return kMaxContent; }
+http::Allowance WebApp::body_limit(const Request &request) {
+    if (request.method == "GET" || request.method == "HEAD") return {kMaxContent, false};
+    if (request.path == "/login") return kMaxLogin;
+    try {
+        WebSession session;
+        std::string user;
+        bool answered = false;
+        protect(request, session, user, answered);
+        const std::string &path = request.path;
+        const bool file = path == "/api/files" || path == "/api/receive" || path == "/api/send";
+        const size_t most = file ? kMaxFile : path == "/api/simulate" && request.media_type() == kStockMedia ? kStockBinary : kMaxContent;
+        return {answered ? kMaxFile : most, !answered};
+    } catch (const std::exception &) {
+        return {kMaxContent, false};  // the same refusal is made, and answered, when the request is handled
+    }
+}
 
 std::string WebApp::allowed(const std::string &path) const {
     // Every path is also the editor's file route (GET), which Flask answers HEAD and OPTIONS for as well.
@@ -465,6 +482,8 @@ Response WebApp::handle(const Request &request) {
         std::string user;
         bool answered = false;
         response = protect(request, session, user, answered);
+        // Signed in only since the body was read: that body is gone.
+        if (!answered && request.dropped && request.method != "GET" && request.method != "HEAD") throw HttpError(503, "The server was busy. Try again.");
         if (!answered) response = dispatch(request, session, user);
     } catch (const HttpError &e) {
         response = Response::error(e.status, e.what());
@@ -477,7 +496,9 @@ Response WebApp::handle(const Request &request) {
     } catch (const std::bad_alloc &) {
         response = Response::error(500, "The request needs more memory than is available");
     } catch (const std::exception &e) {
-        response = Response::error(500, std::string("Internal error: ") + e.what());
+        // Its reason may name the server's own folders: that is for the operator's log.
+        std::fprintf(stderr, "kerfkite-web: %s %s: %s\n", request.method.c_str(), Json(utf8_replaced(request.path)).dump().c_str(), e.what());
+        response = Response::error(500, "The server could not do this. Its operator finds the reason in its log.");
     }
     // after_request: on every answer.
     response.set("Cache-Control", "no-store");

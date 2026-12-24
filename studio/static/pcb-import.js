@@ -133,6 +133,7 @@ function values(){
 }
 async function review(){
   clear();
+  if($('pcb-drill').files[0])requireEntered(['drill_peck','drill_point_angle']);  // 0 is one plunge to the full depth
   const id=revision,settings=values();
   const files={copper:await fileText('pcb-copper'),outline:await fileText('pcb-outline'),drill:await fileText('pcb-drill')};
   const body=Pcb.request(files,settings);

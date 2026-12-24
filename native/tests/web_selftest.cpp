@@ -7,6 +7,7 @@
 //     kerfkite_web_selftest STATIC_DIR FIXTURE_DIR [TLS_RELAY|-]
 //
 // Everything is written under a new folder in the system's temporary folder; nothing listens beyond 127.0.0.1.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -33,8 +34,12 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+#include <csignal>
 #endif
 
 using kerfkite::Json;
@@ -294,6 +299,13 @@ void accounts() {
     CHECK(!limited.ok && limited.limited);
     const LoginResult address = store.check_login("dave", "\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4\xc3\xa4", "203.0.113.60");
     CHECK(!address.ok && address.limited);  // the address has had ten
+    store.add_user("carol.w@example", "a password of sixteen", true);
+    CHECK(store.check_login("carol.w@example", "a password of sixteen", "203.0.113.61").ok);  // a new password starts afresh
+    CHECK(store.check_login("nobody", "x", "::ffff:203.0.113.60").limited);  // the same client over IPv6
+    // An IPv6 client has a network of addresses, which count as one.
+    for (int i = 0; i < 10; ++i) CHECK(!store.check_login("name" + std::to_string(i), "x", "2001:db8:1:2::" + std::to_string(i)).limited);
+    CHECK(store.check_login("nobody", "x", "2001:db8:1:2:ffff::9").limited);
+    CHECK(!store.check_login("nobody", "x", "2001:db8:1:3::9").limited);
     CHECK(!store.check_login("nobody", "a password of fifteen", "192.0.2.200").ok);
     CHECK(!store.check_login("dave", std::string(300, 'x'), "192.0.2.201").ok);
 
@@ -328,6 +340,44 @@ void accounts() {
     const std::string large(16 * 1024 * 1024, 'x');
     for (int i = 0; i < 3; ++i) store.put_file("dave", "big.nc", large, "web");
     CHECK(refusal([&] { store.put_file("dave", "big.nc", large + "x", "web"); }) == "Account file quota reached; download and delete unused files");
+}
+
+// A write that fails leaves the file as it was: a full disk costs no accounts and no receivers.
+void whole_files() {
+    Folder folder;
+    const std::string path = (folder.path / "destinations.json").u8string();
+    write_file(path, "{\"shop\": 1}");
+    write_file(path, "{\"shop\": 2}");
+    CHECK(read_file(fs::u8path(path)) == "{\"shop\": 2}");
+#ifndef _WIN32
+    struct stat info {};
+    CHECK(::stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600);
+    rlimit usual{}, none{};
+    ::getrlimit(RLIMIT_FSIZE, &usual);
+    none.rlim_max = usual.rlim_max;
+    const auto signal = std::signal(SIGXFSZ, SIG_IGN);
+    ::setrlimit(RLIMIT_FSIZE, &none);
+    const std::string refused = refusal([&] { write_file(path, "{\"shop\": 3}"); });
+    ::setrlimit(RLIMIT_FSIZE, &usual);
+    std::signal(SIGXFSZ, signal);
+    CHECK_TEXT(refused, "Cannot write ");
+    CHECK(read_file(fs::u8path(path)) == "{\"shop\": 2}");
+    CHECK(std::distance(fs::directory_iterator(folder.path), fs::directory_iterator()) == 1);  // nothing left beside it
+    // Room for a file and none for its record: the file is not kept where nobody could see or delete it.
+    Folder shop;
+    WebStore store(shop.str());
+    store.add_user("frank", "a password of fifteen", false);
+    store.put_file("frank", "kept.nc", "G0 X1\n", "web");
+    none.rlim_cur = 64;
+    std::signal(SIGXFSZ, SIG_IGN);
+    ::setrlimit(RLIMIT_FSIZE, &none);
+    const std::string unkept = refusal([&] { store.put_file("frank", "lost.nc", "G0 X2\n", "web"); });
+    ::setrlimit(RLIMIT_FSIZE, &usual);
+    std::signal(SIGXFSZ, signal);
+    CHECK_TEXT(unkept, "web-store.json");
+    CHECK(store.files("frank").size() == 1);
+    CHECK(std::distance(fs::directory_iterator(shop.path / "files"), fs::directory_iterator()) == 1);
+#endif
 }
 
 void uploads_and_receivers() {
@@ -430,6 +480,8 @@ struct Browser {
         return send(make("POST", path, body, type));
     }
 };
+
+std::string round_trip(int port, const std::string &raw);
 
 std::string header_of(const http::Response &r, const std::string &name) {
     std::string out;
@@ -547,6 +599,11 @@ void app_routes() {
     CHECK(header_of(download, "Content-Disposition") == "attachment; filename=a.nc");
     CHECK(browser.get("/api/files/" + std::string(32, '0')).status == 404);
     CHECK(browser.post("/api/files/" + id).status == 405);
+    // A failure of the server's own does not tell the browser where it keeps things.
+    fs::rename(folder.path / "files" / id, folder.path / "files" / "away");
+    const http::Response lost = browser.get("/api/files/" + id);
+    CHECK(lost.status == 500 && lost.body.find(id) == std::string::npos && lost.body.find("files") == std::string::npos);
+    fs::rename(folder.path / "files" / "away", folder.path / "files" / id);
     CHECK(browser.post("/api/files/" + id + "/delete").status == 200);
     CHECK(Json::parse(browser.get("/api/files").body).empty());
 
@@ -593,6 +650,55 @@ void app_routes() {
     CHECK(allowed.status == 204 && header_of(allowed, "Access-Control-Allow-Origin") == "null" && header_of(allowed, "Vary") == "Origin");
     CHECK(header_of(app.handle(preflight), "Access-Control-Allow-Origin").empty());
 
+    // A body is kept only for a request that passes those checks: anyone else's costs no memory, and gets the same answer.
+    const auto kept = [&](const http::Request &r) { return app.body_limit(r).keep; };
+    http::Request save = browser.make("POST", "/api/files", R"({"name": "c.nc", "content": "G0 X1\n"})");
+    CHECK(kept(save) && kept(upload));
+    http::Request stranger = machine.make("POST", "/api/files", "{}"), forged = save, tokenless = upload;
+    forged.headers[0].second = "attacker.example";
+    tokenless.headers.back().second = "Bearer x";
+    CHECK(!kept(stranger) && !kept(forged) && !kept(tokenless));
+    CHECK(app.body_limit(machine.make("POST", "/login", "csrf=x", "application/x-www-form-urlencoded")).bytes == 64 * 1024);
+    http::Server listener("127.0.0.1", 0);
+    size_t held = 0;
+    std::thread serving([&] {
+        listener.serve([&](const http::Request &r) { if (r.body.size() > held) held = r.body.size(); return app.handle(r); }, [&](const http::Request &r) { return app.body_limit(r); });
+    });
+    const std::string long_body(300000, ' '), stranger_head = "POST /api/files HTTP/1.1\r\nHost: studio.example\r\nContent-Type: application/json\r\n";
+    CHECK_TEXT(round_trip(listener.port(), stranger_head + "Content-Length: 300000\r\n\r\n" + long_body), "Login expired. Save your project locally");
+    CHECK_TEXT(round_trip(listener.port(), stranger_head + "Transfer-Encoding: chunked\r\n\r\n493e0\r\n" + long_body + "\r\n0\r\n\r\n"), "Login expired. Save your project locally");
+    CHECK(held == 0);
+    std::string signed_in;
+    for (const auto &h : save.headers) signed_in += h.first + ": " + h.second + "\r\n";
+    CHECK_TEXT(round_trip(listener.port(), "POST /api/files HTTP/1.1\r\n" + signed_in + "Content-Length: " + std::to_string(save.body.size()) + "\r\n\r\n" + save.body), "\"stored_for_review\"");
+    CHECK(held == save.body.size());
+    // The bodies a route takes: a file of 8 MiB however much of it JSON escapes, and the longest stock preview.
+    const auto post_body = [&](const std::string &path, const std::string &type, const std::string &body) {
+        std::string head = "POST " + path + " HTTP/1.1\r\n";
+        for (const auto &h : save.headers) head += h.first + ": " + (h.first == "content-type" ? type : h.second) + "\r\n";
+        return round_trip(listener.port(), head + "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+    };
+    Json quotes = Json::object();
+    quotes["name"] = "quotes.svg";
+    quotes["content"] = std::string(8 * 1024 * 1024, '"');
+    CHECK_TEXT(post_body("/api/files", "application/json", quotes.dump()), "\"stored_for_review\"");
+    const auto stock = [](uint32_t rows) {
+        std::string body = "KKSTOCK1";
+        const auto put = [&body](auto value) { body.append(reinterpret_cast<const char *>(&value), sizeof value); };
+        put(rows);
+        put(uint32_t(16));
+        put(uint32_t(0));
+        for (const double v : {0.0, 0.0, 100.0, 100.0, 3.175, 60.0, 10.0}) put(v);
+        for (uint32_t i = 0; i < rows; ++i)
+            for (const double v : {i % 2 ? 60.0 : 40.0, 50.0, i % 2 ? 40.0 : 60.0, 50.0, -1.0, 0.0, -1.0}) put(v);
+        return body;
+    };
+    CHECK_TEXT(post_body("/api/simulate", "application/vnd.kerfkite.stock-v1", stock(200000)), "HTTP/1.1 200 OK");
+    // One larger still is told so, though it is all sent before the answer is read.
+    CHECK_TEXT(post_body("/api/generate", "application/json", std::string(16 * 1024 * 1024, ' ')), "larger than this route accepts");
+    listener.stop();
+    serving.join();
+
     // Logging out ends the session.
     CHECK(browser.post("/api/logout").status == 200);
     CHECK(browser.get("/api/session").status == 401);
@@ -608,7 +714,11 @@ std::string round_trip(int port, const std::string &raw) {
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     std::string reply;
     if (::connect(s, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0) {
-        ::send(s, raw.data(), static_cast<int>(raw.size()), 0);
+        for (size_t at = 0; at < raw.size();) {
+            const auto sent = ::send(s, raw.data() + at, static_cast<int>(raw.size() - at), 0);
+            if (sent <= 0) break;
+            at += static_cast<size_t>(sent);
+        }
         char buffer[4096];
         for (;;) {
             const auto n = ::recv(s, buffer, sizeof buffer, 0);
@@ -704,6 +814,8 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     WSADATA data;
     WSAStartup(MAKEWORD(2, 2), &data);
+#else
+    std::signal(SIGPIPE, SIG_IGN);
 #endif
     std::printf("hashes: %s\n", crypto_source().c_str());
     hashes();
@@ -711,6 +823,7 @@ int main(int argc, char **argv) {
     sqlite_reading();
     moved_store();
     accounts();
+    whole_files();
     uploads_and_receivers();
     app_routes();
     proxy_protocol();

@@ -16,6 +16,6 @@ command -v cmake >/dev/null 2>&1 || { echo 'CMake 3.16 or newer is required.' >&
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
 cmake --build build/native --parallel "$jobs"
-ctest --test-dir build/native --output-on-failure
+(cd build/native && ctest --output-on-failure)  # --test-dir came with CMake 3.20
 echo 'Built. Start the simulator: sh start.sh --port 8765'
 echo 'Then open http://127.0.0.1:8765'

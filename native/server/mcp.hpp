@@ -8,6 +8,7 @@
 #ifndef KERFKITE_SERVER_MCP_HPP
 #define KERFKITE_SERVER_MCP_HPP
 
+#include <atomic>
 #include <functional>
 #include <iosfwd>
 #include <stdexcept>
@@ -85,8 +86,8 @@ private:
     std::string name_, version_, instructions_;
     std::vector<Entry> tools_;
     std::vector<Resource> resources_;
-    bool client_confirms_ = false;
-    bool initialized_ = false;
+    std::atomic<bool> client_confirms_{false};
+    std::atomic<bool> initialized_{false};
 
     std::string call(const Json &id, const Json &params, Exchange &exchange);
 };

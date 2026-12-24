@@ -61,3 +61,11 @@ test('a holder held up by a value may end raised; nothing else may end without M
   assert.throws(()=>wrap({mode:'router',lines:[...head,'G0 Z5',...stroke,'M3 S100']},SETUP),/final M5/);
   assert.throws(()=>wrap({mode:'knife',lines:[...head,'M5']},SETUP));
 });
+
+test('the times over each line shown are the ones drawn, wherever they came from',async()=>{
+  const page=new (require('./web-page.cjs').Page)();await page.settle();
+  const shown=()=>page.$('penPasses').value;
+  page.open({settings:{mode:'pen',passes:3},objects:[]});assert.equal(shown(),'3');
+  page.set({penPasses:5});page.$('penPasses').oninput();page.get('invalidate()');assert.equal(Number(page.$('passes').value),5);assert.equal(Number(shown()),5);
+  page.$('undo').onclick();assert.equal(Number(shown()),3);
+});

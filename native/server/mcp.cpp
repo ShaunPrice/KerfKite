@@ -7,12 +7,14 @@
 #include <cmath>
 #include <condition_variable>
 #include <istream>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <ostream>
 #include <set>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 
 #include "kerfkite/decimal.hpp"
@@ -635,7 +637,7 @@ std::string Server::call(const Json &id, const Json &params, Exchange &exchange)
 
 namespace {
 
-class StdioExchange : public Exchange {
+class StdioExchange {
 public:
     StdioExchange(Server &server, std::ostream &out) : server_(server), out_(out) {}
 
@@ -645,13 +647,16 @@ public:
         out_.flush();
     }
 
-    std::string confirm(const std::string &message) override {
+    // The operator's answer for the call with this id.
+    std::string confirm(const std::string &call, const std::string &message) {
         if (!server_.client_confirms()) throw std::runtime_error("the client cannot ask its user to confirm");
         std::shared_ptr<Pending> pending = std::make_shared<Pending>();
+        pending->call = call;
         const std::string id = "kerfkite-" + std::to_string(++counter_);
         {
             std::lock_guard<std::mutex> hold(lock_);
             if (closed_) throw std::runtime_error("the client has gone");
+            if (cancelled_.count(call)) throw std::runtime_error("the client has cancelled the call");
             waiting_[id] = pending;
         }
         write("{\"jsonrpc\":\"2.0\",\"id\":" + text(id) + ",\"method\":\"elicitation/create\",\"params\":{\"message\":" + text(message) +
@@ -670,6 +675,7 @@ public:
         if (!id || !id->is_string()) return false;
         std::lock_guard<std::mutex> hold(lock_);
         const auto found = waiting_.find(id->get<std::string>());
+        if (withdrawn_.erase(id->get<std::string>())) return true;  // too late
         if (found == waiting_.end()) return false;
         const Json *result = member(message, "result");
         const Json *action = result ? member(*result, "action") : nullptr;
@@ -678,6 +684,37 @@ public:
         found->second->done = true;
         changed_.notify_all();
         return true;
+    }
+
+    // The client has given up a call (a timeout, say): a confirmation it waits for no longer counts, however it is
+    // answered, so that nothing moves for a call that is over.
+    void cancel(const std::string &call) {
+        std::vector<std::string> questions;
+        {
+            std::lock_guard<std::mutex> hold(lock_);
+            if (!running_.count(call)) return;
+            cancelled_.insert(call);
+            for (auto &w : waiting_)
+                if (w.second->call == call && !w.second->done) {
+                    w.second->done = true;
+                    questions.push_back(w.first);
+                    withdrawn_.insert(w.first);
+                }
+            changed_.notify_all();
+        }
+        for (const std::string &id : questions)  // the client may take the question off its screen
+            write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":" + text(id) + ",\"reason\":\"The call was cancelled\"}}");
+    }
+
+    void begin(const std::string &call) {
+        std::lock_guard<std::mutex> hold(lock_);
+        running_.insert(call);
+    }
+
+    void end(const std::string &call) {
+        std::lock_guard<std::mutex> hold(lock_);
+        running_.erase(running_.find(call));
+        if (!running_.count(call)) cancelled_.erase(call);
     }
 
     // Input has ended: whoever waits for an answer gets none.
@@ -690,6 +727,7 @@ public:
 
 private:
     struct Pending {
+        std::string call;
         bool done = false, ok = false;
         std::string action;
     };
@@ -698,8 +736,23 @@ private:
     std::mutex write_, lock_;
     std::condition_variable changed_;
     std::map<std::string, std::shared_ptr<Pending>> waiting_;
+    std::multiset<std::string> running_;  // the calls being answered, by their id's JSON text
+    std::set<std::string> cancelled_;     // of those, the ones the client has given up
+    std::set<std::string> withdrawn_;     // the questions asked for them, which may still be answered
     std::atomic<long> counter_{0};
     bool closed_ = false;
+};
+
+// What one call can ask of the client.
+class CallExchange : public Exchange {
+public:
+    CallExchange(StdioExchange &shared, const std::string &call) : shared_(shared), call_(call) { shared_.begin(call_); }
+    ~CallExchange() override { shared_.end(call_); }
+    std::string confirm(const std::string &message) override { return shared_.confirm(call_, message); }
+
+private:
+    StdioExchange &shared_;
+    std::string call_;
 };
 
 }  // namespace
@@ -709,7 +762,12 @@ void serve_stdio(Server &server, std::istream &in, std::ostream &out) {
     // and a flush from this thread at the same moment could send a line twice.
     in.tie(nullptr);
     StdioExchange exchange(server, out);
-    std::vector<std::thread> calls;
+    struct Call {
+        std::unique_ptr<CallExchange> exchange;
+        std::thread thread;
+        std::atomic<bool> finished{false};
+    };
+    std::list<Call> calls;
     std::string line;
     while (std::getline(in, line)) {
         // JSONRPCMessage.model_validate_json of each line: one that is no message is reported to the client as the
@@ -728,17 +786,42 @@ void serve_stdio(Server &server, std::istream &in, std::ostream &out) {
         }
         if (kind == Kind::notification) {
             server.notified(message);
+            const Json *params = member(message, "params"), *given_up = params ? member(*params, "requestId") : nullptr;
+            if (given_up && message.at("method").get<std::string>() == "notifications/cancelled") exchange.cancel(given_up->dump());
             continue;
         }
         const bool long_running = message.at("method").get<std::string>() == "tools/call";
         if (!long_running) {
-            exchange.write(server.answer(message, exchange, true));
+            NoExchange nobody;  // only a tool asks
+            exchange.write(server.answer(message, nobody, true));
             continue;
         }
-        calls.emplace_back([&server, &exchange, message] { exchange.write(server.answer(message, exchange, true)); });
+        // The calls that have finished give their threads back: a session may make any number of them.
+        for (auto it = calls.begin(); it != calls.end();) {
+            if (!it->finished) {
+                ++it;
+                continue;
+            }
+            it->thread.join();
+            it = calls.erase(it);
+        }
+        Call &made = calls.emplace_back();
+        try {
+            // Known before the next message is read, which may already give it up.
+            made.exchange = std::make_unique<CallExchange>(exchange, message.at("id").dump());
+            made.thread = std::thread([&server, &exchange, &made, message] {
+                const std::string answer = server.answer(message, *made.exchange, true);
+                made.exchange.reset();  // over before the client knows, and may use its id again
+                exchange.write(answer);
+                made.finished = true;
+            });
+        } catch (const std::system_error &) {
+            calls.pop_back();
+            exchange.write(failure(message.at("id"), -32603, "The computer has no room for another call. Try again when the others have finished."));
+        }
     }
     exchange.close();
-    for (std::thread &t : calls) t.join();
+    for (Call &c : calls) c.thread.join();
 }
 
 }  // namespace mcp

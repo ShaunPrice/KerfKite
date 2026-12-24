@@ -12,7 +12,8 @@ const changed=id=>$(id).dispatchEvent(new Event('input',{bubbles:true}));
 
 // "Times over each line" is the job's passes, which otherwise show only for a laser.
 $('penPasses').oninput=()=>{const n=Math.round(Number($('penPasses').value));if(n>=1&&n<=100){$('passes').value=n;changed('passes');}};
-$('mode').addEventListener('change',()=>{if($('mode').value==='pen')$('penPasses').value=$('passes').value;});
+// It shows them however they came: from the page, a project, undo or a saved material.
+follow('passes',()=>{$('penPasses').value=$('passes').value;});
 // Typical settings for a spring-loaded pen: pressed 1 mm, lifted 3 mm, drawn briskly. For a servo the S value is
 // left alone: it is the holder's own.
 $('penDefaults').onclick=task(()=>{

@@ -28,7 +28,7 @@ async function post(route,data){
 // ---- a page ----
 const app=source('app.js');
 const cut=(from,to)=>{const a=app.indexOf(from),b=app.indexOf(to,a);assert.ok(a>=0&&b>a,from);return app.slice(a,b);};
-const shared=cut('const fields=','function message')+cut('function editorSettings','function project()')+cut('function shape()','function insertPrimitive')+cut('function bounds(','$(\'move\')')
+const shared=cut('const fields=','function message')+cut('function editorSettings','function project()')+cut('const followed=[]','function invalidate()')+cut('function shape()','function insertPrimitive')+cut('function bounds(','$(\'move\')')
   +cut('function add(','function shape()');
 const base={stock_thickness:10,operation:'line',tool_diameter:3.175,stepover:1,kerf:.1,interval:.2,hatch_angle:0,crosshatch:0,v_angle:60,v_resolution:.5,knife_offset:.25,knife_lead:1,dwell_units:'',
   protocol:'grbl',width:750,height:400,mode:'router',feed:600,power:1000,depth:1,step:.5,safe:5,plunge:100,passes:1,lead_in:0,lead_out:0,start_power:100,end_power:100,ramp_in:0,ramp_out:0,
@@ -52,7 +52,7 @@ async function press(files,button,{objects=[],settings={},selected=objects.lengt
   page.window=page.globalThis=page;
   page.given={objects:structuredClone(objects),selected,status};
   vm.createContext(page);
-  vm.runInContext(`let objects=given.objects,selected=given.selected,preview=null,previewProject=null,previewEpoch=0,latest=given.status,offline=false,webMode=false;
+  vm.runInContext(`let objects=given.objects,selected=given.selected,preview=null,previewProject=null,previewEpoch=0,projectsOpened=0,latest=given.status,offline=false,webMode=false;
     const own=v=>JSON.parse(JSON.stringify(v)); // the page's lists as this one's, for the checks between modules
     ${shared}
     function invalidate(){previewEpoch++;}
@@ -143,7 +143,7 @@ test('the wizards’ boxes, dividers and signs',{skip:none},()=>{
 test('the joinery panel’s buttons',{skip:none},async()=>{
   const files=['joinery.js'];
   for(let i=0;i<40;i++){
-    const objects=[{name:'Keep',designLayerId:'default',paths:[rectangle(0,0,5,5)]},{name:pick(['Slot','Slot · dog-bones']),shape:{kind:'rectangle'},gear:null,paths:[outline(),...(random()<.3?[[[0,0],[9,9]]]:[])]}];
+    const objects=[{name:'Keep',designLayerId:'default',paths:[rectangle(0,0,5,5)]},{name:pick(['Slot','Slot · dog-bones']),shape:{kind:'rectangle'},gear:null,paths:[outline(),...(random()<.3?[[[0,0],[9,9]]]:[]),...(random()<.4?[rectangle(75,75,8,6)]:[])]}];
     const given={objects,settings:{tool_diameter:pick([3.175,6,1.5])},fields:{dogboneSide:pick(['inside','outside']),dogboneRadius:pick([.8,1.64,3.05,6])}};
     agree(await press(files,'dogboneApply',given),'joinery.dogboneApply',[drawing(given),given.fields],given);
   }
@@ -155,7 +155,7 @@ test('the joinery panel’s buttons',{skip:none},async()=>{
   }
   for(let i=0;i<16;i++){
     const objects=Array.from({length:whole(1,8)},(_,k)=>({name:'Part '+k,paths:[outline()],...(random()<.2?{output:false}:{}),...(random()<.2?{gear:{x:3,y:'a',teeth:9}}:{}),...(random()<.2?{surface:{x:1,y:2.5}}:{}),...(random()<.3?{shape:{kind:'r'},rotationPivot:[1,2]}:{})}));
-    const given={objects,settings:{width:pick([300,420]),height:pick([200,300])},fields:{nestGap:pick([0,4,5.5]),nestMargin:pick([0,2,3.25,101]),nestTurns:pick(['quarter','none','45','15'])}};
+    const given={objects,settings:{width:pick([300,420]),height:pick([200,300]),operation:pick(['line','outside']),tool_diameter:pick([3,5])},fields:{nestGap:pick([0,4,5.5]),nestMargin:pick([0,2,3.25,101]),nestTurns:pick(['quarter','none','45','15'])}};
     agree(await press(files,'nestApply',given),'joinery.nestApply',[drawing(given),given.fields],given);
   }
   for(const button of ['dogboneApply','inlayMake','nestApply']){
@@ -163,6 +163,42 @@ test('the joinery panel’s buttons',{skip:none},async()=>{
     agree(await press(files,button,given),'joinery.'+button,[drawing(given),given.fields],given);
   }
   for(const tool of [3.175,6,0,1.234])assert.equal(ask([['joinery.reliefRadius',[{tool_diameter:tool}]]])[0].value,Math.ceil(((tool/2||1.5875)+.05)*100-1e-9)/100);
+});
+test('the holes of a part are relieved for the cutter that runs inside them',{skip:none},async()=>{
+  // A part with a mortise and a notch, cut round the outside; and the same outlines as a pocket with an island.
+  const part=[[[10,10],[90,10],[90,60],[60,60],[60,40],[40,40],[40,60],[10,60],[10,10]],rectangle(20,20,20,10)];
+  for(const [side,corners] of [['outside',6],['inside',6]]){
+    const given={objects:[{name:'Part',paths:part}],fields:{dogboneSide:side,dogboneRadius:1.64}},run=await press(['joinery.js'],'dogboneApply',given);
+    agree(run,'joinery.dogboneApply',[drawing(given),given.fields],given);
+    const hole=run.objects[0].paths[1],box=layout.extent({paths:[hole]});
+    assert.match(run.said.at(-1)[0],new RegExp(`^${corners} dog-bone corners`));
+    // The mortise grows at its corners; an island, with no corner that turns in, stays as it is.
+    if(side==='outside')assert.ok(box[0]<20&&box[1]<20&&box[2]>40&&box[3]>30,`${box}`);else assert.deepEqual(hole,part[1]);
+  }
+});
+test('nesting says when the cutter is wider than the gap',{skip:none},async()=>{
+  for(const [own,gap,said] of [[undefined,4,true],[undefined,6,false],[{mode:'router',operation:'line',tool_diameter:6},4,false],[{mode:'router',operation:'outside',tool_diameter:3},4,false]]){
+    const objects=[0,1].map(k=>({name:'Part '+k,paths:[rectangle(0,0,40,20)],...(own?{operationSettings:own}:{})}));
+    const given={objects,settings:{operation:'outside',tool_diameter:6},fields:{nestGap:gap,nestMargin:3,nestTurns:'none'}},run=await press(['joinery.js'],'nestApply',given);
+    agree(run,'joinery.nestApply',[drawing(given),given.fields],given);
+    assert.equal(/nest again with a gap of at least 6 mm/.test(run.said.at(-1)[0]),said);
+  }
+});
+test('a straight inlay goes together where the shape turns in',{skip:none},async()=>{
+  const size=paths=>Math.abs(paths.reduce((sum,path)=>sum+path.slice(1).reduce((s,b,i)=>s+path[i][0]*b[1]-b[0]*path[i][1],0)/2,0)),geometry=async(action,distance,...shapes)=>
+    (await post('geometry',{action,distance,objects:shapes.map(paths=>({paths}))}).catch(e=>{if(/empty/.test(e.message))return {paths:[]};throw e;})).paths;
+  const hole=rectangle(30,30,15,15),wall=rectangle(36,30,2,15),two=[rectangle(20,20,20,20),rectangle(42,20,20,20)];
+  for(const [shape,turns] of [[[rectangle(20,20,40,24)],false],[[ell(20,20,50,45,20)],true],[[rectangle(15,15,45,45),hole],true],[[rectangle(15,15,45,45),wall],true],[two,true]])for(const tool of [3.175,6]){
+    const given={objects:[{name:'Part',paths:shape}],fields:{inlayKind:'straight',inlayTool:tool,inlayClearance:.1}},run=await press(['joinery.js'],'inlayMake',given);
+    agree(run,'joinery.inlayMake',[drawing(given),given.fields],given,1e-7);
+    const [pocket,plug]=run.objects.slice(1).map(o=>o.paths),shift=-(Math.max(...shape.flat().map(p=>p[0]))-Math.min(...shape.flat().map(p=>p[0]))+tool*2+4);
+    // What each cut leaves: the ground the cutter covers in the pocket, and all it cannot reach from outside the plug.
+    const open=await geometry('offset',tool/2,await geometry('offset',-tool/2,pocket)),left=await geometry('offset',-tool/2,await geometry('offset',tool/2,plug));
+    const over=await geometry('difference',0,left.map(path=>path.map(([x,y])=>[x+shift,y])),open);
+    assert.ok(size(over)<1e-3,`${size(over)} mm² of the plug meets the wall with a ${tool} mm cutter`);
+    if(!turns)assert.deepEqual(pocket,shape);  // the shape itself, where nothing is in the way
+    assert.equal(/Where the shape turns in/.test(run.said.at(-1)[0]),turns);
+  }
 });
 test('the project wizards’ button',{skip:none},async()=>{
   const first={boxWidth:120,boxDepth:80,boxHeight:60,boxThickness:6,boxFinger:18,boxFit:0,boxLid:false,boxDogbones:true,dividerWidth:200,dividerDepth:150,dividerHeight:40,dividerThickness:3,dividerColumns:3,dividerRows:2,dividerFit:0,
@@ -172,6 +208,13 @@ test('the project wizards’ button',{skip:none},async()=>{
     const given={objects:random()<.5?[{name:'a',paths:[rectangle(0,0,1,1)]}]:[],layer:pick(['default','birch']),settings:{mode:pick(['router','laser','knife']),width:pick([750,400,90]),tool_diameter:pick([3.175,9])},fields};
     const run=await press(['project-wizards.js'],'wizardAdd',given),made=agree(run,'wizards.add',[drawing(given),fields],given);
     if(made)assert.equal(made.note,run.$('wizardStatus').textContent);
+    if(!made||given.settings.mode!=='router')continue;
+    // Round the outside with the cutter that is set: every part stays on the sheet and whole.
+    const parts=made.objects.slice(given.objects.length),tool=given.settings.tool_diameter,box=parts.map(o=>layout.extent(o));
+    for(const b of box)assert.ok(b[0]>=tool/2-1e-9&&b[1]>=tool/2-1e-9&&b[2]<=given.settings.width-tool/2+1e-9,`${b} with ${tool}`);
+    if(fields.wizardKind!=='sign')box.forEach((a,i)=>box.slice(0,i).forEach(b=>assert.ok(Math.max(a[0]-b[2],b[0]-a[2],a[1]-b[3],b[1]-a[3])>=tool-1e-9,`${a} and ${b} with ${tool}`)));
+    const slot=fields.wizardKind==='dividers'?3+fields.dividerFit:null;
+    if(slot)assert.equal(/3\.00 mm wide and will not be cut with a cutter of/.test(made.note),tool>=slot,made.note);
   }
 });
 
@@ -209,7 +252,9 @@ test('roughing: the request, both strategies, the tool numbers, and the same pro
   const finish=(change={})=>({name:'Relief · pyramid.stl',paths:[[[20,20],[90,20]]],depths:[[-1,-2]],surface:{tool_shape:'ball',tool_diameter:3.175},...change});
   const cases=[[{},[]],[{},[{name:'a',paths:[rectangle(0,0,9,9)],operationSettings:{tool_id:1}},finish(),{name:'b',paths:[rectangle(0,0,9,9)]}]],
     [{roughStrategy:'adaptive'},[finish({operationSettings:{feed:90,tool_id:7}})]],[{roughStrategy:'adaptive',roughStepover:1.2,roughTool:3},[finish({surface:{tool_shape:'flat'},operationSettings:{feed:90,tool_id:'x'}})]],
-    [{roughStepover:9},[]],[{roughTool:.05},[]],[{roughStrategy:'adaptive',roughStepover:.3},[]],[{roughStep:.75,roughAllowance:0},[finish()]],[{},[],{width:90}]];
+    [{roughStepover:9},[]],[{roughTool:.05},[]],[{roughStrategy:'adaptive',roughStepover:.3},[]],[{roughStep:.75,roughAllowance:0},[finish()]],[{},[],{width:90}],
+    // Deeper than 10 mm, and a deepest pass that is not a whole number of thousandths.
+    [{reliefDepth:19},[]],[{reliefDepth:7.6543,roughAllowance:.3},[]]];
   for(const [change,objects,settings={}] of cases){
     const fields={...place,reliefDepth:8,...rough,...change},given={file,fields,objects,layer:pick(['default','oak']),settings:{mode:'laser',feed:700,...settings}};
     const run=await press(['advanced-editor.js','relief-roughing.js'],'makeRoughing',given),[relief]=ask([['relief.request',[drawing(given),fields,model]]]),[request]=ask([['relief.roughingRequest',[relief.value,fields]]]);
@@ -219,6 +264,8 @@ test('roughing: the request, both strategies, the tool numbers, and the same pro
     if(!made)continue;
     const only=list=>list.filter(o=>o.name.startsWith('Relief roughing')),[want,got]=await programs(only(run.objects),only(made.objects),{...given.settings,...made.settings});
     assert.ok(want.length>100);assert.deepEqual(got,want);
+    // Each pass carries its level and is cut once.
+    assert.equal(want.filter(line=>line.startsWith('G1 Z')).length,only(run.objects).reduce((n,o)=>n+o.paths.length,0));
   }
 });
 
@@ -290,7 +337,7 @@ test('tiles, clearance and the simulated stock',{skip:none},async()=>{
   const state=vm.runInNewContext("`"+line("$('tileState').textContent=`",";\n for("),{plan});
   assert.equal(ask([['tiles.state',[plan]]])[0].value,state);
   assert.equal(ask([['tiles.state',[null]]])[0].value,'No tiles yet');
-  for(const tile of plan.tiles){
+  for(const tile of [...plan.tiles,{...plan.tiles[0],holes:1},{...plan.tiles[0],holes:3}]){
     assert.equal(ask([['tiles.label',[tile]]])[0].value,vm.runInNewContext(line('label.textContent=',';'),{tile}));
     assert.equal(ask([['tiles.file',[tile]]])[0].value,vm.runInNewContext(line('const name=tile=>',';'),{tile}));
   }
@@ -305,12 +352,17 @@ test('tiles, clearance and the simulated stock',{skip:none},async()=>{
     assert.deepEqual(ask([['fixtures.contacts',[report]]])[0].value,report.events.map(event=>vm.runInNewContext(piece('item.textContent = ',';'),{event})));
   }
   // The stock of a preview: the request the 3D preview's button makes.
-  const advanced=source('advanced-editor.js'),a=advanced.indexOf("await api('simulate',")+"await api('simulate',".length,literal=advanced.slice(a,advanced.indexOf(');render3D()',a));
-  const setup=advanced.slice(advanced.indexOf('const tool=preview.simulation_tool'),advanced.indexOf('window.stockPreview=await'));
-  for(const change of [{},{operation:'vcarve',v_angle:90},{operation:'drill',tool_diameter:30}]){
-    const s={...settings,...change},preview=await post('generate',assemble(s,change.operation?[{name:'a',paths:[Array.from({length:65},(_,i)=>[40+15*Math.cos(i*Math.PI/32),40+15*Math.sin(i*Math.PI/32)]).map((p,i,all)=>i===64?all[0]:p)]}]:objects));
-    const want=vm.runInNewContext(`${setup};(${literal})`,{preview,$:id=>({value:id==='reliefTool'?'ball':s[id]})});
-    near(ask([['stock.request',[preview,s,'ball']]])[0].value,JSON.parse(JSON.stringify(want)));
+  const advanced=source('advanced-editor.js'),a=advanced.indexOf("await api('simulate',")+"await api('simulate',".length,literal=advanced.slice(a,advanced.indexOf(');if(preview!==made)',a));
+  const setup=advanced.slice(advanced.indexOf('const job=JSON.parse(previewProject)'),advanced.indexOf('const stock=await'));
+  const circle=[{name:'a',paths:[Array.from({length:65},(_,i)=>[40+15*Math.cos(i*Math.PI/32),40+15*Math.sin(i*Math.PI/32)]).map((p,i,all)=>i===64?all[0]:p)]}];
+  // The cutter is the job's own, also where an object or its layer brings it and the fields stand at another.
+  const own=(operationSettings,extra={})=>circle.map(o=>({...o,...extra,operationSettings})),layer=[{id:'default',name:'Default',color:'#176a9a',visible:true,output:true,settings:{tool_diameter:8}}];
+  for(const [change,made,layers,cutter] of [[{},objects,,[settings.tool_diameter,'ball',settings.v_angle]],[{operation:'vcarve',v_angle:90},circle,,[settings.tool_diameter,'v',90]],[{operation:'drill',tool_diameter:30},circle,,[30,'drill',118]],
+    [{},own({tool_diameter:6,tool_shape:'flat'}),,[6,'flat',settings.v_angle]],[{},own({operation:'vcarve',v_angle:45}),,[settings.tool_diameter,'v',45]],[{operation:'vcarve'},own({operation:'line',tool_diameter:2}),,[2,'ball',settings.v_angle]],[{},circle,layer,[8,'ball',settings.v_angle]]]){
+    const s={drill_point_angle:118,...settings,...change},project=JSON.parse(JSON.stringify(assemble(s,made,layers))),preview=await post('generate',project);
+    const want=vm.runInNewContext(`${setup};(${literal})`,{preview,previewProject:JSON.stringify(project),$:id=>({value:id==='reliefTool'?'ball':s[id]})});
+    assert.deepEqual([want.tool_diameter,want.tool_shape,want.v_angle],cutter);
+    near(ask([['stock.request',[preview,project,'ball']]])[0].value,JSON.parse(JSON.stringify(want)));
   }
   for(const [preview,s] of [[null,settings],[{bounds:[0,0,1,1],segments:[]},{...settings,mode:'laser'}]])assert.ok('error' in ask([['stock.request',[preview,s,'ball']]])[0]);
 });

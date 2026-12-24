@@ -43,6 +43,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -64,12 +65,14 @@
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <Interface_Static.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
 #include <Message_PrinterOStream.hxx>
 #include <Poly_Triangulation.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_Version.hxx>
 #include <TColStd_Array1OfInteger.hxx>
@@ -160,6 +163,9 @@ TopoDS_Shape transformed(const TopoDS_Shape &shape, const gp_Trsf &t) { return B
 
 TopoDS_Shape read_shape(const std::string &raw) {
     STEPControl_Reader reader;
+    // Edges by their curves in space, which every program writes; by those on the surface, a sphere that another shape cut
+    // can come back as the part that was cut away.
+    Interface_Static::SetIVal("read.surfacecurve.mode", 3);
     std::istringstream stream(raw, std::ios::in | std::ios::binary);
     if (reader.ReadStream("studio.step", stream) != IFSelect_RetDone) throw Refusal("Open CASCADE could not read this STEP document");
     reader.SetSystemLengthUnit(1.0);  // translated geometry in millimetres
@@ -188,10 +194,12 @@ Json mesh_shape(const TopoDS_Shape &shape) {
     // np.linalg.norm of the diagonal, as NumPy's dot product (OpenBLAS) sums the squares: with fused multiply-adds.
     const double dx = box[3] - box[0], dy = box[4] - box[1], dz = box[5] - box[2];
     const double diagonal = std::sqrt(std::fma(dz, dz, std::fma(dy, dy, dx * dx)));
-    BRepMesh_IncrementalMesh mesher(shape, std::max(0.02, diagonal / 1500), Standard_False, 0.18, Standard_False);
+    const double deflection = std::max(0.02, diagonal / 1500);
+    BRepMesh_IncrementalMesh mesher(shape, deflection, Standard_False, 0.18, Standard_False);
     if (!mesher.IsDone()) throw Refusal("Could not tessellate this STEP shape");
     Json vertices = Json::array(), triangles = Json::array();
     size_t count = 0, triangle_count = 0;
+    Bnd_Box meshed;
     for (const TopoDS_Shape &sub : faces) {
         const TopoDS_Face face = TopoDS::Face(sub);
         TopLoc_Location location;
@@ -203,6 +211,7 @@ Json mesh_shape(const TopoDS_Shape &shape) {
         for (int i = 1; i <= mesh->NbNodes(); ++i) {
             const gp_Pnt p = mesh->Node(i).Transformed(trsf);
             vertices.push_back(Json::array({p.X(), p.Y(), p.Z()}));
+            meshed.Add(p);
             ++count;
         }
         const bool reversed = face.Orientation() == TopAbs_REVERSED;
@@ -214,6 +223,13 @@ Json mesh_shape(const TopoDS_Shape &shape) {
             ++triangle_count;
         }
     }
+    // Open CASCADE's bounds of a face that was cut can reach past it by a millimetre and more. The mesh is within the
+    // deflection of the shape: where they differ by more, the mesh is right. A relief is given these as its size.
+    meshed.SetGap(0);
+    double reach[6];
+    meshed.Get(reach[0], reach[1], reach[2], reach[3], reach[4], reach[5]);
+    for (int i = 0; i < 6; ++i)
+        if (std::fabs(box[i] - reach[i]) > 2 * deflection) box[i] = reach[i];
     const std::vector<TopoDS_Shape> solids = components(shape, TopAbs_SOLID);
     size_t solid_faces = 0;
     for (const TopoDS_Shape &solid : solids) solid_faces += components(solid, TopAbs_FACE).size();
@@ -421,6 +437,30 @@ TopoDS_Shape feature_shape(const Json &shape) {
     throw Refusal("This feature has no STEP translation");
 }
 
+// The largest number in a feature's shape: no radius is larger.
+double largest(const Json &value) {
+    if (value.is_number()) return std::fabs(value.get<double>());
+    double most = 0;
+    if (value.is_array() || value.is_object())
+        for (const Json &each : value) most = std::max(most, largest(each));
+    return most;
+}
+
+// Open CASCADE joins and cuts some spheres wrongly, and says nothing. volume is what KerfKite's own solid measures, whose
+// round faces are flat between 96 points a turn, or as an imported shape is meshed: the exact one differs by no more than
+// that over its surface.
+void check_volume(const TopoDS_Shape &shape, const Json &features, double volume) {
+    GProp_GProps surface, inside;
+    BRepGProp::SurfaceProperties(shape, surface);
+    BRepGProp::VolumeProperties(shape, inside, Standard_True);
+    Bnd_Box bounds;
+    BRepBndLib::Add(shape, bounds);
+    double size = bounds.IsVoid() ? 0 : std::sqrt(bounds.SquareExtent());
+    for (const Json &feature : features) size = std::max(size, largest(feature.at("shape")));
+    if (std::fabs(inside.Mass() - volume) > 0.02 * volume + 0.001 * size * surface.Mass() + 0.01)
+        throw Refusal("Open CASCADE could not put this part together for STEP. Turn or move one of its spheres or cylinders a little, or export STL");
+}
+
 TopoDS_Shape part_shape(const Json &features) {
     TopoDS_Shape result;
     bool have = false;
@@ -442,8 +482,10 @@ TopoDS_Shape part_shape(const Json &features) {
     return result;
 }
 
-std::string write_step(const TopoDS_Shape &shape) {
+// surface_curves: whether each edge is also written as a curve on its surfaces, as Open CASCADE does by default.
+std::string written_step(const TopoDS_Shape &shape, bool surface_curves) {
     STEPControl_Writer writer;
+    Interface_Static::SetIVal("write.surfacecurve.mode", surface_curves ? 1 : 0);
     if (writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone) throw Refusal("Open CASCADE could not write the STEP document");
 #if OCC_VERSION_HEX >= 0x070700
     std::ostringstream stream(std::ios::out | std::ios::binary);
@@ -466,6 +508,47 @@ std::string write_step(const TopoDS_Shape &shape) {
 #else
 #error "kerfkite-step needs Open CASCADE 7.7 or later on Windows"
 #endif
+}
+
+// The shape as STEP that reads back as the same shape. A face that closes on itself, a sphere's, is ambiguous once another
+// shape has cut it: Open CASCADE reads the one it wrote as the opposite part of the sphere for some positions of the cut.
+std::string write_step(const TopoDS_Shape &shape) {
+    struct Measures {
+        double area, volume;
+        gp_Pnt middle;  // of the surface
+    };
+    const auto measures = [](const TopoDS_Shape &of) {
+        GProp_GProps surface, volume;
+        BRepGProp::SurfaceProperties(of, surface);
+        BRepGProp::VolumeProperties(of, volume, Standard_True);
+        return Measures{surface.Mass(), volume.Mass(), surface.CentreOfMass()};
+    };
+    const Measures wanted = measures(shape);
+    // Open CASCADE measures the same solid differently by a little more than a thousandth once its faces are written another way.
+    const auto alike = [](double a, double b) { return std::fabs(a - b) <= 5e-3 * std::max(std::fabs(b), 1e-3); };
+    std::string unmeshable;  // the same shape, but with a face that cannot be shown when it is read
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        TopoDS_Shape given = shape;
+        if (attempt >= 2) {  // the faces that close on themselves in two parts, and then as splines, which have no poles
+            if (attempt == 3) given = BRepBuilderAPI_NurbsConvert(shape, Standard_True).Shape();
+            ShapeUpgrade_ShapeDivideClosed divide(given);
+            divide.Perform();
+            given = divide.Result();
+        }
+        const std::string bytes = written_step(given, attempt == 0);
+        try {
+            const TopoDS_Shape back = read_shape(bytes);
+            const Measures read = measures(back);
+            if (!alike(read.area, wanted.area) || !alike(read.volume, wanted.volume) || read.middle.Distance(wanted.middle) > 5e-3 * std::sqrt(wanted.area)) continue;
+            if (unmeshable.empty()) unmeshable = bytes;
+            mesh_shape(back);
+            return bytes;
+        } catch (const Refusal &) {
+        } catch (const Standard_Failure &) {
+        }
+    }
+    if (!unmeshable.empty()) return unmeshable;
+    throw Refusal("Open CASCADE cannot write this shape to STEP without changing it. Turn or move one of its spheres or cylinders a little, or export STL");
 }
 
 Json answer(const Json &request) {
@@ -491,6 +574,7 @@ Json answer(const Json &request) {
             const TopoDS_Shape shape = what.contains("faces")      ? surface_shape(what.at("faces"))
                                        : what.contains("features") ? part_shape(what.at("features"))
                                                                    : read_shape(decoded(what.at("source")));
+            if (what.contains("volume")) check_volume(shape, what.at("features"), number(what.at("volume")));
             Json out = Json::object();
             out["step"] = encode_base64(write_step(shape));
             return out;

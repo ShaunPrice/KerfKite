@@ -12,8 +12,18 @@ None of this has been run on a physical machine. The machine driver was checked 
 - Homing may take up to five minutes, during which a GRBL controller answers nothing.
 - A refused line resets the controller once, not once for each line that follows it.
 - A refused single command, such as a jog beyond the soft limits, is reported and no longer resets the machine.
-- A stop that the controller does not confirm is sent again, up to three times.
 - Marlin: homing and other long commands are not aborted while the firmware reports that it is busy.
+- A stop or hold that the port did not take, or that the controller did not hear, is repeated and nothing is sent after it. A Marlin is sent `M112` until it says that it has halted.
+- Disconnecting, closing the window, Ctrl+C, a log-out and a service that is stopped all stop the machine first, and the port stays open until the controller has confirmed it. A spindle or laser that a macro or a broken connection left on is turned off.
+- **Unlock** and **Home** work after a stop when the door was opened or a limit was touched since, and a stop pressed with the door open can be left again.
+- A hold pressed at the machine just after **Resume**, a door opened then, a hold during homing and one begun at standstill keep the job. None of them ends in a reset.
+- A controller that is still moving, held or has its door open when it is connected, after its cable came out for instance, is waited for instead of being reset. A Marlin is ready only when its moves have ended.
+- A connected controller that has said nothing for three seconds is shown as **Not answering**, not as idle.
+- Marlin boards that start slowly, or that still hold half a line from a lost connection, can be connected. The first reason for a stop is kept, and a Marlin that died in a dwell is noticed within minutes.
+- A tool change (`M6`) on a grblHAL that waits for the operator is shown as held and goes on with **Resume**.
+- Controllers that report in inches (`$13=1`) are read in inches.
+- **Set work zero** shows 0 also when a macro or another program had left the controller in G55 to G59.
+- The simulator follows every way of writing a macro.
 
 ### Machine control: changed
 - Jobs are sent ahead into a GRBL controller's buffer, so short moves run into each other instead of stopping after each. See [How a job is sent](docs/PROTOCOLS.md#how-a-job-is-sent).
@@ -30,12 +40,42 @@ None of this has been run on a physical machine. The machine driver was checked 
 - A controller setting that is being typed stays when the settings are read again after another one was written.
 - An open safety door holds the job, and **Resume** continues it once the door is closed.
 - Alarms and errors are given in words as well as by number, the position is shown in work coordinates, and the machine panel says what is needed next and offers only what can be done.
+- A new work zero is also asked for when a controller without homing was switched off between two connections, when the machine is homed after its zero was set unhomed, after Marlin has homed, and when a reset has taken back one that depended on `G92` or on a tool length. A controller that reports work coordinates (`$10=0`) is ready only when it has said where their zero is, a few seconds after connecting; before, a job could start in between.
+- Probing, with a touch plate or for levelling, stops the spindle and works in G54 at a feed by the minute, whatever a macro left behind. A clearance lower than the touch plate is refused.
+- The set-up confirmations for a plate, a probe, a rotary axis and a job are taken back after a job, when another connection was made and when another kind of probing is chosen.
+- Connecting is refused while a job runs, a tile is refused while **Follow the probed surface** is ticked, and **Run** or **Probe** pressed twice counts once.
+- A phone's jog, home, zero, start or resume is refused when it arrives more than six seconds after the status it was chosen from, as after a lost link. Its Stop is always done.
+
+### Tool paths: fixed
+- Tiles: the tool is lifted where a cut leaves a tile at a corner, comes back down at the plunge feed of its own operation, cuts what lies on a shared edge once, reaches the far edge of a job that is a whole number of tiles wide, and keeps drilled holes.
+- A V-carve cuts round corners that turn into a wide place, where a post was left standing, so V inlays of such shapes go together. The pocket of a straight inlay is rounded to the cutter there.
+- The last level of a cut, the last row of a hatch and the roughing passes of a relief are cut once. Reliefs deeper than 10 mm can be roughed, and neither a relief nor its roughing is stretched under its depths.
+- A levelled job is accepted when the surface was probed to the job's own bounds. A rotary program for LinuxCNC ends with `M30`.
+- Lettering of the Text tool can be V-carved, pocketed and cut inside or outside. Letters whose contours overlap are cut as one shape.
+- Project wizards lay out parts for the cutter that is set, make equal compartments and relieve slots. Dog-bones also relieve holes, and nesting says when the gap is narrower than the cutter.
+- Holding tabs are placed for the stock thickness that is set, and a corner is probed with the diameter of the cutter in use.
+
+### Projects and files: fixed
+- A number that was emptied is asked for. It is no longer taken as 0, which is a setting of its own.
+- What has been typed counts at once for preview, export, save and run, also before the field is left.
+- A save that is still under way, a slow project or a late calculation no longer lands in the project opened since. Undo stays within the open project.
+- "Saved" is not said of a file, a macro or a library that the disk or the browser could not keep. A project file that was changed elsewhere is asked about before it is replaced, and the recovery draft survives a log-out.
+- Saving again without a change does not push out earlier saves.
+- An imported laser program's moves with the beam off are travel. DXF, SVG, PDF and STEP files that are damaged, hidden in part or cut short are read correctly or refused with the reason, and no longer hang or crash the program.
+- A part that would come out of the STEP export as another solid is refused, and sound parts that were refused are exported.
 
 ### Studio
 - Assigning settings, tabs or a tool to an object keeps how the pen is lifted. A dog-bone has the same points on every computer.
 - A project whose machining settings no longer produce a toolpath opens, with the reason, instead of being refused.
 - The message line is not overwritten by the last controller error at every status update.
 - The footer shows the installed version.
+- The web editor stops showing a machine as idle when its server no longer answers, and keeps **Stop** within reach on the phone's page.
+- The simulated stock is cut with the cutter of the previewed job, and is never shown for a job that has changed since.
+- Connections that send nothing no longer keep out a request, a phone's Stop above all, and a Stop is taken when the server is busy with calculations.
+- The workstation server ends with its launcher, however that ends, and stops the machine first. Started with `nohup`, it outlasts its terminal.
+- Other sites cannot show the workstation's editor in a frame.
+- The hosted editor takes the largest files and previews that it promises, lets a user in with a password that was just reset, counts failed logins from an IPv6 network together, and does not show where it keeps its files.
+- The source build works with CMake 3.16, as promised.
 
 ### Native desktop editor
 - `kerfkite-desktop` does what the web editor does in a native window for Windows, macOS and Linux, over the same C++ core and with no browser: drawing, text, images and imports, 3D CAD, every machining tool, probe levelling, the phone pendant and machine control. Both editors open and save the same projects, and make the same G-code from them. It builds with Qt 6 and is in no release yet. See [Native desktop editor](docs/DESKTOP-EDITOR.md) and [what each editor does](docs/DESKTOP-PARITY.md).
@@ -50,6 +90,10 @@ None of this has been run on a physical machine. The machine driver was checked 
 - **Home** is offered for a controller that starts locked or was stopped.
 - Alarms, a lost work zero and an open door are explained in place, and the position is shown in work coordinates.
 - A launcher icon.
+- **Stop** is sent every time it is tapped, also as the screen is left, and a Stop that got no answer stays on the screen as a warning.
+- The phone stays paired when it is turned, says when a pairing link is no longer the receiver's, and does not show an old machine status as live.
+- Shapes accept a decimal comma, two quick taps on **Delete** delete one shape, and a damaged project can be deleted and does not keep others from being deleted.
+- Pairing works with a computer whose name is not ASCII, and says which port is in use when it cannot start.
 
 ## 0.8.1 — 2026-11-29
 

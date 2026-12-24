@@ -26,6 +26,7 @@ struct Request {
     std::string query;    // after '?', not decoded
     std::vector<std::pair<std::string, std::string>> headers;  // names in lower case
     std::string body;
+    bool dropped = false; // the body was read and not kept (Allowance)
     std::string peer;     // the client's address
 
     // The first header of that name (lower case), or null.
@@ -48,8 +49,15 @@ struct Response {
 };
 
 // The body a request may carry, decided from its line and headers before the body is read. A body over it is
-// refused with 413.
-using Limit = std::function<size_t(const Request &)>;
+// refused with 413. One that is not to be kept is read and dropped: a request that is refused whatever its body
+// says is given to the handler without it, and costs no memory. An urgent one, such as Stop, is still taken when every
+// place is held by a request that is being worked on.
+struct Allowance {
+    size_t bytes;
+    bool keep, urgent;
+    Allowance(size_t bytes, bool keep = true, bool urgent = false) : bytes(bytes), keep(keep), urgent(urgent) {}
+};
+using Limit = std::function<Allowance(const Request &)>;
 using Handler = std::function<Response(const Request &)>;
 
 class Server {
@@ -64,7 +72,8 @@ public:
     Server &operator=(const Server &) = delete;
 
     int port() const { return port_; }
-    // Accepts connections until stop(), each answered on a thread of its own, at most `connections` at once.
+    // Accepts connections until stop(), each answered on a thread of its own, at most `connections` at once: when
+    // there are as many, the one that has been sending its request the longest is closed for the next.
     // With proxied, each connection starts with a PROXY protocol version 1 line (sent by KerfKite's TLS relay,
     // which accepts the client's connection), whose source address becomes the request's peer; a connection
     // without one is refused.
@@ -82,6 +91,9 @@ private:
 
 // The reason phrase of a status code.
 const char *reason(int status);
+
+// A port as a command line gives it: decimal digits, 0 (any free port) to 65535; false for anything else.
+bool parse_port(const std::string &text, int &port);
 
 // Percent-decoding of a path ("%2F" and the like); false for a malformed escape.
 bool percent_decode(std::string_view text, std::string &out);

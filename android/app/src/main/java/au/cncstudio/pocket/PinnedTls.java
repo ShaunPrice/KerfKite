@@ -24,6 +24,11 @@ final class PinnedTls {
 
     private PinnedTls() {}
 
+    /** The receiver's certificate is not the pairing's, or no longer valid: the message says what to do. */
+    static final class Refused extends CertificateException {
+        Refused(String message) { super(message); }
+    }
+
     /** {token, fingerprint or null} from a pairing link's fragment, or null when the fragment is not a pairing. */
     static String[] parse(String fragment) {
         if (fragment == null) return null;
@@ -56,8 +61,11 @@ final class PinnedTls {
             }
             @Override public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
                 if (chain == null || chain.length == 0 || !matches(chain[0].getEncoded(), fingerprint))
-                    throw new CertificateException("The receiver’s certificate does not match the pairing link. Copy a fresh link from Studio.");
-                chain[0].checkValidity();
+                    throw new Refused("The receiver’s certificate does not match the pairing link. Copy a fresh link from Studio.");
+                try { chain[0].checkValidity(); }
+                catch (CertificateException date) {
+                    throw new Refused("The receiver’s certificate is not valid at this phone’s date and time. Check the clocks of both, or enable pairing again in Studio.");
+                }
             }
             @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
         };

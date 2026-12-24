@@ -97,6 +97,7 @@ private:
     std::string protocol_ = "grbl";
     std::unique_ptr<Machine> driver_;
     std::atomic<unsigned> stops_{0};
+    long long connections_ = 0;
 };
 
 // studio.rotary.controller_rotary_axes: the rotary axes the current readback supports for this connection.

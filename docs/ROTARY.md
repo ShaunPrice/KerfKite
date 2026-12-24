@@ -32,7 +32,7 @@ For xPRO V5, Studio accepts the exact controller identity `CNC_xPRO_V5_XYAZ_NC` 
 
 At the machine, confirm the rotary centreline, axial work zero, start angle, surface focus or radial Z/X tool zero as appropriate. Check the independent rotary drive direction, travel limits and units. **Check fixture clearance envelope** applies a tool-tip axial interval and protected core radius to posted destinations, including rapids. Enter measured limits for your fixture. This geometric envelope does not model holder length, chuck jaws, clamps, runout, backlash or stopping distance.
 
-The post uses G93 inverse-time feed on each nonzero cutting block. A G93 `F` value is the reciprocal of the programmed block duration in minutes. The program restores G94 at the end. The xPRO V5 post uses G94 for rapids and establishes G93 before subsequent cuts. [LinuxCNC G93/G94 reference](https://www.linuxcnc.org/docs/stable/html/gcode/g-code.html#gcode:g93-g94-g95)
+The post uses G93 inverse-time feed on each nonzero cutting block. A G93 `F` value is the reciprocal of the programmed block duration in minutes. The program restores G94 at the end, and a LinuxCNC program ends with M30, without which LinuxCNC refuses the file. The xPRO V5 post uses G94 for rapids and establishes G93 before subsequent cuts. [LinuxCNC G93/G94 reference](https://www.linuxcnc.org/docs/stable/html/gcode/g-code.html#gcode:g93-g94-g95)
 
 ## Saved projects and troubleshooting
 

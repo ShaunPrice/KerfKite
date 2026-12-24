@@ -75,6 +75,14 @@ func TestPairingCertificate(t *testing.T) {
 	if fingerprint(other) == fingerprint(der) {
 		t.Fatal("each pairing must have its own certificate")
 	}
+	// The phone goes by the fingerprint. A computer's name that a certificate cannot carry is left out of it.
+	certificate, _, err = pairing([]string{"BÜRO-PC", "B\xdcRO-PC", "192.0.2.20"}, 30, now)
+	if err != nil {
+		t.Fatalf("no pairing on a computer whose name is not ASCII: %v", err)
+	}
+	if strings.Join(certificate.Leaf.DNSNames, ",") != "localhost" || len(certificate.Leaf.IPAddresses) != 2 {
+		t.Fatalf("names %v addresses %v", certificate.Leaf.DNSNames, certificate.Leaf.IPAddresses)
+	}
 }
 
 // pinned dials as Pocket does: no certificate authority, only the certificate with the fingerprint.
@@ -244,6 +252,82 @@ func TestStalledConnectionDoesNotBlockOthers(t *testing.T) {
 	}
 	if reply := get(t, conn); !strings.HasSuffix(reply, "ok") {
 		t.Fatalf("reply %q", reply)
+	}
+}
+
+// A phone whose link dies after its request never closes the connection. Each of its next requests, a Stop
+// among them, is a new one, and must not be refused because the old ones are still counted.
+func TestAnsweredConnectionsMakeRoom(t *testing.T) {
+	address, pin, stop := startRelay(t, "-hosts", "kerfkite-pi", "-max-connections", "2")
+	defer stop()
+	for i := 0; i < 2; i++ {
+		conn, err := pinned(address, pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		io.WriteString(conn, "GET /api/status HTTP/1.1\r\nHost: x\r\n\r\n")
+		if reply, _ := io.ReadAll(conn); !strings.HasSuffix(string(reply), "ok") {
+			t.Fatalf("reply %q", reply)
+		}
+	}
+	waiting, err := pinned(address, pin) // its request is not sent yet
+	if err != nil {
+		t.Fatalf("a connection was refused because of others that had been answered: %v", err)
+	}
+	conn, err := pinned(address, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply := get(t, conn); !strings.HasSuffix(reply, "ok") {
+		t.Fatalf("reply %q", reply)
+	}
+	if reply := get(t, waiting); !strings.HasSuffix(reply, "ok") {
+		t.Fatal("a connection with a request to make was closed instead of one that had its answer")
+	}
+}
+
+func TestIdleConnectionsLeaveRoom(t *testing.T) {
+	// Every place taken by connections that ask nothing, half of them with their handshake done: a request still
+	// gets its answer, again and again.
+	address, pin, stop := startRelay(t, "-hosts", "kerfkite-pi", "-max-connections", "4")
+	defer stop()
+	for i := 0; i < 4; i++ {
+		if idle, err := net.Dial("tcp", address); err == nil {
+			defer idle.Close()
+		}
+		if idle, err := pinned(address, pin); err == nil {
+			defer idle.Close()
+		}
+	}
+	for i := 0; i < 6; i++ {
+		conn, err := pinned(address, pin)
+		if err != nil {
+			t.Fatalf("request %d found no place: %v", i, err)
+		}
+		if reply := get(t, conn); !strings.HasSuffix(reply, "ok") {
+			t.Fatalf("reply %d %q", i, reply)
+		}
+	}
+}
+
+func TestAnsweredClientMayNotStay(t *testing.T) {
+	// A client that keeps its connection open after the answer gives its place up shortly, not after -connection-time.
+	address, pin, stop := startRelay(t, "-hosts", "kerfkite-pi")
+	defer stop()
+	conn, err := pinned(address, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+	if reply, _ := io.ReadAll(conn); !strings.HasSuffix(string(reply), "ok") {
+		t.Fatalf("reply %q", reply)
+	}
+	raw := conn.NetConn()
+	raw.SetReadDeadline(time.Now().Add(20 * time.Second))
+	if _, err := raw.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Fatalf("the relay kept the connection: %v", err)
 	}
 }
 

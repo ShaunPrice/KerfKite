@@ -13,6 +13,7 @@ const projects={
   overrides:{settings:base,objects:[line('a',0,{operationSettings:{feed:90,tool_id:'t1',mode:'laser',unknown:1},powers:[[.5,1],[0,.25]]}),line('b',5,{output:false}),line('c',9,{depths:[[-1,-2],[-.5,0]]})]},
   layers:{settings:{...base,mode:'laser'},extras:{designLayers:[layer('last',{settings:{feed:200,tabs:null,power:300,mode:'router'}}),layer('default'),layer('off',{output:false}),layer('hidden',{visible:false})]},
     objects:[line('a',0),line('b',5,{designLayerId:'last',powers:[[1,1],[.1,.2]]}),line('c',9,{designLayerId:'off'}),line('d',12,{designLayerId:'hidden'}),line('e',15,{designLayerId:'gone'})]},
+  lettering:{settings:{...base,operation:'vcarve'},objects:[line('text',0,{textOptions:{},depths:[[-2,-2],[-2,-2]]}),line('tilted',5,{textOptions:{},depths:[[-2,-3],[-2,-2]]}),line('outline',9,{textOptions:{},depths:[[-2,-2],[-2,-2]],operationSettings:{operation:'line'}}),line('roughing',12,{depths:[[-2,-2],[-2,-2]]})]},
   empty:{settings:base,objects:[]},
 };
 test('the desktop editor asks for the same job as the web editor',{skip:program?false:'kerfkite_document_selftest is not built'},()=>{

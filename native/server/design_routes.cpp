@@ -277,7 +277,7 @@ void add_design_routes(RouteTable &studio) {
             core["model"] = *model;
             if (member(*model, "parameters") && member(*model, "parameters")->is_object())
                 core["order"] = order_at(key_order(request.body), {"model", "parameters"});
-            what["features"] = solid_cad_call("step-part", core).at("features");
+            what = solid_cad_call("step-part", core);
         } else {
             StepExchange::check(raw);
             what["source"] = data.at("content");

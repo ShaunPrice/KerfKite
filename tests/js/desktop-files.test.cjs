@@ -104,6 +104,14 @@ test('SVG shapes, curves, transforms and page sizes give the web editor\'s outli
   const refused=sameSvg(cases);assert.ok(refused>5&&refused<cases.length*.6,`${refused} of ${cases.length} refused`);
 });
 
+test('an SVG shape that is only filled is closed, and a stroke stays as it is drawn',{skip},()=>{
+  const ends=body=>{const at=[svg(body),place({physical:true})],lines=plain(page.KerfKiteSvg.parse(...at)),[own]=ask([['svg.parse',at]]);assert.ok(!('error' in own),own.error);
+    return [lines,own.value].map(list=>list.map(line=>line.length+(line[0].join()===line.at(-1).join()?' closed':' open')).join());};
+  for(const body of ['<path d="M1 1H9V9H1"/>','<polyline points="1,1 9,1 9,9 1,9" fill="red" stroke="none"/>','<path d="M1 1H9V9H1Z" fill="red" stroke="red"/>'])assert.deepEqual(ends(body),['5 closed','5 closed'],body);
+  for(const body of ['<path d="M1 1H9V9H1" fill="none" stroke="red"/>','<path d="M1 1H9V9H1" stroke="red"/>'])assert.deepEqual(ends(body),['4 open','4 open'],body);
+  assert.deepEqual(ends('<path d="M1 1H9"/>'),['2 open','2 open']);
+});
+
 test('SVG paths made at random are followed the same way',{skip},()=>{
   const r=random(7),cases=[],n=(a=0,b=60)=>+(a+(b-a)*r()).toFixed(3),pick=list=>list[Math.floor(r()*list.length)];
   const args={M:2,L:2,H:1,V:1,C:6,S:4,Q:4,T:2,Z:0};
@@ -263,6 +271,8 @@ test('the library keeps a project and five earlier saves as the web editor does'
     assert.deepEqual(stored.document.metadata,{name:'Part '+i,customer:'A',id:'a1',created:time(0),modified:time(i)});
     assert.deepEqual(stored.revisions.map(r=>r.document.metadata.name),Array.from({length:Math.min(i,5)},(_,k)=>'Part '+(i-1-k)));
   }
+  const again=structuredClone(stored.document),[held]=ask([['projects.save',[stored,again,'a1',time(8),false]]]);  // as it was: no earlier save is pushed out
+  assert.equal(held.value.saved,time(8));assert.deepEqual(held.value.revisions,stored.revisions);
   const [copy,summary]=ask([['projects.save',[null,document('  ',{id:'a1',created:time(0)}),'b2',time(9),true]],['projects.summary',[stored]]]);
   assert.deepEqual(copy.value.document.metadata,{name:'Untitled project copy',customer:'A',id:'b2',created:time(9),modified:time(9)});
   assert.deepEqual(summary.value,{id:'a1',name:'Part 7',saved:time(7),revisions:[6,5,4,3,2].map(time)});

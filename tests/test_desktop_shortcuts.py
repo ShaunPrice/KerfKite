@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,32 @@ def go(*args, **env):
         text=True,
         timeout=600,
     )
+
+
+@unittest.skipIf(os.name == "nt", "a shell script")
+class SourceInstallTests(unittest.TestCase):
+    def test_a_failing_self_test_stops_the_install_with_the_oldest_cmake(self):
+        # CMake 3.16's ctest does not know --test-dir: it takes no notice of it and finds no tests where it is run.
+        with tempfile.TemporaryDirectory() as folder:
+            tools = {
+                "cmake": 'mkdir -p "$TREE"',
+                "ctest": '[ "$PWD" = "$TREE" ] && echo "a self-test failed" && exit 8; echo "No tests were found!!!"',
+            }
+            root = Path(folder).resolve() / "checkout"
+            shutil.copytree(ROOT / "scripts", root / "scripts")
+            for name, script in tools.items():
+                tool = Path(folder) / "bin" / name
+                tool.parent.mkdir(exist_ok=True)
+                tool.write_text("#!/bin/sh\n" + script + "\n")
+                tool.chmod(0o755)
+            path = f"{folder}/bin{os.pathsep}{os.environ['PATH']}"
+            done = subprocess.run(
+                ["sh", str(root / "scripts/install.sh")],
+                env={**os.environ, "PATH": path, "TREE": str(root / "build/native")},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(done.returncode, 8, done.stdout + done.stderr)
 
 
 class WindowsInstallerTests(unittest.TestCase):
@@ -60,6 +87,15 @@ class WindowsInstallerTests(unittest.TestCase):
         ):
             self.assertIn(what, gone)
         self.assertIn("!insertmacro ForgetEditor", self.script.split('Section "Uninstall"', 1)[1])
+
+    def test_setup_waits_for_every_program_that_may_be_running(self):
+        # Windows does not replace the file of a running program: Setup would stop with half of it changed.
+        check = self.script.split("Function ${un}StopWhileRunning", 1)[1].split("FunctionEnd", 1)[0]
+        pushed = re.findall(r'Push "(.+?)"', check)
+        programs = {name + ".exe" for name in packaging_script().NATIVE_PROGRAMS}
+        programs |= {"KerfKite.exe", "KerfKiteNative.exe", "kerfkite-desktop.exe", "kerfkite-step.exe"}
+        self.assertEqual(sorted(pushed), sorted(programs))
+        self.assertIn(f"StrCpy $1 {len(pushed)}\n", check)
 
     def test_only_a_setup_for_the_checks_leaves_out_the_edition_of_windows(self):
         self.assertIn("!ifndef FOR_CHECKS\n  ClearErrors\n  InitPluginsDir", self.script)

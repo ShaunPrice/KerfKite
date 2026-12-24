@@ -19,14 +19,15 @@ void usage() {
     std::fprintf(stderr,
                  "usage: kerfkite-studio [--port N] [--enable-hardware] [--monitor] [--monitor-port N] [--monitor-plaintext]\n"
                  "                       [--monitor-cert FILE --monitor-key FILE] [--pendant-tls PROGRAM] [--step PROGRAM]\n"
-                 "                       [--static DIR]\n"
+                 "                       [--static DIR] [--end-with-input]\n"
                  "  --enable-hardware   operator opt-in to physical controller ports; requires machine setup and supervised commissioning\n"
                  "  --monitor           enable paired phone monitor and job controls on the LAN\n"
                  "  --monitor-plaintext serve the phone monitor over HTTP: needed for Pocket 0.4.1 and earlier, which cannot\n"
                  "                      verify a pinned certificate\n"
                  "  --monitor-cert, --monitor-key   an HTTPS certificate and its private key for the phone monitor\n"
                  "  --pendant-tls       the phone pendant's TLS relay (default: kerfkite-pendant-tls beside this program)\n"
-                 "  --step              the Open CASCADE STEP add-on (default: kerfkite-step beside this program, when installed)\n");
+                 "  --step              the Open CASCADE STEP add-on (default: kerfkite-step beside this program, when installed)\n"
+                 "  --end-with-input    end, the machine first, when standard input closes (the desktop launcher's)\n");
 }
 
 }  // namespace
@@ -38,6 +39,7 @@ int main(int argc, char **argv) {
     using namespace kerfkite::server;
     Options options;
     std::string static_dir;
+    bool end_with_input = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto value = [&]() -> std::string {
@@ -47,10 +49,17 @@ int main(int argc, char **argv) {
             }
             return argv[++i];
         };
-        if (arg == "--port") options.port = std::atoi(value().c_str());
+        const auto port = [&] {
+            const std::string text = value();
+            int number = 0;
+            if (kerfkite::http::parse_port(text, number)) return number;
+            std::fprintf(stderr, "kerfkite-studio: %s takes a port from 0 to 65535, not \"%s\"\n", arg.c_str(), text.c_str());
+            std::exit(2);
+        };
+        if (arg == "--port") options.port = port();
         else if (arg == "--enable-hardware") options.enable_hardware = true;
         else if (arg == "--monitor") options.monitor = true;
-        else if (arg == "--monitor-port") options.monitor_port = std::atoi(value().c_str());
+        else if (arg == "--monitor-port") options.monitor_port = port();
         else if (arg == "--monitor-plaintext") options.monitor_plaintext = true;
         else if (arg == "--static") static_dir = value();
         else if (arg == "--monitor-cert") options.monitor_cert = value();
@@ -58,6 +67,7 @@ int main(int argc, char **argv) {
         else if (arg == "--monitor-host") options.monitor_host = value();  // for tests: 127.0.0.1 keeps the pendant off the LAN
         else if (arg == "--pendant-tls") options.pendant_tls = value();
         else if (arg == "--step") options.step_program = value();
+        else if (arg == "--end-with-input") end_with_input = true;  // for the launcher (packaging/desktop)
         else if (arg == "--help" || arg == "-h") {
             usage();
             return 0;
@@ -116,8 +126,7 @@ int main(int argc, char **argv) {
         // The desktop launcher waits for this line before it opens the editor (packaging/desktop/main.go).
         std::printf("KERFKITE_READY\n");
         std::fflush(stdout);
-        server.serve([&](const kerfkite::http::Request &r) { return studio.handle(r); },
-                     [&](const kerfkite::http::Request &r) { return studio.body_limit(r); });
+        serve_until_told(studio, server, end_with_input);
     } catch (const std::exception &e) {
         std::fprintf(stderr, "kerfkite-studio: %s\n", e.what());
         return 1;

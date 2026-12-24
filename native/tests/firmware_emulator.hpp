@@ -9,6 +9,7 @@
 #ifndef KERFKITE_TESTS_FIRMWARE_EMULATOR_HPP
 #define KERFKITE_TESTS_FIRMWARE_EMULATOR_HPP
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -42,6 +44,7 @@ public:
             queue_.emplace_back(last_, c);
         }
     }
+    void clear() { queue_.clear(); }
     bool take(double now, char &c) {
         if (queue_.empty() || queue_.front().first > now) return false;
         c = queue_.front().second;
@@ -215,6 +218,7 @@ struct GrblSetup {
     double max_speed = 5000 / 60.0;
     bool restarts = true;         // resets itself after restoring its settings, as Grbl does
     bool rotary = false;          // a fourth axis, A, in its reports and settings
+    bool changes_tools = false;   // grblHAL: M6 waits in the state "Tool" for a cycle start
     std::vector<std::string> banner = {"", "Grbl 1.1h ['$' for help]"};
 };
 
@@ -226,6 +230,26 @@ public:
     void hit_limit_switch() {  // from a test's thread between steps
         std::lock_guard<std::mutex> hold(m_);
         limit_ = true;
+    }
+    // Switched off and on again with nobody connected: it counts from where it stands.
+    void lose_power() {
+        std::lock_guard<std::mutex> hold(m_);
+        for (double &axis : at) axis = 0;
+        slips();
+        writing_until_ = 0;
+        state_ = setup_.homing ? "Alarm" : "Idle";
+        boot();
+        out_.clear();
+        partial_.clear();
+    }
+    // Its next reports do not say where work zero is: a few of them, as between two that do, or none.
+    void keeps_offset_back(int reports) {
+        std::lock_guard<std::mutex> hold(m_);
+        wco_ = reports;
+    }
+    void press_emergency_stop() {  // of a grblHAL
+        std::lock_guard<std::mutex> hold(m_);
+        alarm(10);
     }
     void open_door(bool open) {
         std::lock_guard<std::mutex> hold(m_);
@@ -240,13 +264,30 @@ public:
         std::lock_guard<std::mutex> hold(m_);
         return state_;
     }
-    bool spindle = false;
+    // A button on the machine, wired to the controller: '!' feed hold, '~' cycle start, '\x18' reset.
+    void press(char button) {
+        std::lock_guard<std::mutex> hold(m_);
+        pressed_ += button;
+    }
+    Seen<bool> spindle = false;
+    Seen<bool> without_power = false;  // while its USB chip, fed by the computer, keeps the port open
     double offset[3] = {0, 0, 0};  // G54
+    double shift[3] = {0, 0, 0};   // G92, which a reset forgets
+    double length = 0;             // G43.1, the same
     double angle = 0, seam = 0;    // the fourth axis, and its G54
+    // Whether the work zero of a job is where it was last set, on X, Y and Z: the machine still counts from where it did,
+    // and nothing that is forgotten was in it. A tool length given since is meant to be taken into account.
+    bool zero_holds() {
+        std::lock_guard<std::mutex> hold(m_);
+        for (int k = 0; k < 3; ++k)
+            if (zero_frame_[k] != frame_[k] || std::fabs(offset[k] + shift[k] - zero_at_[k]) > 1e-6) return false;
+        return length_since_ || length == zero_length_;
+    }
+    Seen<int> resumes;             // cycle starts, which may move a machine that parks its cutter
     int unheard = 0;               // resets that arrived while it was deaf
 
 private:
-    enum class Wait { None, Room, Sync, Dwell, Probe, Home, Critical };
+    enum class Wait { None, Room, Sync, Dwell, Probe, Home, Critical, Tool };
 
     void boot() {
         rx_.clear();
@@ -254,10 +295,14 @@ private:
         plan_.clear();
         waiting_since_.reset();
         wait_ = Wait::None;
-        relative_ = false;
+        relative_ = inches_ = inverse_ = false;
+        system_ = 0;
+        for (double &axis : shift) axis = 0;
+        length = 0;
+        length_since_ = false;
         spindle = false;
-        holding_ = stopping_ = cancel_ = false;
-        door_opened_ = false;
+        held_ = stopping_ = cancel_ = false;
+        door_opened_ = door_;  // still open: it holds again at once
         for (const std::string &row : setup_.banner) reply(row);
         if (state_ != "Alarm") state_ = "Idle";
         else reply("[MSG:'$H'|'$X' to unlock]");
@@ -268,9 +313,10 @@ private:
         // mc_reset: killed steppers lose their position, and that is an alarm.
         const bool moving = state_ == "Run" || state_ == "Jog" || state_ == "Home" || stopping_;
         if (moving) {
+            slips();
             reply(state_ == "Home" ? "ALARM:6" : "ALARM:3");
             state_ = "Alarm";
-        } else if (state_ == "Hold" || state_ == "Door") {
+        } else if (state_ == "Hold" || state_ == "Door" || state_ == "Tool") {
             state_ = "Idle";
         }
         boot();
@@ -294,17 +340,27 @@ private:
         if (state_ == "Hold") name = stopping_ ? "Hold:1" : "Hold:0";
         if (state_ == "Door") name = stopping_ ? "Door:2" : door_ ? "Door:1" : "Door:0";
         char text[200];
-        std::snprintf(text, sizeof text, "<%s|MPos:%.3f,%.3f,%.3f%s|Bf:%zu,%zu|FS:0,0%s>", name.c_str(), at[0], at[1], at[2], fourth(angle).c_str(), blocks_ - plan_.size(),
+        const bool work = setting(10, 1) == 0;  // $10=0: the position in work coordinates
+        std::snprintf(text, sizeof text, "<%s|%s:%s%s|Bf:%zu,%zu|FS:0,0%s>", name.c_str(), work ? "WPos" : "MPos",
+                      (work ? place(at[0] - origin(0), at[1] - origin(1), at[2] - origin(2)) : place(at[0], at[1], at[2])).c_str(), fourth(work ? angle - seam : angle).c_str(), blocks_ - plan_.size(),
                       setup_.rx - rx_.size(),
                       wco_-- == 0 ? wco_text().c_str() : "");
         if (wco_ < 0) wco_ = 10;
         reply(text);
     }
     std::string wco_text() const {
-        char text[80];
-        std::snprintf(text, sizeof text, "|WCO:%.3f,%.3f,%.3f", offset[0], offset[1], offset[2]);
-        return text + fourth(seam);
+        return "|WCO:" + place(origin(0), origin(1), origin(2)) + fourth(seam);
     }
+    // A position as it is reported: in inches, to four places, where $13=1 asks for them.
+    std::string place(double x, double y, double z) const {
+        const bool inches = setting(13, 0) != 0;
+        const double unit = inches ? 25.4 : 1;
+        char text[80];
+        std::snprintf(text, sizeof text, inches ? "%.4f,%.4f,%.4f" : "%.3f,%.3f,%.3f", x / unit, y / unit, z / unit);
+        return text;
+    }
+    // Where the zero of the work coordinates in use is.
+    double origin(int k) const { return (system_ ? others_[system_ - 1][k] : offset[k]) + shift[k] + (k == 2 ? length : 0); }
     std::string fourth(double value) const {
         if (!setup_.rotary) return std::string();
         char text[40];
@@ -313,38 +369,48 @@ private:
     }
     double setting(int number, double otherwise) const { return written.count(number) ? written.at(number) : otherwise; }
 
+    // The characters that are carried out as they arrive, and never reach the receive buffer.
+    bool realtime(char c, double now) {
+        if (c == '\x18') {
+            soft_reset();
+        } else if (c == '?') {
+            asked_ = true;
+        } else if (c == '!') {
+            if (state_ == "Run") state_ = "Hold", stopping_ = true, stopped_at_ = now + 0.1;
+            else if (state_ == "Jog") cancel_ = true;
+            else if (state_ == "Idle") state_ = "Hold", stopping_ = false;
+            else if (state_ == "Home") held_ = true;  // Grbl looks at it when it has finished
+        } else if (c == '~') {
+            ++resumes;
+            if (state_ == "Tool") state_ = "Idle";
+            else if (state_ == "Hold" && !stopping_) state_ = plan_.empty() ? "Idle" : "Run";
+            else if (state_ == "Door" && !stopping_ && !door_) door_opened_ = false, state_ = plan_.empty() ? "Idle" : "Run";
+        } else {
+            return false;
+        }
+        return true;
+    }
+
     void step(double now) override {
         if (!booted_) {
             booted_ = true;
             boot();
         }
+        if (without_power) {
+            for (char c; in_.take(now, c);) {
+            }
+            return;
+        }
+        for (const char button : std::exchange(pressed_, std::string())) realtime(button, now);
         char c;
         while (in_.take(now, c)) {
             if (now < writing_until_) {
                 // Interrupts are off while the EEPROM is written: not even a reset is heard.
                 if (c == '\x18') ++unheard;
-                else if (c != '?') ++lost;
+                else if (c != '?' && c != '!' && c != '~') ++lost;
                 continue;
             }
-            if (c == '\x18') {
-                soft_reset();
-                continue;
-            }
-            if (c == '?') {
-                asked_ = true;
-                continue;
-            }
-            if (c == '!') {
-                if (state_ == "Run") state_ = "Hold", stopping_ = true, stopped_at_ = now + 0.1;
-                else if (state_ == "Jog") cancel_ = true;
-                else if (state_ == "Idle") state_ = "Hold", stopping_ = false;
-                continue;
-            }
-            if (c == '~') {
-                if (state_ == "Hold" && !stopping_) state_ = plan_.empty() ? "Idle" : "Run";
-                else if (state_ == "Door" && !stopping_ && !door_) door_opened_ = false, state_ = plan_.empty() ? "Idle" : "Run";
-                continue;
-            }
+            if (realtime(c, now)) continue;
             if (rx_.size() >= setup_.rx) {
                 ++overflow;
                 continue;
@@ -352,10 +418,7 @@ private:
             rx_ += c;
             fullest = std::max(fullest, rx_.size());
         }
-        if (limit_ && (state_ == "Run" || state_ == "Jog" || state_ == "Idle")) {
-            limit_ = false;
-            alarm(1);
-        }
+        if (std::exchange(limit_, false) && state_ != "Alarm" && state_ != "Home") alarm(1), slips();
         if (door_opened_ && door_ && state_ != "Door" && state_ != "Alarm") {
             stopping_ = state_ == "Run";
             stopped_at_ = now + 0.1;
@@ -376,7 +439,8 @@ private:
                 at[k] = (k == 2 ? setup_.travel[2] : 0) - (setting(27, 1) - 1);
                 if (static_cast<int>(setting(23, 0)) >> k & 1) at[k] -= setting(130 + k, setup_.travel[k]) - setup_.travel[k];
             }
-            state_ = "Idle";
+            for (int k = 0; k < 3; ++k) frame_[k] = switches_[k];
+            state_ = std::exchange(held_, false) ? "Hold" : "Idle";
             wait_ = Wait::None;
             executed.push_back(current_);
             reply("ok");
@@ -386,7 +450,7 @@ private:
             asked_ = false;
             status();
         }
-        if (state_ == "Hold" || state_ == "Door") return;  // the main loop stands in the suspend loop
+        if (state_ == "Hold" || state_ == "Door" || state_ == "Tool") return;  // the main loop stands in the suspend loop
         if (state_ == "Run" || state_ == "Jog") {
             const bool any = !plan_.empty();
             travel();
@@ -407,6 +471,10 @@ private:
             wait_ = Wait::None;
             synced();
             return;
+        case Wait::Tool:
+            wait_ = Wait::None;
+            done();
+            return;
         case Wait::Dwell:  // or the EEPROM being written, which ends before the acknowledgement
             if (now < until_) return;
             wait_ = Wait::None;
@@ -420,9 +488,7 @@ private:
                 return;
             }
             {
-                char text[100];
-                std::snprintf(text, sizeof text, "[PRB:%.3f,%.3f,%.3f:1]", at[0], at[1], at[2]);
-                reply(text);
+                reply("[PRB:" + place(at[0], at[1], at[2]) + ":1]");
             }
             done();
             return;
@@ -449,6 +515,14 @@ private:
         executed.push_back(current_);
         reply("ok");
     }
+    void slips() {
+        for (int &axis : frame_) axis = ++frames_;
+    }
+    void zeroed(const std::map<char, double> &w) {
+        for (int k = 0; k < 3; ++k)
+            if (w.count("XYZ"[k])) zero_frame_[k] = frame_[k], zero_at_[k] = offset[k] + shift[k];
+        if (w.count('Z')) zero_length_ = length, length_since_ = false;
+    }
     void refuse(int number) { reply("error:" + std::to_string(number)); }
     void wait_for_moves() {
         waiting_since_.reset();  // a stop the program asked for
@@ -458,8 +532,12 @@ private:
 
     void execute() {
         std::string line;
-        for (const char c : current_)
-            if (c > ' ') line += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        char comment = 0;  // as Grbl leaves them out: (...) and what follows a ;
+        for (const char c : current_) {
+            if (comment) comment = comment == '(' && c == ')' ? 0 : comment;
+            else if (c == '(' || c == ';') comment = c;
+            else if (c > ' ') line += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
         current_ = line;
         if (line.empty()) {
             reply("ok");
@@ -473,10 +551,23 @@ private:
             refuse(9);
             return;
         }
-        const std::map<char, double> w = words(line);
         for (const double g : codes(line, 'G')) {
             if (g == 91) relative_ = true;
             if (g == 90) relative_ = false;
+            if (g == 20) inches_ = true;
+            if (g == 21) inches_ = false;
+            if (g == 93) inverse_ = true;
+            if (g == 94) inverse_ = false;
+            if (g >= 54 && g <= 59) system_ = static_cast<int>(g) - 54;
+        }
+        const std::map<char, double> w = words(line);
+        for (const double g : codes(line, 'G')) {
+            if (g == 43.1 || g == 49) {
+                length = g == 49 || !w.count('Z') ? 0 : w.at('Z') * unit();
+                length_since_ = g != 49;
+                done();
+                return;
+            }
             if (g == 0 || g == 1) motion_ = static_cast<int>(g);
             if (g == 38.2) {
                 wait_for_moves();
@@ -495,7 +586,7 @@ private:
             wait_for_moves();
             return;
         }
-        if (w.count('F')) feed_ = w.at('F') / 60;
+        if (w.count('F')) feed_ = w.at('F') * unit() / 60;
         if (w.count('X') || w.count('Y') || w.count('Z')) {
             if (motion_ == 1 && feed_ <= 0) {
                 refuse(22);
@@ -527,14 +618,19 @@ private:
             }
             if (code == 10) {
                 for (int k = 0; k < 3; ++k)
-                    if (w.count("XYZ"[k])) offset[k] = at[k] - w.at("XYZ"[k]);
+                    if (w.count("XYZ"[k])) offset[k] = at[k] - shift[k] - (k == 2 ? length : 0) - w.at("XYZ"[k]) * unit();
                 if (w.count('A')) seam = angle - w.at('A');
+                zeroed(w);
                 writing_until_ = until_ = time_ + setup_.write_seconds;  // the coordinate system goes to the EEPROM
                 wait_ = Wait::Dwell;
                 return;
             }
+            if (code == 92)
+                for (int k = 0; k < 3; ++k)
+                    if (w.count("XYZ"[k])) shift[k] += at[k] - origin(k) - w.at("XYZ"[k]) * unit();
+            if (code == 92) zeroed(w);
             if (code == 38.2) {
-                if (w.count('F')) feed_ = w.at('F') / 60;
+                if (w.count('F')) feed_ = w.at('F') * unit() / 60;
                 motion_ = 1;
                 target(w);
                 touches_ = false;
@@ -548,8 +644,13 @@ private:
                 return;
             }
         }
-        for (const double code : m) spindle = code == 3 || code == 4 ? true : code == 5 ? false : spindle;
-        if (w.count('F')) feed_ = w.at('F') / 60;
+        if (setup_.changes_tools && std::find(m.begin(), m.end(), 6) != m.end()) {
+            state_ = "Tool";
+            wait_ = Wait::Tool;
+            return;
+        }
+        for (const double code : m) spindle = code == 3 || code == 4 ? true : code == 5 ? false : bool(spindle);
+        if (w.count('F')) feed_ = w.at('F') * unit() / 60;
         if (w.count('X') || w.count('Y') || w.count('Z')) {
             bool moves = true;
             for (const double code : g) moves = moves && code != 10 && code != 92;
@@ -611,14 +712,21 @@ private:
                 return;
             }
             const std::map<char, double> w = words(line.substr(3));
-            const bool was = relative_;
-            for (const double g : codes(line, 'G')) relative_ = g == 91 ? true : g == 90 ? false : relative_;
+            // A jog's modes and feed are its own.
+            const bool was = relative_, inches = inches_, inverse = inverse_;
+            for (const double g : codes(line, 'G')) {
+                relative_ = g == 91 ? true : g == 90 ? false : relative_;
+                inches_ = g == 20 ? true : g == 21 ? false : inches_;
+            }
+            inverse_ = false;
             const double feed = feed_;
-            feed_ = w.count('F') ? w.at('F') / 60 : 0;
+            feed_ = w.count('F') ? w.at('F') * unit() / 60 : 0;
             motion_ = 1;
             const bool inside = target(w);
             if (inside) plan(true), start();
             relative_ = was;
+            inches_ = inches;
+            inverse_ = inverse;
             feed_ = feed;
             if (!inside) {
                 refuse(15);
@@ -630,6 +738,8 @@ private:
                 refuse(8);
                 return;
             }
+            slips();
+            for (int &axis : switches_) axis = ++frames_;
             for (int k = 0; k < 3; ++k) at[k] *= setting(100 + k, k == 2 ? 400 : 80) / (k == 2 ? 400 : 80);
             written.clear();
             executed.push_back(line);
@@ -649,6 +759,14 @@ private:
             const double value = std::atof(line.c_str() + line.find('=') + 1);
             // The position is kept in steps: with another size of step it reads otherwise, though nothing has moved.
             if (number >= 100 && number <= 102) at[number - 100] *= (written.count(number) ? written.at(number) : number == 102 ? 400 : 80) / value;
+            for (int k = 0; k < 3; ++k) {
+                const bool far = static_cast<int>(setting(23, 0)) >> k & 1;  // stands at the end of its travel after homing
+                const bool steps = number == 100 + k && value != setting(number, k == 2 ? 400 : 80), travel = number == 130 + k && value != setting(number, setup_.travel[k]);
+                const bool turned = (number == 3 || number == 23) && (static_cast<int>(value) ^ static_cast<int>(setting(number, 0))) >> k & 1;
+                if (steps) zero_frame_[k] = 0;
+                if ((steps && far) || (turned && number == 3)) frame_[k] = ++frames_;
+                if ((far && (steps || travel)) || turned || (number == 27 && value != setting(27, 1))) switches_[k] = ++frames_;
+            }
             if (number == 103) angle *= setting(103, 100) / value;
             if (number == 32) laser = value;
             else written[number] = value;
@@ -659,12 +777,14 @@ private:
         }
     }
 
+    double unit() const { return inches_ ? 25.4 : 1; }
+
     // The machine position a line's words lead to; false outside the soft limits.
     bool target(const std::map<char, double> &w) {
         for (int k = 0; k < 3; ++k) {
             const double from = plan_.empty() ? at[k] : plan_.back().to[k];
             const auto word = w.find("XYZ"[k]);
-            target_[k] = word == w.end() ? from : relative_ ? from + word->second : word->second + offset[k];
+            target_[k] = word == w.end() ? from : word->second * unit() + (relative_ ? from : origin(k));
         }
         if (setup_.soft_limits)
             for (int k = 0; k < 3; ++k)
@@ -681,7 +801,7 @@ private:
             length += (target_[k] - from) * (target_[k] - from);
         }
         m.left = std::sqrt(length);
-        m.speed = motion_ == 0 ? setup_.max_speed : std::min(feed_, setup_.max_speed);
+        m.speed = motion_ == 0 ? setup_.max_speed : std::min(inverse_ ? feed_ / unit() * std::sqrt(length) : feed_, setup_.max_speed);
         m.jog = jog;
         if (m.left > 1e-9) plan_.push_back(m);
     }
@@ -697,9 +817,18 @@ private:
     GrblSetup setup_;
     std::string state_ = "Idle", rx_, line_, current_;
     Wait wait_ = Wait::None;
-    bool booted_ = false, asked_ = false, relative_ = false, holding_ = false, stopping_ = false, cancel_ = false, limit_ = false;
+    std::string pressed_;
+    int system_ = 0;                // G54 to G59
+    double others_[5][3] = {};      // G55 to G59
+    bool inches_ = false, inverse_ = false;
+    bool booted_ = false, asked_ = false, relative_ = false, held_ = false, stopping_ = false, cancel_ = false, limit_ = false;
     bool door_ = false, door_opened_ = false, touches_ = false;
     int motion_ = 0, wco_ = 0;
+    // What the machine counts from: a number of its own each time that is somewhere else. switches_: the one homing gives, and in
+    // which the zero it keeps was set.
+    int frames_ = 2, frame_[3] = {1, 1, 1}, switches_[3] = {2, 2, 2}, zero_frame_[3] = {2, 2, 2};
+    double zero_at_[3] = {0, 0, 0}, zero_length_ = 0;
+    bool length_since_ = false;
     double feed_ = 0, until_ = 0, free_at_ = 0, stopped_at_ = 0, writing_until_ = 0, target_[3] = {0, 0, 0};
 };
 
@@ -708,23 +837,43 @@ private:
 struct MarlinSetup {
     double homing_seconds = 40, latency = 0.001, keepalive = 2, line_seconds = 0.0005;
     size_t blocks = 16;
+    double boot_seconds = 0;  // its bootloader, before it says "start"; what is sent to it until then is lost
+    bool has_spindle = true;  // built with M3 to M5
+    int noise = 0;  // of so many characters sent to it, one arrives wrong or not at all
 };
 
 class Marlin : public Firmware {
 public:
     Marlin(Clock &clock, MarlinSetup setup) : Firmware(clock, setup.latency, setup.blocks), setup_(setup) {}
     bool killed = false;
+    Seen<bool> spindle = false;
+    double origin[3] = {0, 0, 0};  // what G92 has set, until it homes
     std::map<char, double> steps = {{'X', 80}, {'Y', 80}, {'Z', 400}, {'A', 100}, {'E', 93}};  // M92
 
 private:
     void step(double now) override {
         if (killed) return;
         char c;
+        if (setup_.boot_seconds > 0) {
+            if (!boots_until_) boots_until_ = now + setup_.boot_seconds;
+            if (now < *boots_until_) {
+                while (in_.take(now, c)) {
+                }
+                return;
+            }
+            setup_.boot_seconds = 0;
+            reply("start");
+        }
         while (in_.take(now, c)) {
+            if (setup_.noise && random_() % static_cast<unsigned>(setup_.noise) == 0) {
+                if (random_() % 2) continue;
+                c = static_cast<char>(' ' + random_() % 90);
+            }
             if (c != '\n') {
                 line_ += c;
                 continue;
             }
+            if (line_.empty()) continue;
             // The emergency parser is off, as it is by default: M112 is seen when its line is read.
             if (line_ == "M112") {
                 killed = true;
@@ -733,7 +882,15 @@ private:
                 reply("Error:Printer halted. kill() called!");
                 return;
             }
-            queue_.push_back(line_);
+            const std::string wrong = misread();
+            if (wrong.empty()) {
+                queue_.push_back(line_);
+            } else {
+                // flush_and_request_resend: the ok is not an answer to the line.
+                reply("Error:" + wrong + ", Last Line: " + std::to_string(last_));
+                reply("Resend: " + std::to_string(last_ + 1));
+                reply("ok");
+            }
             line_.clear();
         }
         const bool any = !plan_.empty();
@@ -749,6 +906,8 @@ private:
                 return;
             }
             const int was = std::exchange(busy_, 0);
+            if (was == 3)
+                for (int k = 0; k < 3; ++k) at[k] = origin[k] = 0;
             if (was == 1) plan();
             if (was == 2 && !plan_.empty()) return;
             executed.push_back(current_);
@@ -778,9 +937,20 @@ private:
             }
             reply(row);
         }
+        if (!setup_.has_spindle && (line.compare(0, 2, "M3") == 0 || line == "M5")) reply("echo:Unknown command: \"" + line + "\"");
+        else if (line.compare(0, 2, "M3") == 0 || line == "M5") spindle = line != "M5";
+        if (line == "G90" || line == "G91") relative_ = line == "G91";
+        if (line.compare(0, 3, "G92") == 0)
+            for (int k = 0; k < 3; ++k)
+                if (w.count("XYZ"[k])) origin[k] = (plan_.empty() ? at[k] : plan_.back().to[k]) - w.at("XYZ"[k]);
         if (line.compare(0, 3, "G28") == 0) {
             busy_ = 3;
             until_ = now + setup_.homing_seconds;
+            return;
+        }
+        if (line.compare(0, 3, "G4 ") == 0) {
+            busy_ = 4;  // a dwell: milliseconds
+            until_ = now + (w.count('P') ? w.at('P') / 1000 : 0);
             return;
         }
         if (line.compare(0, 4, "M400") == 0 || line == "M5" || line.compare(0, 3, "M3 ") == 0) {
@@ -792,7 +962,7 @@ private:
             if (w.count('F')) feed_ = w.at('F') / 60;
             for (int k = 0; k < 3; ++k) {
                 const double from = plan_.empty() ? at[k] : plan_.back().to[k];
-                target_[k] = w.count("XYZ"[k]) ? w.at("XYZ"[k]) : from;
+                target_[k] = w.count("XYZ"[k]) ? w.at("XYZ"[k]) + (relative_ ? from : origin[k]) : from;
             }
             if (plan_.size() >= blocks_) {
                 busy_ = 1;
@@ -802,6 +972,20 @@ private:
         }
         executed.push_back(line);
         reply("ok");
+    }
+    // Why a numbered line is asked for again; empty when it is taken.
+    std::string misread() {
+        if (line_[0] != 'N') return std::string();
+        const bool restart = line_.find("M110") != std::string::npos;
+        const size_t second = restart ? line_.find('N', 4) : std::string::npos, star = line_.find('*');
+        const long number = std::atol(line_.c_str() + (second == std::string::npos ? 0 : second) + 1);
+        if (!restart && number != last_ + 1) return "Line Number is not Last Line Number+1";
+        if (star == std::string::npos) return "No Checksum with line number";
+        int sum = 0;
+        for (size_t i = 0; i < star; ++i) sum ^= line_[i];
+        if (std::atoi(line_.c_str() + star + 1) != sum) return "checksum mismatch";
+        last_ = number;
+        return std::string();
     }
     void plan() {
         planned();
@@ -821,6 +1005,10 @@ private:
     std::string line_, current_;
     std::deque<std::string> queue_;
     int busy_ = 0;
+    std::optional<double> boots_until_;
+    long last_ = 0;  // the number of the last line it took
+    bool relative_ = false;
+    std::mt19937 random_{7};
     double until_ = 0, next_busy_ = 0, feed_ = 50, free_at_ = 0, target_[3] = {0, 0, 0};
 };
 

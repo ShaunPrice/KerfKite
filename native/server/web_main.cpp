@@ -30,7 +30,6 @@
 #include <windows.h>
 #else
 #include <csignal>
-#include <fcntl.h>
 #include <termios.h>
 #include <unistd.h>
 #endif
@@ -61,6 +60,16 @@ const char *const kUsage =
     std::exit(2);
 }
 
+#ifndef _WIN32
+termios shown{};  // the terminal as it was, for a prompt that is interrupted
+
+void show_again(int number) {
+    tcsetattr(STDIN_FILENO, TCSAFLUSH, &shown);
+    std::signal(number, SIG_DFL);
+    ::raise(number);
+}
+#endif
+
 // getpass: a line from the terminal without echo, or from standard input when it is not a terminal.
 std::string secret(const char *prompt) {
     std::fputs(prompt, stderr);
@@ -90,13 +99,14 @@ std::string secret(const char *prompt) {
         return line;
     }
 #else
-    termios saved{};
-    if (isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &saved) == 0) {
-        termios quiet = saved;
+    if (isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &shown) == 0) {
+        termios quiet = shown;
         quiet.c_lflag &= static_cast<tcflag_t>(~ECHO);
+        for (const int number : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) std::signal(number, show_again);
         tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet);
         std::getline(std::cin, line);
-        tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved);
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &shown);
+        for (const int number : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) std::signal(number, SIG_DFL);
         std::fputs("\n", stderr);
         if (!line.empty() && line.back() == '\r') line.pop_back();
         return line;
@@ -122,25 +132,6 @@ Json destinations(const std::string &root, std::vector<std::string> &names) {
     if (!entries.is_object()) throw kerfkite::ValueError("destinations.json must hold an object of receivers");
     names = key_order(text).keys;
     return entries;
-}
-
-void write_private(const fs::path &path, const std::string &text) {
-#ifdef _WIN32
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << text;
-    if (!out) throw std::runtime_error("Cannot write " + path.u8string());
-#else
-    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (fd < 0) throw std::runtime_error("Cannot write " + path.u8string());
-    size_t at = 0;
-    while (at < text.size()) {
-        const ssize_t wrote = ::write(fd, text.data() + at, text.size() - at);
-        if (wrote <= 0) break;
-        at += static_cast<size_t>(wrote);
-    }
-    ::close(fd);
-    if (at != text.size()) throw std::runtime_error("Cannot write " + path.u8string());
-#endif
 }
 
 std::string beside(const char *argv0, const char *name) {
@@ -263,7 +254,7 @@ int main(int argc, char **argv) {
             std::string text = "{";
             for (size_t i = 0; i < names.size(); ++i) text += (i ? ", " : "") + Json(names[i]).dump() + ": " + entries.at(names[i]).dump();
             text += "}";
-            write_private(fs::u8path(store.root()) / "destinations.json", text);
+            write_file((fs::u8path(store.root()) / "destinations.json").u8string(), text);
         } else {  // serve
             WebOptions options;
             options.public_url = need("--public-url");
@@ -273,7 +264,9 @@ int main(int argc, char **argv) {
             options.relay = relay;
             const bool behind = a.flags.count("--behind-proxy") > 0;
             const std::string host = a.values.count("--host") ? a.values.at("--host") : behind ? "127.0.0.1" : "0.0.0.0";
-            const int port = a.values.count("--port") ? std::atoi(a.values.at("--port").c_str()) : 8443;
+            int port = 8443;
+            if (a.values.count("--port") && !kerfkite::http::parse_port(a.values.at("--port"), port))
+                throw kerfkite::ValueError("--port takes a port from 0 to 65535, not \"" + a.values.at("--port") + "\"");
             std::string cert, key;
             if (!behind) {
                 cert = need("--cert");

@@ -65,7 +65,12 @@ public:
                         "One cutter diameter of plateau padding is added. Inspect corners and nearby cuts; tabs do not replace clamping. Generate a fresh "
                         "preview to inspect retained "
                         "tab height."));
-        QObject::connect(&editor, &Editor::document_replaced, this, [this] { thickness_->show_value(editor_.document().number("stock_thickness")); });
+        const auto stock = [this] { thickness_->show_value(stock_ = editor_.document().number("stock_thickness")); };
+        QObject::connect(&editor, &Editor::document_replaced, this, stock);
+        // A thickness changed since, on the CAM tab or by undo, is the one the tabs are for.
+        QObject::connect(&editor, &Editor::changed, this, [this, stock] {
+            if (editor_.document().number("stock_thickness") != stock_) stock();
+        });
         const auto left_behind = [this] {
             if (contours_.empty() || signature() == before_) return;
             finish();
@@ -220,6 +225,7 @@ private:
     }
     void remove() {
         if (chosen_ < 0) return;
+        dragging_ = false;  // its marker may be held just now
         places_.erase(places_.begin() + chosen_);
         chosen_ = std::min(chosen_, static_cast<int>(places_.size()) - 1);
         show_places();
@@ -336,6 +342,7 @@ private:
     QPushButton *remove_, *keep_;
     std::vector<Contour> contours_;
     std::vector<double> places_;
+    double stock_ = 0;
     int chosen_ = -1;
     bool dragging_ = false, showing_ = false;
     Json before_;

@@ -27,7 +27,8 @@ Shapely by tolerance), not by matching another library's vertices.
     cmake --build build/native --config Release
     ctest --test-dir build/native -C Release
 
-A C++17 compiler and CMake 3.16 or later are the only requirements. There is nothing to install and
+A C++17 compiler and CMake 3.16 or later are the only requirements. (`ctest --test-dir` needs CMake 3.20:
+with an older one run `ctest -C Release` in `build/native`.) There is nothing to install and
 nothing is downloaded: the core contains no third-party code. (Earlier revisions fetched and built GEOS for
 the polygon operations; the core's own polygon kernel has replaced it, and the `KERFKITE_WITH_GEOS`,
 `KERFKITE_SYSTEM_GEOS`, `KERFKITE_GEOS_SHARED` and `KERFKITE_GEOS_URL` options no longer exist.) On Linux
@@ -246,7 +247,7 @@ the part that touches and where, or refuses the first line it cannot read.
 | The core's own polygon kernel (`core/src/polygon/`, `core/include/kerfkite/polygon.hpp`) | Done. See [The polygon kernel](#the-polygon-kernel). |
 | 3D solid modelling (`core/include/kerfkite/solid.hpp`, `core/src/solid/`) | Done as a kernel and a `solid` command. New in the core, and the only implementation of KerfKite's own: The reference's 3D CAD called it through its extension (`studio/solid_kernel.py`) and kept a third-party library only as the fallback where the extension was not installed. See `docs/SOLID-KERNEL.md`. |
 | The Delaunay triangulation and Voronoi diagram of points, and the distance from a point to a region's boundary (`core/src/polygon/voronoi.cpp`, `distance.cpp`) | Done, in the polygon kernel: exact tests in 128 and 256 bits, O(n log n), points on one line and on one circle as ordinary input. |
-| V-carving (`core/src/vcarve.cpp`) | Done, on the kernel's Voronoi diagram: the sampled medial axis of the reference, with its allowance of one sampling interval. This is the only implementation; the reference called it through its extension (`studio/operations.py`) and kept Shapely only as the fallback where the extension was not installed. No function of the C library but `sqrt` is behind a carve, so it is the same on every platform. |
+| V-carving (`core/src/vcarve.cpp`) | Done, on the kernel's Voronoi diagram: the sampled medial axis of the reference, with its allowance of one sampling interval, and cuts of its own round corners that turn into a place wider than the bit cuts. This is the only implementation; the reference called it through its extension (`studio/operations.py`) and kept Shapely only as the fallback where the extension was not installed. No function of the C library but `sqrt` is behind a carve, so it is the same on every platform. |
 | Rotary output for a fourth axis (`core/src/rotary.cpp`): a planar job or a given program wrapped onto a cylinder for LinuxCNC, grblHAL and xPRO V5, on A, B or C, with inverse-time feeds at the surface or cut radius and the fixture's checks | Done, for generated jobs and given G-code. A given program with text that is not ASCII is refused, where the reference read digits and spaces of other scripts and copied them into the program a controller runs. The cut length uses CPython's `hypot` (`pymath::vector_norm`) and the C library's `asinh`, which CPython calls, so it is Python's on each platform. |
 | Studio's CAM on the core | Done. The server's `/api/generate` and `/api/rotary` are the core's jobs, as the reference's `generate`, `generate_rotary` and `wrap_job` were through its extension (`core_cam` in `studio/_core_native.cpp`); the job carries everything the Python job has, the paths and depths cut, the holes and drill of a drilling job and the operation count of an ordered one included. See `docs/NATIVE.md`. |
 | Relief finishing (`core/src/relief.cpp`): the settings, height fields as numbers or as RGB image bytes, the flat and ball cutter contact on threads, a GPU or both at once, as a calibration at start decides, the raster paths and their depths | Done, to the bit. The reference's `prepare_relief` called it through the extension. STL and artwork height fields are rasterised in the core too (below). |
@@ -342,7 +343,8 @@ drawn again at every pass. `docs/POLYGON-KERNEL.md` gives the measured differenc
 
 `core/src/vcarve.cpp` builds V-carving on the kernel. The outlines of the region are sampled every
 sampling interval; the Voronoi edges of the samples are cut to the region with `LineClipper`; each piece is
-divided into steps, and at each point the bit goes as deep as a circle of radius `min(tool radius,
+divided into steps, and so are the pieces that are added round a corner that turns into a place wider than
+the bit cuts; at each point the bit goes as deep as a circle of radius `min(tool radius,
 distance to the wall - interval)` allows, the distance coming from `BoundaryDistance` and the tangent of
 the bit's half angle from the kernel's series. Pieces that share an end are joined into longer paths, and
 the paths are ordered so that each starts near where the last ended. At every point the cut is an interval

@@ -1,6 +1,7 @@
 // Files in and out as an operator works them: SVG, LightBurn, cutter programs, PDF, circuit boards, the library and the
 // recovery draft.
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QScrollArea>
@@ -9,7 +10,14 @@
 #include <algorithm>
 
 #include "../../desktop/files/ui/common.hpp"
+#include "../../desktop/machining/ui/printing.hpp"
 #include "bench.hpp"
+
+#ifndef _WIN32
+#include <sys/resource.h>
+
+#include <csignal>
+#endif
 
 using namespace bench;
 
@@ -102,6 +110,11 @@ void svg() {
     const Json before = d.objects();
     CHECK(b.editor().open_file(b.file("bad.svg", R"svg(<svg><path clip-path="url(#trim)" d="M0 0 L1 1"/></svg>)svg")) && b.says("expand clip-path to paths"));
     CHECK(b.editor().open_file(b.file("broken.svg", "<svg><path></svg>")) && b.says("invalid SVG document"));
+    // An arc whose radius came out as next to nothing has no length that can be measured: the window hung for most of a minute.
+    QElapsedTimer waited;
+    waited.start();
+    CHECK(b.editor().open_file(b.file("arc.svg", R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><path d="M110 10A5 1e-308 30 1 0 120 20"/></svg>)svg")) &&
+          b.says("curve length could not be measured") && waited.elapsed() < 10000);
     CHECK(d.objects() == before);
     CHECK(!b.editor().open_file(b.file("a.xyz", "")) && b.said().contains("not a kind of file"));
     b.tab("tab_images");
@@ -368,6 +381,13 @@ void library() {
     CHECK(list->count() == 2 && name->text() == "Badge copy" && string_of(d.metadata(), "id") != "");
     b.picture("files-6-library");
 
+    // A quote written while the project is being saved is not in that save.
+    b.press("projectSaveLibrary");
+    b.editor().act([&] { b.document().keep_extra("business", Json::parse(R"({"quantity": 5})")); });
+    CHECK(b.shows("projectLibraryStatus", "Saved \xE2\x80\x9C" "Badge copy") && b.window.isWindowModified());
+    saved("projectSaveLibrary", "Badge copy");
+    CHECK(b.until([&] { return !b.window.isWindowModified(); }));
+
     // Found by name, opened, and an earlier save opened.
     b.press("projectNew");
     CHECK(d.objects().empty() && name->text().isEmpty());
@@ -438,6 +458,7 @@ void recovery() {
         CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("Recovery draft saved"); }) && timer.elapsed() > 1000);
         keep();
         window.document().mark_saved();
+        window.close();
     }
     {   // After an end as it should be, the draft can be had but is not announced.
         MainWindow window(workstation, folder.path());
@@ -462,6 +483,38 @@ void recovery() {
         window.findChild<QPushButton *>("ellipse")->click();
         auto *list = window.findChild<QListWidget *>("projectList");
         CHECK(wait([&] { return list->count() == 1 && list->item(0)->text().startsWith("Untitled project (recovered)"); }));
+        window.document().mark_saved();
+    }
+    {   // A log-out or a signal ends the program with the window as it is: what was in it was left by nobody.
+        QTemporaryDir other;
+        for (const bool closed : {false, true}) {
+            {
+                MainWindow window(workstation, other.path());
+                window.show();
+                window.findChild<QPushButton *>("ellipse")->click();
+                CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("Recovery draft saved"); }));
+                if (closed) answer_next(QMessageBox::Discard), window.close();
+            }
+            MainWindow window(workstation, other.path());
+            window.show();
+            CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("A recovery draft is available from"); }));
+            CHECK(said(window).contains("closed before the last changes were saved") == !closed);
+        }
+    }
+    // Nor when the first draft of the new work could not be written.
+    keep();
+    QFile::remove(copy.filePath("recovery-state.json"));
+    {
+        MainWindow window(workstation, copy.path());
+        window.show();
+        CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("A recovery draft is available from"); }));
+        auto *list = window.findChild<QListWidget *>("projectList");
+        const int before = list->count();
+        window.findChild<QPushButton *>("ellipse")->click();
+        window.editor().act([&] { window.document().set_extra("notes", Json(std::string(4100000, 'x'))); });
+        CHECK(wait([&] { return window.findChild<QLabel *>("projectLibraryStatus")->text().contains("4 MB"); }));
+        window.editor().act([&] { window.document().set_extra("notes", Json()); });
+        CHECK(wait([&] { return list->count() == before + 1; }));
         window.document().mark_saved();
     }
     // A damaged draft is said to be missing, and kept beside.
@@ -505,6 +558,52 @@ void opening_and_uploading() {
     b.look("files-7-upload", "sendLocal");
 }
 
+// No room for the file: the save says so in the system's words, the old file stays, and the project is still to be saved.
+// A small file is written in one go and a large one in parts: neither may end cut short in the old one's place.
+void no_room() {
+#ifndef _WIN32
+    Desk b;
+    const QString file = b.files.filePath("part.cncstudio.json"), code = b.files.filePath("part.nc");
+    struct rlimit before;
+    getrlimit(RLIMIT_FSIZE, &before);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    const auto room = [&](rlim_t bytes) {
+        struct rlimit now = before;
+        now.rlim_cur = bytes;
+        setrlimit(RLIMIT_FSIZE, &now);
+    };
+    b.press("rectangle");
+    b.press("preview");
+    CHECK(b.says("Preview ready") && b.window.save_to(file) && b.window.export_to(code));
+    const std::string project = read_file(file), program = read_file(code);
+    for (const char *shape : {"rectangle", "ellipse"}) {
+        b.press(shape);
+        b.press("preview");
+        CHECK(b.says("Preview ready"));
+        for (const rlim_t bytes : {rlim_t(0), rlim_t(200)}) {
+            room(bytes);
+            CHECK(!b.window.save_to(file) && b.said().startsWith("The file could not be saved: ") && !b.said().contains("Unknown error"));
+            CHECK(!b.window.export_to(code));
+            room(before.rlim_cur);
+            CHECK(read_file(file) == project && read_file(code) == program && b.window.isWindowModified());
+        }
+    }
+    room(200);
+    bool refused = false;
+    try {
+        machining::to_pdf(b.files.filePath("design.pdf"), "design", [&](QPagedPaintDevice &device) { machining::print_design(b.document(), "part", false, device); });
+    } catch (const std::exception &) {
+        refused = true;
+    }
+    CHECK(refused && !QFile::exists(b.files.filePath("design.pdf")));
+    b.press("projectSaveLibrary");
+    CHECK(b.shows("projectLibraryStatus", "Storage on this computer is unavailable") && !b.find<QLabel>("projectLibraryStatus")->text().contains("Unknown error"));
+    room(before.rlim_cur);
+    std::signal(SIGXFSZ, handler);
+    CHECK(b.window.save_to(file) && !b.window.isWindowModified());
+#endif
+}
+
 }  // namespace
 
 void test_files() {
@@ -515,4 +614,5 @@ void test_files() {
     library();
     recovery();
     opening_and_uploading();
+    no_room();
 }

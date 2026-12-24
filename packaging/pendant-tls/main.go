@@ -42,13 +42,16 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	handshakeTime = 10 * time.Second // as the Python listener's socket timeout
+	leaveTime     = 5 * time.Second  // for a client to close its side once it has the whole answer
 )
 
 // selfSigned makes a certificate signed by its own key (ECDSA P-256) for the hosts, valid from five minutes
@@ -100,7 +103,14 @@ func selfSigned(name string, hosts []string, days int, now time.Time) (tls.Certi
 
 // pairing makes the certificate for one pairing: its DER bytes and private key.
 func pairing(hosts []string, days int, now time.Time) (tls.Certificate, []byte, error) {
-	return selfSigned("KerfKite Studio phone pendant", append(append([]string{}, hosts...), "localhost", "127.0.0.1"), days, now)
+	names := []string{}
+	for _, host := range hosts {
+		// A certificate holds ASCII names only, and a computer may be called BÜRO-PC. The phone goes by the fingerprint.
+		if !strings.ContainsFunc(host, func(r rune) bool { return r > 126 }) {
+			names = append(names, host)
+		}
+	}
+	return selfSigned("KerfKite Studio phone pendant", append(names, "localhost", "127.0.0.1"), days, now)
 }
 
 // makeCertificate writes a certificate for the hosts (the first is its common name) and its PKCS #8 key as PEM
@@ -175,8 +185,27 @@ type limits struct {
 	proxy          bool
 }
 
+// How far a connection has come.
+const (
+	asking = iota
+	answering
+	answered // all of the answer is on its way: it waits for the client to close
+)
+
+// place is a client's connection and how far it has come.
+type place struct {
+	net.Conn
+	stage atomic.Int32
+}
+
+func (p *place) Write(b []byte) (int, error) {
+	p.stage.Store(answering)
+	return p.Conn.Write(b)
+}
+
 // relay passes one client's connection to the server's listener on the loopback interface.
-func relay(phone net.Conn, upstream string, limit limits) {
+func relay(p *place, upstream string, limit limits) {
+	phone := p.Conn
 	defer phone.Close()
 	if conn, ok := phone.(*tls.Conn); ok {
 		phone.SetDeadline(time.Now().Add(handshakeTime))
@@ -205,18 +234,25 @@ func relay(phone net.Conn, upstream string, limit limits) {
 		done <- struct{}{}
 	}()
 	go func() {
-		io.Copy(phone, listener)
+		io.Copy(p, listener)
+		p.stage.Store(answered)
 		if conn, ok := phone.(*tls.Conn); ok {
 			conn.CloseWrite()
 		}
+		// The server has finished. A client whose link has died never closes: it does not keep its place.
+		phone.SetReadDeadline(time.Now().Add(leaveTime))
 		done <- struct{}{}
 	}()
 	<-done
 	<-done
 }
 
+// serve relays the listener's connections, limit.maxConnections at once. When there are as many, one is closed for the
+// next: the first that has its answer and did not close, else the one that has waited the longest without an answer,
+// else the oldest. Nobody may keep out a connection that has something to ask, the pendant's Stop above all.
 func serve(listener net.Listener, upstream string, limit limits) {
-	slots := make(chan struct{}, limit.maxConnections)
+	var mu sync.Mutex
+	var places []*place // in order of arrival
 	for {
 		phone, err := listener.Accept()
 		if err != nil {
@@ -226,15 +262,29 @@ func serve(listener net.Listener, upstream string, limit limits) {
 			time.Sleep(50 * time.Millisecond)
 			continue
 		}
-		select {
-		case slots <- struct{}{}:
-			go func() {
-				defer func() { <-slots }()
-				relay(phone, upstream, limit)
-			}()
-		default:
-			phone.Close()
+		mu.Lock()
+		if len(places) >= limit.maxConnections {
+			gone := 0
+			for _, stage := range []int32{answered, asking} {
+				if at := slices.IndexFunc(places, func(p *place) bool { return p.stage.Load() == stage }); at >= 0 {
+					gone = at
+					break
+				}
+			}
+			go places[gone].Close()
+			places = slices.Delete(places, gone, gone+1)
 		}
+		p := &place{Conn: phone}
+		places = append(places, p)
+		mu.Unlock()
+		go func() {
+			relay(p, upstream, limit)
+			mu.Lock()
+			defer mu.Unlock()
+			if at := slices.Index(places, p); at >= 0 {
+				places = slices.Delete(places, at, at+1)
+			}
+		}()
 	}
 }
 

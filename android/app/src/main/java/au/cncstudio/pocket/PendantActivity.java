@@ -31,16 +31,19 @@ public final class PendantActivity extends Activity {
     private static final long FRESH_MS=3500;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService network=Executors.newSingleThreadExecutor();
-    // A Stop travels independently of an ordinary motion POST still waiting for a reply.
-    private final ExecutorService priority=Executors.newSingleThreadExecutor();
+    // Each Stop has a thread of its own: it waits for no other request, not even for an earlier Stop or the
+    // status that is asked for after it, which take seconds to give up when the link has died.
+    private final ExecutorService priority=Executors.newCachedThreadPool();
     private final Map<Button,String> commands=new LinkedHashMap<>();
     private volatile int generation;
     private volatile boolean foreground;
     private volatile long updated;
+    private long shown; // when the status on the screen was read; 0 when none is shown
     private PendantClient client;
     private JSONObject snapshot;
-    private boolean polling, staleFeedback, startUnresolved;
+    private boolean polling, staleFeedback, startUnresolved, stopUnanswered;
     private String pendingAction;
+    private int sent; // the generation of the last command: its outcome is the one to tell
     private int notices=-1;
     private final Runnable pollTick=this::poll;
     private LinearLayout page,pairFields;
@@ -150,7 +153,7 @@ public final class PendantActivity extends Activity {
     }
     private void forget(String message){
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        ++generation;client=null;updated=0;snapshot=null;pendingAction=null;startUnresolved=false;polling=false;
+        ++generation;client=null;updated=shown=0;snapshot=null;pendingAction=null;startUnresolved=false;polling=stopUnanswered=staleFeedback=false;
         main.removeCallbacksAndMessages(null);link.setText("");pairFields.setVisibility(View.VISIBLE);
         machine.setContentDescription("Machine status: Unpaired");machine.setText("Unpaired");
         position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");attend("");notices=-1;feedback.setText(message);updateControls();
@@ -168,7 +171,7 @@ public final class PendantActivity extends Activity {
         if(s==null)return r;
         r.connected=s.optBoolean("connected");r.active=s.optBoolean("active");r.armed=s.optBoolean("armed");
         r.pendant=s.optBoolean("pendant");r.controls=s.optBoolean("controls");r.recoverable=s.optBoolean("recoverable");
-        r.positionLost=s.optBoolean("position_lost");r.epoch=!controlEpoch().isEmpty();r.state=s.optString("state");
+        r.positionLost=s.optBoolean("position_lost");r.marlin="marlin".equals(s.optString("protocol"));r.epoch=!controlEpoch().isEmpty();r.state=s.optString("state");
         r.error=s.isNull("error")?"":s.optString("error");return r;
     }
     private void attend(String message){
@@ -180,10 +183,16 @@ public final class PendantActivity extends Activity {
         for(Map.Entry<Button,String> entry:commands.entrySet())entry.getKey().setEnabled(rules.permitted(entry.getValue()));
         if(disconnect!=null)disconnect.setVisibility(client==null?View.GONE:View.VISIBLE);
     }
-    private void stale(String reason){
-        snapshot=null;updated=0;staleFeedback=true;machine.setContentDescription("Live status unavailable");machine.setText("Live status unavailable");
+    /** No status is shown any more: what the machine did last is not what it is doing. */
+    private void blank(){
+        shown=0;machine.setContentDescription("Live status unavailable");machine.setText("Live status unavailable");
         position.setContentDescription("Controller position unavailable");position.setText("Position unavailable");armed.setText("");attend("");
-        feedback.setText(reason);updateControls();
+    }
+    private void stale(String reason){
+        snapshot=null;updated=0;blank();
+        // That a Stop got no answer matters more than why there is no status now.
+        if(!stopUnanswered){feedback.setText(reason);staleFeedback=true;}
+        updateControls();
     }
     private void showState(JSONObject state){
         if(staleFeedback){feedback.setText("");staleFeedback=false;}
@@ -225,14 +234,14 @@ public final class PendantActivity extends Activity {
                 JSONObject state=session.status();
                 main.post(()->{
                     if(ticket!=generation || !foreground)return;
-                    polling=false;snapshot=state;updated=SystemClock.elapsedRealtime();
+                    polling=false;snapshot=state;updated=shown=SystemClock.elapsedRealtime();
                     showState(state);updateControls();schedule(ticket);
                 });
             }catch(Exception e){
                 main.post(()->{
                     if(ticket!=generation || !foreground)return;
                     polling=false;
-                    if(e instanceof PendantClient.PairingExpired)forget(readable(e));
+                    if(e instanceof PendantClient.PairingExpired)forget(stopUnanswered?feedback.getText().toString():readable(e));
                     else{stale("Status unavailable. "+readable(e));schedule(ticket);}
                 });
             }
@@ -242,7 +251,9 @@ public final class PendantActivity extends Activity {
         main.removeCallbacks(pollTick);main.postDelayed(pollTick,1000);
         long sample=updated;
         if(sample>0)main.postDelayed(()->{
+            // While a command waits for its answer the status goes, and what is said about the command stays.
             if(ticket==generation && sample==updated && !fresh())stale("Waiting for a fresh receiver status.");
+            else if(sample==shown)blank();
         },FRESH_MS);
     }
 
@@ -265,6 +276,8 @@ public final class PendantActivity extends Activity {
     }
     private static String readable(Exception e){
         if(e instanceof org.json.JSONException)return "The monitor returned an unreadable response.";
+        // Pocket's own answer about the certificate of the pairing link, which TLS wraps in one of its errors.
+        for(Throwable cause=e;cause!=null;cause=cause.getCause())if(cause instanceof PinnedTls.Refused)return cause.getMessage();
         if(e instanceof javax.net.ssl.SSLException)return "Check the monitor certificate, trusted CA and server name.";
         if(e instanceof java.net.SocketTimeoutException)return "The receiver timed out.";
         if(e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException)return "Check the monitor address and network connection.";
@@ -276,33 +289,40 @@ public final class PendantActivity extends Activity {
             feedback.setText("Wait for a fresh, permitted receiver state.");return;
         }
         final String epoch=controlEpoch();
+        final Object asOf=snapshot==null?null:snapshot.opt("as_of");
         final long statusTime=updated;
-        final int ticket=++generation;
+        final int ticket=sent=++generation;
         final PendantClient session=client;
         final ExecutorService worker=stop?priority:network;
-        pendingAction=action;polling=false;main.removeCallbacks(pollTick);
+        pendingAction=action;polling=stopUnanswered=staleFeedback=false;main.removeCallbacks(pollTick);
         if("start".equals(action)){
             startUnresolved=true;
             feedback.setText("Start requested. Stop is available while the receiver confirms the job.");
         }else if(stop)feedback.setText("Stop sent. Waiting for the receiver.");
         updateControls();
         worker.execute(()->{
-            if(ticket!=generation || !foreground)return;
-            String message;
+            // A Stop that was tapped is sent, whatever happened since: another tap, a locked screen, a call.
+            if(!stop && (ticket!=generation || !foreground))return;
+            String message;boolean failed=false;
             if(!stop && SystemClock.elapsedRealtime()-statusTime>=FRESH_MS)
                 message="Status expired before sending. Check the current machine state.";
             else try{
-                session.command(action,axis,distance,rate,epoch);
+                session.command(action,axis,distance,rate,epoch,asOf);
                 message="Receiver acknowledged "+action+".";
             }catch(Exception e){
+                failed=true;
                 message=stop?readable(e)+" The machine may not have stopped. Press Stop again, or use the machine\u2019s own stop.":
                         readable(e)+" Check the machine state before trying another action.";
             }
-            final String result=message;
-            main.post(()->{
-                // A superseding Stop, new pairing, or background transition owns subsequent UI.
-                if(ticket!=generation || !foreground)return;
-                pendingAction=null;updated=0;snapshot=null;feedback.setText(result);updateControls();
+            final String result=message;final boolean unanswered=stop && failed;
+            runOnUiThread(()->{
+                // A superseding Stop, new pairing, or background transition owns subsequent UI. What became of a
+                // Stop is still told to someone who left the screen meanwhile and comes back.
+                if(ticket!=generation || !foreground){
+                    if(stop && ticket==sent && client==session){stopUnanswered=unanswered;feedback.setText(result);}
+                    return;
+                }
+                pendingAction=null;updated=0;snapshot=null;stopUnanswered=unanswered;feedback.setText(result);updateControls();
                 poll(worker); // A delayed ordinary POST cannot obstruct the status check after Stop.
             });
         });
@@ -312,7 +332,8 @@ public final class PendantActivity extends Activity {
         screenAwake.pause();
         foreground=false;++generation;updated=0;snapshot=null;polling=false;pendingAction=null;main.removeCallbacksAndMessages(null);
         if(confirm!=null && confirm.isShowing())confirm.dismiss();
+        if(client!=null)blank();
         updateControls();super.onPause();
     }
-    @Override protected void onDestroy(){client=null;network.shutdownNow();priority.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){client=null;network.shutdownNow();priority.shutdown();super.onDestroy();}
 }

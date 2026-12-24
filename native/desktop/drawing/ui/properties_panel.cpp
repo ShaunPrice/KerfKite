@@ -2,6 +2,7 @@
 #include <QLineEdit>
 #include <QToolButton>
 #include <cmath>
+#include <set>
 
 #include "../../canvas.hpp"
 #include "../core/layers.hpp"
@@ -192,11 +193,13 @@ private:
         editor_.act([&] {
             const Json own = object(), rows = editor_.document().layers();
             editor_.document().edit([&](Document::Parts &parts) {
+                // The controller and its work area are the project's: an object can still have those of the machine it was set up for.
+                static const std::set<std::string> machine = {"protocol", "width", "height", "dwell_units"};
                 const Json *mine = member(own, "operationSettings");
                 for (const Json *from : {&layer_of(own, rows).at("settings"), mine})
                     if (from && from->is_object())
                         for (const auto &item : from->items())
-                            if (parts.settings.contains(item.key())) parts.settings[item.key()] = item.value();
+                            if (parts.settings.contains(item.key()) && !machine.count(item.key())) parts.settings[item.key()] = item.value();
             });
         });
         open_tab("tab_cam");
@@ -217,10 +220,10 @@ private:
         layer_->setCurrentIndex(layer_->findData(text(string_of(layer, "id"))));
         const Box box = editor_.document().bounds(static_cast<size_t>(editor_.selected()));
         const double values[] = {box[0], box[1], box[2] - box[0], box[3] - box[1]};
-        const bool empty = o.at("paths").empty(), gear = o.contains("gear"), surface = o.contains("surface");
+        const bool empty = o.at("paths").empty(), gear = o.contains("gear"), surface = o.contains("surface"), depths = has_depths_for_its_size(o);
         for (size_t i = 0; i < 4; ++i) {
             size_[i]->setValue(empty ? 0 : values[i]);
-            size_[i]->setEnabled(!empty && !surface && !(gear && i > 1));
+            size_[i]->setEnabled(!empty && !surface && !((gear || depths) && i > 1));
         }
         output_->setChecked(bool_of(o, "output", true));
         Json shape;
@@ -245,6 +248,7 @@ private:
         type_->setText(QString("%1 · %2 contours").arg(what).arg(o.at("paths").size()));
         size_hint_->setText(gear      ? "Change module to resize a gear while preserving its tooth geometry."
                             : surface ? "Edit relief placement and size through its 3D setup."
+                            : depths  ? "Its depths are right at this size only. Make it again to change the size."
                                       : "Dimensions describe the current bounding box.");
         if (!empty) {
             const Point pivot = rotation_pivot(o);

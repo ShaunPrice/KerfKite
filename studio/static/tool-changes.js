@@ -10,7 +10,7 @@
    const id=Number($('manualToolNumber').value),name=$('manualToolName').value.trim();
    if(!Number.isInteger(id)||id<1||id>999||!name||name.length>80||/[\x00-\x1f]/.test(name))throw Error('Enter tool number 1–999 and a name of 1–80 characters');
    const obj=selectedObject();
-   obj.operationSettings={...obj.operationSettings,...editorSettings(),tool_id:id,tool_name:name,tool_shape:$('manualToolShape').value};
+   obj.operationSettings={...obj.operationSettings,...enteredSettings(),tool_id:id,tool_name:name,tool_shape:$('manualToolShape').value};
    plan=null;snapshot=null;$('downloadToolPlan').disabled=true;$('manualToolStages').replaceChildren();
    invalidate();draw();message(`Assigned tool ${id} · ${name}. Assign tools to all active objects before generating stages.`);
  });

@@ -22,6 +22,10 @@ Json gear_dimensions(const Json &options);
 Json shape_definition(const Json &object);
 Json regenerated(const Json &object, const Json &changes, double width, double height);
 
+// Its depths are right only at the size they were worked out for: stretched, a relief is gouged. Lettering has depths too, but
+// the same one everywhere unless it is tilted.
+bool has_depths_for_its_size(const Json &object);
+
 Json mirrored(Json object);
 std::vector<Json> array_copies(const Json &object, double columns, double rows, double gap);  // without the one that is there
 

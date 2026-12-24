@@ -40,6 +40,8 @@ Json Device::status() {
     for (const std::string &axis : controller_rotary_axes(protocol_, state)) axes.push_back(axis);
     state["rotary_axes"] = axes;
     state["stops"] = stops_.load();
+    // Another one is another machine, perhaps: whoever looks now and then sees no moment without a connection between them.
+    state["connections"] = connections_;
     return state;
 }
 
@@ -50,6 +52,7 @@ Json Device::ports() {
 
 void Device::connect(const std::string &port) {
     Hold hold(lock);
+    ++connections_;
     driver_->connect(port);
 }
 
