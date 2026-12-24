@@ -147,6 +147,22 @@ test('a tile is not cut level while the probed surface is to be followed',async(
   assert.equal(page.$('confirmed').checked,false);
 });
 
+test('what was said of the plate and the probe is for this set-up: not after a job, for another machine or another probing',async()=>{
+  const page=connected({settings:{100:'80'}});page.context.studioSession={};await previewed(page);
+  for(const file of ['probe-leveling.js','tiling.js','setup-tools.js'])page.load(file);await page.settle();
+  const said=['confirmed','setupProbeConfirmed','levelConfirmed'],say=()=>{for(const id of said)page.$(id).checked=true;},kept=()=>said.filter(id=>page.$(id).checked);
+  say();await page.press('connect');assert.deepEqual(kept(),[]);
+  say();page.machine.connected=false;await page.run(700);assert.deepEqual(kept(),[]);page.machine.connected=true;await page.run(700);
+  say();await page.press('run');assert.deepEqual(kept(),[]);
+  say();page.answer=path=>path==='arm'?{arm_id:'a'}:{};await page.press('armPhone');assert.deepEqual(kept(),[]);
+  page.$('setupProbeConfirmed').checked=true;page.$('setupProbeAxes').value='xyz';page.$('setupProbeAxes').onchange();assert.deepEqual(kept(),[]);  // the cutter has to stand elsewhere
+  // New steps per mm lose work zero. The tool that wrote them is the first to hear of it.
+  say();page.answer=path=>{if(path==='setup/setting')page.machine.position_lost=true;return {};};
+  page.set({setupCalAxis:'X',setupCalSteps:80,setupCalCommanded:100,setupCalMeasured:98});
+  const written=page.$('setupCalWrite').onclick();await page.settle();await page.run(300);await written;
+  assert.equal(page.of('setup/setting').length,1);await page.run(700);assert.deepEqual(kept(),[]);
+});
+
 // The phone monitor, over stand-ins. answer(path, token) gives the server's {status, body}, or throws.
 function monitor(hash,answer){
   const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),read=name=>fs.readFileSync(path.join(__dirname,'../../studio/static',name),'utf8');

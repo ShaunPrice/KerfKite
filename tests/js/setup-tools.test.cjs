@@ -97,3 +97,33 @@ test('an emptied plate wall, clearance or gap is asked for, not taken as 0',asyn
   for(const id of ['setupProbeRun','inlayMake','nestApply'])await assert.rejects(page.press(id),/Enter a number for/,id);
   assert.deepEqual(asked,[]);assert.equal(page.json('objects.length'),1);
 });
+test('the plate is probed once for one tick, however often the button is pressed',async()=>{
+  const sent=[],answers=[];
+  const page=new (require('./web-page.cjs').Page)({files:['setup-tools.js'],server:path=>{if(path!=='setup/probe')return;sent.push(path);return new Promise(done=>answers.push(done));}});await page.settle();
+  page.$('setupProbeConfirmed').checked=true;page.$('setupProbeRun').onclick();
+  await assert.rejects(page.press('setupProbeRun'),/Confirm the plate setup first/);await page.settle();
+  assert.deepEqual(sent,['setup/probe']);
+});
+test('no emptied number of a drill, a relief or a picture is taken as 0',async()=>{
+  const asked=[],page=new (require('./web-page.cjs').Page)({server:path=>{asked.push(path);}});await page.settle();
+  page.context.CNCSolidLinks={reliefStage(){},stlContent:async()=>''};page.context.KerfKitePcb=require('../../studio/static/pcb-board.js');
+  for(const file of ['laser-workshop.js','raster.js','relief-roughing.js','pcb-import.js','text-tool.js'].slice(0,4))page.load(file);
+  const empty=async(field,button,say)=>{const was=page.$(field).value;page.$(field).value='';asked.length=0;await assert.rejects(page.press(button),say,field);assert.deepEqual(asked,[],field);assert.equal(page.json('objects.length'),0);page.$(field).value=was;};
+  page.$('pcb-drill').files=[new File(['M48'],'board.drl')];page.$('pcb-copper').files=page.$('pcb-outline').files=[];
+  await empty('drill_peck','pcb-review',/Enter a number for/);
+  page.set({reliefResolution:32});page.$('reliefFile').files=[new File(['solid'],'a.stl')];await empty('roughAllowance','makeRoughing',/Enter a number for/);
+  page.set({rasterW:20,rasterH:10});page.$('rasterSample').onclick();await empty('feed','addRaster',/Enter a number for/);
+});
+test('an emptied field of another mode has its first value',async()=>{
+  const page=new (require('./web-page.cjs').Page)();await page.settle();
+  // As the page has it: a laser's settings do not show the router's.
+  const hidden=page.$('safe');hidden.value='';hidden.closest=query=>query==='.tool-panel [hidden]'?{}:null;
+  page.set({mode:'laser'});assert.equal(page.json('machiningProject().safe'),5);  // 0 was refused, by a name that is nowhere to be seen
+  page.$('safe').closest=()=>null;assert.throws(()=>page.get('machiningProject()'),/Enter a number/);
+});
+test('a macro or a tool that the browser could not keep is not called saved',async()=>{
+  const page=new (require('./web-page.cjs').Page)({files:['setup-tools.js'],server(){}});await page.settle();
+  page.context.localStorage.setItem=()=>{throw Error('QuotaExceededError');};
+  page.set({setupMacroName:'Park',setupMacroText:'G0 X0 Y0',toolLibraryName:'6 mm flat',toolLibraryShape:'flat',toolLibraryDiameter:6,toolLibraryFlutes:2});
+  for(const id of ['setupMacroSave','toolLibrarySave'])await assert.rejects(page.press(id),/could not be saved in this browser/,id);
+});

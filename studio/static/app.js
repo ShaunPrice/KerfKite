@@ -4,6 +4,8 @@ const offline=location.protocol==='file:';
 let webMode=false;
 let objects=[], selected=-1, preview=null, previewProject=null, token='', latest={};
 let previewEpoch=0;
+let projectsOpened=0;  // what the server works out for one project is not added to the next
+window.addEventListener('cnc-project-loaded',()=>{projectsOpened++;});
 const fields=['stock_thickness','operation','tool_diameter','stepover','kerf','interval','hatch_angle','crosshatch','v_angle','v_resolution','knife_offset','knife_lead','dwell_units','protocol','width','height','mode','feed','power','depth','step','safe','plunge','passes','lead_in','lead_out','start_power','end_power','ramp_in','ramp_out','lead_shape','laser_pattern','laser_dash','laser_gap','laser_bridge_count','drill_peck','drill_point_angle','router_entry','entry_angle','entry_radius','pen_lift','pen_dwell','pen_up_power','pen_nib','pen_nib_angle','pen_tip'];
 function message(text,error=false){$('message').textContent=text;$('message').className=error?'error':'';}
 /* api.stops: how many stops the server had counted when it last answered. Whatever is sent carries it, so that the server can refuse
@@ -20,11 +22,15 @@ if(path==='command'&&data?.action==='reset')await api('status').catch(()=>{});
 if(path==='status'&&Number.isInteger(result.stops))api.stops=Math.max(result.stops,api.stops??0);
 if(!r.ok)throw Error(result.error||'Request failed');return result;}
 function task(fn){return async()=>{try{await fn();}catch(e){message(e.message,true);}};}
-function editorSettings(){const p={};for(const k of fields)p[k]=['mode','protocol','operation','dwell_units','lead_shape','laser_pattern','router_entry','pen_lift'].includes(k)?$(k).value:Number($(k).value);return p;}
+// An emptied field of another mode has its first value: it cannot be seen, and must not get in the way of a job that has no use for it.
+function editorSettings(){const p={};for(const k of fields){const field=$(k);p[k]=['mode','protocol','operation','dwell_units','lead_shape','laser_pattern','router_entry','pen_lift'].includes(k)?field.value:isEmpty(field)&&unused(field)?fieldDefaults[k]:Number(field.value);}return p;}
+const isEmpty=field=>field.type==='number'&&field.value==='',unused=field=>!!field.closest('.tool-panel [hidden]');  // a field of another mode is not in use
+// The emptied fields, for undo and a saved project: they come back empty, and are asked for there too.
+function emptiedSettings(){return Object.fromEntries(fields.filter(k=>isEmpty($(k))).map(k=>[k,'']));}
 // An emptied field reads as 0, which is a setting of its own: no peck, no kerf, no pause. A job is made only of what was entered.
 function requireEntered(ids=fields){
  for(const k of ids){
-  const field=$(k);if(field.value!==''||field.type!=='number'||field.closest('.tool-panel [hidden]'))continue;  // a field of another mode is not in use
+  const field=$(k);if(!isEmpty(field)||unused(field))continue;
   throw Error(`Enter a number for "${field.closest('label')?.firstChild.textContent.trim()||k}"`);
  }
 }
@@ -69,16 +75,19 @@ function bounds(paths){
 }
 $('move').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[x,y]=shape(),[bx,by]=bounds(objects[selected].paths);objects=CNCLayout.apply(objects,[{index:selected,dx:x-bx,dy:y-by}]);invalidate();draw();});
 // A gear is drawn from its module, and depths are right only at the size they were worked out for: stretched, a relief is gouged.
-function checkResize(o){if(o.gear)throw Error('Change the selected gear module in Properties to resize it');if(o.surface||o.depths)throw Error('This object has depths for its size. Make it again at the size you want.');}
+// Lettering has depths too, but the same one everywhere unless it is tilted.
+function hasDepthsForItsSize(o){const level=o.depths?.[0]?.[0];return !!o.surface||!!o.depths&&!(o.textOptions&&o.depths.every(path=>path.every(z=>z===level)));}
+function checkResize(o){if(o.gear)throw Error('Change the selected gear module in Properties to resize it');if(hasDepthsForItsSize(o))throw Error('This object has depths for its size. Make it again at the size you want.');}
 $('scale').onclick=task(()=>{if(selected<0)throw Error('Select an object');const[,,w,h]=shape(),o=objects[selected];checkResize(o);const[x,y,mx,my]=bounds(o.paths);o.paths=o.paths.map(p=>p.map(([px,py])=>[x+(px-x)*w/(mx-x||1),y+(py-y)*h/(my-y||1)]));invalidate();draw();});
 $('remove').onclick=()=>{if(selected>=0)objects.splice(selected,1);selected=-1;invalidate();draw();};
 function download(name,text,type='text/plain'){const u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 $('saveProject').onclick=()=>download('design.cncstudio.json',JSON.stringify({format:'pi-cnc-studio/1',settings:project(),objects},null,2),'application/json');
 let fileMode='svg';$('svgImport').onclick=()=>{fileMode='svg';$('file').accept='.svg';$('file').click();};$('loadProject').onclick=()=>{fileMode='project';$('file').accept='.json';$('file').click();};
-async function loadFile(file,kind){if(!file)return;if(file.size>4000000)throw Error('File exceeds 4 MB');const text=await file.text();if(kind==='project'){const d=JSON.parse(text);if(d?.format!=='pi-cnc-studio/1'||!Array.isArray(d.objects)||d.objects.some(o=>!Array.isArray(o?.paths)||typeof o.name!=='string'))throw Error('Invalid project file');const own=d.settings??{};if(typeof own!=='object'||Array.isArray(own))throw Error('Invalid project settings');const settings={...fieldDefaults,...Object.fromEntries(Object.entries(own).filter(([,value])=>value!==null))};const ps=d.objects.flatMap(o=>o.paths);if(ps.length>3000||ps.flat().length>100000||ps.some(p=>!Array.isArray(p)||p.length<2||p.some(pt=>!Array.isArray(pt)||pt.length!==2||pt.some(n=>typeof n!=='number'||!Number.isFinite(n)||Math.abs(n)>2000))))throw Error('Invalid project geometry');for(const o of d.objects)for(const[key,lo,hi]of[['depths',-50,0],['powers',0,1]])if(o[key]!==undefined&&(!Array.isArray(o[key])||o[key].length!==o.paths.length||o[key].some((values,i)=>!Array.isArray(values)||values.length!==o.paths[i].length||values.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi))))throw Error('Invalid vertex '+key);const hasMachining=ps.length>0 && (!Array.isArray(settings.operations)||settings.operations.length>0);let camProblem='';if(!offline&&hasMachining)try{await api('generate',{...settings,paths:d.objects.flatMap(o=>o.paths),path_depths:settings.mode==='router'&&d.objects.some(o=>o.depths)?d.objects.flatMap(o=>o.paths.map((path,i)=>o.depths?.[i]||path.map(()=>-settings.depth))):undefined});}catch(e){
+// wanted() is asked once the server has looked at a project, which takes a while for a large one: false leaves the drawing as it is.
+async function loadFile(file,kind,wanted=()=>true){if(!file)return;if(file.size>4000000)throw Error('File exceeds 4 MB');const text=await file.text();if(kind==='project'){const d=JSON.parse(text);if(d?.format!=='pi-cnc-studio/1'||!Array.isArray(d.objects)||d.objects.some(o=>!Array.isArray(o?.paths)||typeof o.name!=='string'))throw Error('Invalid project file');const own=d.settings??{};if(typeof own!=='object'||Array.isArray(own))throw Error('Invalid project settings');const settings={...fieldDefaults,...Object.fromEntries(Object.entries(own).filter(([,value])=>value!==null))};const ps=d.objects.flatMap(o=>o.paths);if(ps.length>3000||ps.flat().length>100000||ps.some(p=>!Array.isArray(p)||p.length<2||p.some(pt=>!Array.isArray(pt)||pt.length!==2||pt.some(n=>typeof n!=='number'||!Number.isFinite(n)||Math.abs(n)>2000))))throw Error('Invalid project geometry');for(const o of d.objects)for(const[key,lo,hi]of[['depths',-50,0],['powers',0,1]])if(o[key]!==undefined&&(!Array.isArray(o[key])||o[key].length!==o.paths.length||o[key].some((values,i)=>!Array.isArray(values)||values.length!==o.paths[i].length||values.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi))))throw Error('Invalid vertex '+key);const hasMachining=ps.length>0 && (!Array.isArray(settings.operations)||settings.operations.length>0);let camProblem='';if(!offline&&hasMachining)try{await api('generate',{...settings,paths:d.objects.flatMap(o=>o.paths),path_depths:settings.mode==='router'&&d.objects.some(o=>o.depths)?d.objects.flatMap(o=>o.paths.map((path,i)=>o.depths?.[i]||path.map(()=>-settings.depth))):undefined});}catch(e){
 // The drawing is sound and is opened: a pocket without its closed contour, or a cutter too large for a shape, is
 // for the operator to put right, and could not be from a file that will not open.
-camProblem=e.message;}for(const k of fields)$(k).value=settings[k];objects=d.objects;selected=-1;modeUI();invalidate();draw();if(camProblem)message(`Project opened. Its machining settings need attention before a preview: ${camProblem}`,true);else message('Project opened');}else{importSVG(text,file.name);}}
+camProblem=e.message;}if(!wanted())return false;for(const k of fields)$(k).value=settings[k];objects=d.objects;selected=-1;modeUI();invalidate();draw();if(camProblem)message(`Project opened. Its machining settings need attention before a preview: ${camProblem}`,true);else message('Project opened');}else{importSVG(text,file.name);}}
 $('file').onchange=task(async()=>{const file=$('file').files[0];$('file').value='';await loadFile(file,fileMode);});
 function importSVG(text,name){
   const paths=KerfKiteSvg.parse(text,{box:shape(),physical:$('svgSizing').value==='physical',
@@ -111,12 +120,14 @@ async function generateDesignPreview(){invalidate();const epoch=previewEpoch,p=m
 $('preview').onclick=task(generateDesignPreview);
 $('export').onclick=task(()=>{if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');download('engraving.nc',preview.lines.join('\n')+'\n');});
 function scrub(){if(!preview)return;const n=Math.max(1,Math.ceil(preview.segments.length*Number($('scrub').value)/100));const s=preview.segments[n-1],circle=document.createElementNS(NS,'circle');circle.setAttribute('cx',s[2]);circle.setAttribute('cy',Number($('height').value)-s[3]);circle.setAttribute('r','1.7');circle.setAttribute('fill','#c77829');$('playhead').replaceChildren(circle);}$('scrub').oninput=scrub;
-// Both ticks are the operator's word for the machine as it was: the rotary panel's names its work zero as well.
-function withdrawConfirmation(){$('confirmed').checked=false;window.KerfKiteRotary?.withdraw();}
+// All of these ticks are the operator's word for the machine as it stands: another controller, a lost position or a job makes it
+// untrue. The rotary panel's names its work zero as well.
+function withdrawConfirmation(){for(const id of ['confirmed','setupProbeConfirmed','levelConfirmed'])if($(id))$(id).checked=false;window.KerfKiteRotary?.withdraw();}
+function heard(status){const before=latest;latest=status;if(KerfKiteMachineStatus.withdrawn(before,latest))withdrawConfirmation();}
 $('connect').onclick=task(async()=>{withdrawConfirmation();await api('connect',{port:$('port').value,protocol:$('protocol').value});message('Connection requested');});$('disconnect').onclick=task(()=>{withdrawConfirmation();return api('disconnect',{});});
 // The tick is the operator's word for one job: it is taken with the press, whatever comes of it, so that a second press sends nothing.
 let runInFlight=false;
-$('run').onclick=task(async()=>{if(runInFlight)throw Error('The job is already being submitted.');if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');if(!$('confirmed').checked)throw Error('Confirm machine setup first');const p=machiningProject(),request={project:p,...reviewedRunOptions(p),...(window.KerfKiteLeveling?.runOptions()||{}),confirmed:true};$('confirmed').checked=false;runInFlight=true;try{await api('run',request);}finally{runInFlight=false;}message('Job submitted; monitor the controller status');});
+$('run').onclick=task(async()=>{if(runInFlight)throw Error('The job is already being submitted.');if(!preview||previewProject!==JSON.stringify(machiningProject()))throw Error('Generate a current preview first');if(!$('confirmed').checked)throw Error('Confirm machine setup first');const p=machiningProject(),request={project:p,...reviewedRunOptions(p),...(window.KerfKiteLeveling?.runOptions()||{}),confirmed:true};withdrawConfirmation();runInFlight=true;try{await api('run',request);}finally{runInFlight=false;}message('Job submitted; monitor the controller status');});
 for(const b of document.querySelectorAll('[data-command]'))b.onclick=task(async()=>{const action=b.dataset.command;const question={home:'Home the machine? The axes will move to their switches.',zero:KerfKiteMachineStatus.zeroQuestion(latest),unlock:'Unlock the controller? Check first that the machine is clear and safe to move. Its position may have been lost: set work zero again, or home it.'}[action];if(question&&!confirm(question))return;await api('command',{action});});
 for(const b of document.querySelectorAll('[data-jog]'))b.onclick=task(()=>{const[axis,sign]=b.dataset.jog.split(','),distance=Number($('jogDistance').value);if(!(distance>0))throw Error('Enter a jog distance above 0 mm. The button gives the direction.');return api('command',{action:'jog',axis,distance:Number(sign)*distance,feed:Number($('jogFeed').value)});});
 $('demo').onclick=()=>{objects=[{name:'Workshop badge',paths:[[[30,30],[130,30],[130,90],[30,90],[30,30]],[[40,40],[120,40],[120,80],[40,80],[40,40]]]},{name:'Diamond',paths:[[[80,48],[105,60],[80,72],[55,60],[80,48]]]}];selected=0;invalidate();draw();};
@@ -141,8 +152,7 @@ function showMachineControls(){
 }
 async function poll(){
   try {
-    const before=latest;latest=await api('status');
-    if(KerfKiteMachineStatus.withdrawn(before,latest))withdrawConfirmation();
+    heard(await api('status'));
     $('state').textContent=(latest.simulated?'SIMULATOR · ':'')+(latest.state||'Disconnected')+' · '+(latest.protocol||'grbl');
     $('progress').value=latest.progress||0;
     $('log').textContent=(latest.log||[]).join('\n');
@@ -335,7 +345,7 @@ $('armPhone').onclick=task(async()=>{
       cancelPhoneArm();
       throw Error('Design changed. Generate and arm a fresh preview.');
     }
-    $('confirmed').checked=false;
+    withdrawConfirmation();
     setArmNotice('Preview armed. Keep this workstation tab open and connected for phone Start.');
     message(armNotice.textContent);
   } finally {armInFlight=false;}

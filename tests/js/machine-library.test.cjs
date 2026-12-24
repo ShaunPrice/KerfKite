@@ -13,10 +13,13 @@ test('travel outside what a workspace allows is refused',()=>{
   assert.equal(validate({...profile,zTravel:null}).zTravel,null);
 });
 test('settings taken from the controller show their panel and withdraw the preview',async()=>{
-  const page=new (require('./web-page.cjs').Page)({files:['machine-library.js'],server:path=>path==='machine'?{available:true,identity:'x',name:'Mill',environment:{power_max:800,laser_mode:true},reported:[],missing:[],warnings:[]}:undefined});
-  page.context.projectExtras={};page.$('profile').options=[];await page.settle();page.set({mode:'router',power:1000});page.get('modeUI();invalidate();preview={};');page.$('confirmed').checked=true;
+  const page=new (require('./web-page.cjs').Page)({files:['machine-library.js'],server:path=>path==='machine'?{available:true,identity:'x',name:'Mill',environment:{width:300,height:200,protocol:'grbl',power_max:800,laser_mode:true},reported:[],missing:[],warnings:[]}:undefined});
+  page.context.projectExtras={};page.$('profile').options=[];page.context.Option=function(label,value){return {label,value,dataset:{},remove(){}};};await page.settle();page.set({mode:'router',power:1000});page.get('modeUI();invalidate();preview={};');page.$('confirmed').checked=true;
   await page.press('machine-read');
   assert.deepEqual([page.$('mode').value,Number(page.$('power').value)],['laser',800]);
   assert.equal(page.$('laserSettings').hidden,false);assert.equal(page.$('routerSettings').hidden,true);
   assert.equal(page.json('preview'),null);assert.equal(page.$('confirmed').checked,false);
+  // A report that changes nothing, as from a machine the project is set up for, leaves the job as it is.
+  page.get('preview={}');page.$('confirmed').checked=true;await page.press('machine-read');
+  assert.deepEqual(page.json('preview'),{});assert.equal(page.$('confirmed').checked,true);
 });

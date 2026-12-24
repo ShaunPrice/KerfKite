@@ -52,7 +52,7 @@ async function press(files,button,{objects=[],settings={},selected=objects.lengt
   page.window=page.globalThis=page;
   page.given={objects:structuredClone(objects),selected,status};
   vm.createContext(page);
-  vm.runInContext(`let objects=given.objects,selected=given.selected,preview=null,previewProject=null,previewEpoch=0,latest=given.status,offline=false,webMode=false;
+  vm.runInContext(`let objects=given.objects,selected=given.selected,preview=null,previewProject=null,previewEpoch=0,projectsOpened=0,latest=given.status,offline=false,webMode=false;
     const own=v=>JSON.parse(JSON.stringify(v)); // the page's lists as this one's, for the checks between modules
     ${shared}
     function invalidate(){previewEpoch++;}

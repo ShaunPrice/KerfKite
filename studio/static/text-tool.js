@@ -257,5 +257,5 @@ $('localFontList').onchange=task(async()=>{
 });
 window.KerfTextTools={textObject};
 refreshBezier();
-$('export3D').onclick=task(()=>{const paths=objects.flatMap(o=>o.paths.map((p,i)=>p.map(([x,y],j)=>[x,y,o.depths?.[i]?.[j]??-Number($('depth').value)])));if(!paths.length)throw Error('Add artwork first');download('design.paths3d.json',JSON.stringify({format:'pi-cnc-paths3d/1',units:'mm',paths},null,2),'application/json');});
+$('export3D').onclick=task(()=>{requireEntered(['depth']);const paths=objects.flatMap(o=>o.paths.map((p,i)=>p.map(([x,y],j)=>[x,y,o.depths?.[i]?.[j]??-Number($('depth').value)])));if(!paths.length)throw Error('Add artwork first');download('design.paths3d.json',JSON.stringify({format:'pi-cnc-paths3d/1',units:'mm',paths},null,2),'application/json');});
 }

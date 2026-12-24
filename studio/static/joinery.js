@@ -261,6 +261,7 @@ $('inlayMake').onclick=task(async()=>{
  const o=selectedObject(),tool=Number($('inlayTool').value);
  if(!(tool>=.1&&tool<=50))throw Error('Cutter diameter must be between 0.1 and 50 mm');
  if(!o.paths.every(closed))throw Error('An inlay needs closed outlines');
+ const epoch=previewEpoch,same=()=>{if(epoch!==previewEpoch)throw Error('The drawing changed meanwhile. Make the inlay again.');};
  const settings=enteredSettings(),layer=window.CNCDesignLayers?.activeId?.()||'default',base={designLayerId:layer};
  const b=bounds(o.paths);
  if($('inlayKind').value==='v'){
@@ -279,6 +280,7 @@ $('inlayMake').onclick=task(async()=>{
    // What is left flat: the pocket's floor inside the sloping walls, and the plug's surround outside them.
    const floor=await offset(o.paths,-size.pocketInset),floorFits=floor.length&&(await offset(floor,-tool/2)).length;
    const surround=await offset(mirrored,size.plugOutset);
+   same();
    const taken=new Set(objects.map(x=>x.operationSettings?.tool_id).filter(Number.isInteger));
    const free=()=>{let id=1;while(taken.has(id))id++;taken.add(id);return id;};
    const vTool={tool_diameter:vDiameter,v_angle:angle,v_resolution:resolution,tool_id:free(),tool_name:`V-bit · ${angle}° ${vDiameter} mm`,tool_shape:'v'};
@@ -301,6 +303,7 @@ $('inlayMake').onclick=task(async()=>{
  const reach=await api('geometry',{action:'offset',objects:[{paths:o.paths}],distance:-tool/2});
  const grown=tool/2-clearance;
  const plug=grown>1e-9?await api('geometry',{action:'offset',objects:[{paths:reach.paths}],distance:grown}):reach;
+ same();
  const shift=b[2]-b[0]+tool*2+4;
  const moved=plug.paths.map(path=>path.map(([x,y])=>[x+shift,y]));
  const pb=bounds(moved);
