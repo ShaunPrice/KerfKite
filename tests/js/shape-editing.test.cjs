@@ -83,3 +83,11 @@ test('a node whose drag is broken off goes back and lets go of the pointer',asyn
  send('pointerdown',{target:{dataset:{node:'0,2'}}});send('pointermove',{at:[90,90]});send('pointermove',{at:[5,5],pointerId:2});send('pointerup');
  assert.deepEqual(page.json('objects[0].paths[0][2]'),[90,90]);page.$('undo').onclick();assert.deepEqual(page.json('objects'),before);
 });
+test('the stock of a job that has changed is not shown as that of the new one',async()=>{
+ const made={segments:[],bounds:[10,10,50,50],warnings:[]},stock={heights:[[0]],warnings:['Sampled']};let answered;
+ const page=await editor([{name:'A',paths:[square(20)]}],path=>path==='simulate'?new Promise(done=>{answered=()=>done(stock);}):undefined);
+ page.set({mode:'router'});page.context.__made=made;page.get('preview=__made;render3D=()=>{};');
+ let shown=page.press('simulateStock');await page.settle();answered();await shown;assert.deepEqual(page.json('window.stockPreview'),stock);
+ shown=page.press('simulateStock');await page.settle();page.get("add('C',[[[1,1],[5,5]]]);preview=structuredClone(__made)");answered();
+ await assert.rejects(shown,/changed/);assert.equal(page.json('window.stockPreview'),null);
+});
