@@ -245,7 +245,7 @@
       });
       if(options.slice(0,4).some(Boolean)) warnings.push('Tangent leads are cutting moves and may mark outside the design. Power ramps use steps of at most 0.5 mm; M4 also scales power with speed.');
     }
-    const levels=mode==='laser'?Array(passes).fill(null):pen?Array(passes).fill(-depth):Array.from({length:Math.ceil(depth/step)},(_,i)=>-Math.min(depth,step*(i+1)));
+    const levels=mode==='laser'?Array(passes).fill(null):pen?Array(passes).fill(-depth):Array.from({length:Math.ceil(depth/step-1e-9)},(_,i)=>-Math.min(depth,step*(i+1)));
     if(count*levels.length>MAX) fail('Job exceeds 200000 cutting segments');
     let lines=['G21','G90','G17','G94','G54','M5'];
     if(mode!=='laser'&&!penServo) {lines.push('G0 Z'+safe.toFixed(3));if(mode==='router') lines.push('M3 S'+integer(power),'G4 P2');}

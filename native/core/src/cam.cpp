@@ -259,7 +259,10 @@ Job single(const json &project) {
         // A pen goes over its lines as often as asked, always at the one height.
         levels.assign(static_cast<size_t>(passes), -depth);
     } else {
-        const double level_count = std::ceil(depth / step);
+        // A depth that is a whole number of steps can divide to a hair more than that number: 2.1 / 0.7 is
+        // 3.0000000000000004. That is not one more pass, which would go over the whole job again at the same depth.
+        const double level_count = std::ceil(depth / step - 1e-9);
+        if (level_count != std::ceil(depth / step)) own_rule("a depth that is a whole number of steps but for rounding");
         for (double i = 0; i < level_count; ++i) levels.push_back(-py_min(depth, step * (i + 1)));
     }
     count = 0;

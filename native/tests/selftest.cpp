@@ -252,6 +252,22 @@ static double to_walls(const json &contours, double px, double py) {
     return nearest;
 }
 
+// The passes a depth of cut is taken in: as many as it holds steps, and none twice for a quotient a hair over.
+static void depth_passes() {
+    for (const auto &given : std::vector<std::array<double, 3>>{{2.1, 0.7, 3}, {9.8, 0.7, 14}, {4.2, 0.3, 14}, {1.2, 0.5, 3}, {1, 0.1, 10}, {0.9, 0.3, 3}, {2.101, 0.7, 4}}) {
+        json project = json::parse(R"({"mode":"router","width":100,"height":100,"feed":600,"power":1000,"paths":[[[10,10],[20,10]]]})");
+        project["depth"] = given[0], project["step"] = given[1];
+        const Job job = generate(project);
+        std::string last;
+        std::size_t passes = 0;
+        bool deeper = true;
+        for (const std::string &line : job.lines)
+            if (line.rfind("G1 Z", 0) == 0) deeper = deeper && line != last, last = line, ++passes;
+        expect(passes == static_cast<std::size_t>(given[2]) && deeper, "the passes of a depth of " + text::repr(given[0]) + " in steps of " + text::repr(given[1]));
+        take_own_rules();
+    }
+}
+
 // Whether a point is in the pocket: inside an odd number of its contours.
 static bool in_pocket(const json &contours, double px, double py) {
     bool inside = false;
@@ -1864,6 +1880,7 @@ int main() {
     }
 
     self_crossing();
+    depth_passes();
     helical_entries();
     v_carving();
     circuit_boards();
