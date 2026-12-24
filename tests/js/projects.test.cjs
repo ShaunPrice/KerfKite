@@ -77,3 +77,14 @@ test('undo never brings back the project that was open before',async()=>{
  page.$('redo').onclick();assert.deepEqual(page.names(),['Second','New here']);
  page.get('CNCProjects.newProject()');page.$('undo').onclick();assert.deepEqual(page.names(),[]);
 });
+test('a setting a project does not name is the first value, not the last project\'s',async()=>{
+ const page=await editor(),{ask,skip}=require('./desktop-functions.cjs'),first=page.json('editorSettings()'),defaults=page.json('fieldDefaults');
+ assert.deepEqual(first,Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,typeof v==='number'?v:String(v)])));
+ if(!skip){const [{value}]=ask([['document.save',[{format:'pi-cnc-studio/1',objects:[]}]]]);for(const [k,v] of Object.entries(defaults))assert.equal(value.settings[k],v,k);}  // the window's too
+ page.set({kerf:.9,depth:18,tool_diameter:12,stock_thickness:19,passes:7,pen_lift:'servo',laser_dash:9});page.get('invalidate()');
+ await page.load(page.file('Older',{settings:{mode:'router',width:300,height:200,feed:500,power:9000,depth:null}}));
+ assert.deepEqual(page.json('editorSettings()'),{...first,width:300,height:200,feed:500,power:9000});
+ page.set({depth:18});await page.load(page.file('Drawing only',{settings:undefined}));assert.deepEqual(page.names(),['Drawing only']);assert.deepEqual(page.json('editorSettings()'),first);
+ for(const settings of ['x',[1]])await assert.rejects(page.load(page.file('Bad',{settings})),/Invalid project settings/);
+ assert.deepEqual(page.names(),['Drawing only']);
+});
