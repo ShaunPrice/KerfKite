@@ -87,6 +87,10 @@ private:
     std::map<std::string, Route> routes_;
 };
 
+// Serves the workstation until the program is told to end (Ctrl+C, a log-out, a service being stopped). The machine is
+// stopped then, before anything else: a controller left to itself would finish what it holds, spindle or beam on.
+void serve_until_told(Studio &studio, http::Server &server);
+
 // ---- helpers shared by the routes -----------------------------------------------------------------------
 
 // A refusal with its own status, such as 415 for a body that is not declared as JSON.

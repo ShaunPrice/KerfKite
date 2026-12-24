@@ -2,11 +2,12 @@
 // refusals and holds on controllers that take time, wait and answer as Grbl 1.1 and Marlin do. The scripts of
 // machine_selftest.cpp check single replies; these check that a job a workshop would run comes through.
 //
-// Nothing here opens a port: the one check of the serial link has a pseudo-terminal at its other end.
+// Nothing here opens a port: the checks of the serial link have a pseudo-terminal at its other end.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,7 +22,9 @@
 
 #ifndef _WIN32
 #include <fcntl.h>
+#include <poll.h>
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -1358,6 +1361,57 @@ void left_turning() {
     CHECK(!m.firmware.spindle && !m.firmware.killed);
 }
 
+#ifndef _WIN32
+// The workstation told to end (Ctrl+C, a log-out) in the middle of a job stops the machine before it goes.
+void told_to_end() {
+    for (const int signal : {SIGTERM, SIGINT}) {
+        const int controller = ::posix_openpt(O_RDWR | O_NOCTTY);
+        CHECK(controller >= 0 && ::grantpt(controller) == 0 && ::unlockpt(controller) == 0);
+        const std::string port = ::ptsname(controller);
+        const pid_t child = ::fork();
+        if (child == 0) {
+            {
+                MachineOptions options;
+                options.ports = [port] { return std::vector<PortInfo>{{port, "a controller"}}; };
+                Studio studio(Server::physical(), options);
+                kerfkite::http::Server server("127.0.0.1", 0);
+                studio.device().connect(port);
+                for (int i = 0; i < 1000 && studio.device().status().at("ready") != Json(true); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                studio.device().start({"M3 S1000", "G1 X100 F100"});
+                serve_until_told(studio, server);
+            }
+            std::_Exit(0);
+        }
+        // The least of a Grbl: it answers, and says that it runs.
+        std::string line;
+        bool started = false, stopped = false;
+        const auto say = [&](const std::string &text) { CHECK(::write(controller, text.data(), text.size()) == static_cast<ssize_t>(text.size())); };
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (!stopped && std::chrono::steady_clock::now() < until) {
+            pollfd waiting{controller, POLLIN, 0};
+            char c = 0;
+            if (::poll(&waiting, 1, 50) <= 0) continue;
+            if (::read(controller, &c, 1) != 1) break;  // closed, and not a word before
+            if (c == '\x18') stopped = true;
+            else if (c == '?') say(started ? "<Run|MPos:0,0,0>\n" : "<Idle|MPos:0,0,0>\n");
+            else if (c != '\n') line += c;
+            else {
+                if (line == "$$") say("$30=1000\n$32=0\n");
+                say("ok\n");
+                if (std::exchange(line, std::string()) != "G1 X100 F100") continue;
+                started = true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                ::kill(child, signal);
+            }
+        }
+        CHECK(started && stopped);
+        ::close(controller);
+        int status = -1;
+        CHECK(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    }
+}
+#endif
+
 // Marlin on a line that spoils what is sent to it: a job is carried out line for line or given up, and a stop arrives.
 void noisy_line() {
     int finished = 0;
@@ -1567,6 +1621,9 @@ int main(int argc, char **argv) {
     back_from_a_stop();
     hold_of_a_locked_machine();
     unheard_hold();
+#ifndef _WIN32
+    told_to_end();
+#endif
     left_turning();
     noisy_line();
     for (unsigned seed = 1; seed <= 25; ++seed) any_order(seed);

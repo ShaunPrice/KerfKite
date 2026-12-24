@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"html/template"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNativeServerNeedsTheServerAndTheEditor(t *testing.T) {
@@ -74,5 +78,31 @@ func TestLauncherPageSaysWhetherStepIsInstalled(t *testing.T) {
 	}
 	if without := render(false); strings.Contains(without, `name="step"`) || !strings.Contains(without, "was not installed") {
 		t.Fatal("a package without the add-on")
+	}
+}
+
+// The server has a machine to stop: it is told to end, not killed.
+func TestTheServerIsToldToEnd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("there it can only be ended")
+	}
+	said := filepath.Join(t.TempDir(), "said")
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := serverCommand(exec.CommandContext(ctx, "sh", "-c", `trap 'echo stopped > "$0"; exit 0' TERM; echo ready; while :; do sleep 0.05; done`, said))
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = out.Read(make([]byte, 6)); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	cancel()
+	cmd.Wait()
+	if text, err := os.ReadFile(said); err != nil || string(text) != "stopped\n" || time.Since(began) > 4*time.Second {
+		t.Fatalf("the server said %q (%v)", text, err)
 	}
 }
