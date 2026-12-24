@@ -1733,6 +1733,14 @@ void held_while_connecting() {
         CHECK(b.firmware.resets == 0 && b.status().at("error").is_null() && refusal([&] { b.command("resume"); }).empty());
         CHECK(b.ready() && b.state("Idle", 2));
     }
+    // Or its door is open: it is waited for until that is closed.
+    GrblBench b;
+    b.firmware.open_door(true);
+    CHECK(b.state("Door open", 2));
+    b.pass(40);
+    b.firmware.open_door(false);
+    CHECK(b.state("Hold", 2) && b.firmware.resets == 0 && b.status().at("error").is_null());
+    CHECK(refusal([&] { b.command("resume"); }).empty() && b.ready() && b.state("Idle", 2));
 }
 
 #ifndef _WIN32
