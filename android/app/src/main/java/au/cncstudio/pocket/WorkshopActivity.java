@@ -185,9 +185,10 @@ public final class WorkshopActivity extends Activity {
     }
     private static char separator(){return DecimalFormatSymbols.getInstance().getDecimalSeparator();}
     private static double value(EditText field){return Double.parseDouble(field.getText().toString().replace(separator(),'.'));}
-    private void deleteSelected(){new AlertDialog.Builder(this).setMessage("Delete the selected shape?")
+    private void deleteSelected(){final Part chosen=design.parts.get(design.selected);new AlertDialog.Builder(this).setMessage("Delete the selected shape?")
         .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
-            design.parts.remove(design.selected);design.selected=Math.min(design.selected,design.parts.size()-1);save();refresh();
+            if(!design.parts.remove(chosen))return; // two quick taps ask twice
+            design.selected=Math.min(design.selected,design.parts.size()-1);save();refresh();
         }).show();}
     private static String trim(double v){return v==(long)v?Long.toString((long)v):Double.toString(v);}
     private void manage(){

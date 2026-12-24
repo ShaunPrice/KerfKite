@@ -64,7 +64,23 @@ public final class WorkshopActivityCheck {
         }
     }
 
+    /** Two quick taps on Delete ask twice; both answers are about the shape that was selected. */
+    private static void deletingOneShape() throws Exception {
+        Workshop screen = new Workshop();
+        screen.add("50", "20");
+        screen.add("30", "10");
+        Looper.run(() -> {
+            screen.button("Delete").tap();
+            screen.button("Delete").tap();
+            Screen.dialog().getButton(-1).tap();
+            Screen.dialog().getButton(-1).tap();
+            return null;
+        });
+        Screen.check(Looper.run(() -> screen.says("Rectangle · 50.0 × 20.0 mm")), "the shape that was not chosen went too");
+        screen.leave();
+    }
+
     public static void main(String[] args) throws Exception {
-        Screen.run("drawing screen checks", WorkshopActivityCheck::decimalComma);
+        Screen.run("drawing screen checks", WorkshopActivityCheck::decimalComma, WorkshopActivityCheck::deletingOneShape);
     }
 }
