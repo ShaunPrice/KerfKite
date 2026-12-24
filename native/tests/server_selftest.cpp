@@ -1134,6 +1134,22 @@ void http_server_lifetime() {
     close_only(idle);
 }
 
+// Connections that send no request do not keep out one that has: with every place taken, the oldest gives way.
+void http_server_places() {
+    http::Server server("127.0.0.1", 0);
+    std::thread worker([&] { server.serve([](const http::Request &) { return http::Response::json("{}"); }, nullptr, 3); });
+    const int port = server.port();
+    std::vector<long long> idle;
+    for (int i = 0; i < 3; ++i) idle.push_back(connect_only(port));
+    for (int i = 0; i < 5; ++i) {
+        CHECK_TEXT(round_trip(port, "POST /api/action HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}"), "HTTP/1.1 200 OK");
+        idle.push_back(connect_only(port));
+    }
+    for (const long long s : idle) close_only(s);
+    server.stop();
+    worker.join();
+}
+
 void http_server() {
     Studio studio(options());
     http::Server server("127.0.0.1", 0);
@@ -1377,6 +1393,7 @@ int main(int argc, char **argv) {
     pendant_tls();
     http_server();
     http_server_lifetime();
+    http_server_places();
     step_checks_of_the_text();
     step_without_open_cascade();
     step_with_open_cascade();

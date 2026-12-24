@@ -64,7 +64,8 @@ public:
     Server &operator=(const Server &) = delete;
 
     int port() const { return port_; }
-    // Accepts connections until stop(), each answered on a thread of its own, at most `connections` at once.
+    // Accepts connections until stop(), each answered on a thread of its own, at most `connections` at once: when
+    // there are as many, the one that has been sending its request the longest is closed for the next.
     // With proxied, each connection starts with a PROXY protocol version 1 line (sent by KerfKite's TLS relay,
     // which accepts the client's connection), whose source address becomes the request's peer; a connection
     // without one is refused.
