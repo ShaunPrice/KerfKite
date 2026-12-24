@@ -1388,7 +1388,10 @@ void left_turning() {
 #ifndef _WIN32
 // The workstation told to end (Ctrl+C, a log-out) in the middle of a job stops the machine before it goes.
 void told_to_end() {
-    for (const int signal : {SIGTERM, SIGINT}) {
+    // At a log-out the system and the launcher both tell it to, a moment apart: at any moment it must not end sooner for it.
+    for (const int again : {-1, -1, 0, 100, 300, 1000, 3000}) {
+        static int round = 0;
+        const int signal = ++round == 2 ? SIGINT : SIGTERM;
         const int controller = ::posix_openpt(O_RDWR | O_NOCTTY);
         CHECK(controller >= 0 && ::grantpt(controller) == 0 && ::unlockpt(controller) == 0);
         const std::string port = ::ptsname(controller);
@@ -1426,12 +1429,16 @@ void told_to_end() {
                 started = true;
                 std::this_thread::sleep_for(std::chrono::milliseconds(300));
                 ::kill(child, signal);
+                if (again < 0) continue;
+                std::this_thread::sleep_for(std::chrono::microseconds(again));
+                ::kill(child, signal);
             }
         }
         CHECK(started && stopped);
         ::close(controller);
         int status = -1;
-        CHECK(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        CHECK(::waitpid(child, &status, 0) == child);
+        CHECK(again >= 0 || (WIFEXITED(status) && WEXITSTATUS(status) == 0));  // the second may come when the machine has stopped
     }
     // Started to outlast its terminal, as nohup does, it stays when the terminal closes and still ends when told to.
     const pid_t child = ::fork();
