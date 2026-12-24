@@ -35,7 +35,7 @@ public final class PendantActivityCheck {
     private static final class Screen {
         PendantActivity activity = new PendantActivity();
 
-        Screen() throws Exception { Looper.run(() -> { activity.open(null); return null; }); }
+        Screen() throws Exception { Looper.run(() -> { activity.open(); return null; }); }
 
         private static <T extends View> void find(View from, Class<T> kind, List<T> into) {
             if (kind.isInstance(from)) into.add(kind.cast(from));
