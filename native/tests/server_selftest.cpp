@@ -1098,6 +1098,14 @@ long long connect_only(int port) {
     return static_cast<long long>(s);
 }
 
+void send_only(long long s, const std::string &bytes) {
+#ifdef _WIN32
+    ::send(static_cast<SOCKET>(s), bytes.data(), static_cast<int>(bytes.size()), 0);
+#else
+    ::send(static_cast<int>(s), bytes.data(), bytes.size(), 0);
+#endif
+}
+
 void close_only(long long s) {
 #ifdef _WIN32
     ::closesocket(static_cast<SOCKET>(s));
@@ -1151,6 +1159,12 @@ void http_server_places() {
         CHECK_TEXT(round_trip(port, "POST /api/action HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}"), "HTTP/1.1 200 OK");
         idle.push_back(connect_only(port));
     }
+    // Nor do connections that were refused and still send.
+    for (int i = 0; i < 80; ++i) {
+        idle.push_back(connect_only(port));
+        send_only(idle.back(), "nonsense");
+    }
+    CHECK_TEXT(round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "HTTP/1.1 200 OK");
     for (const long long s : idle) close_only(s);
 #if defined(__GLIBC__)
     for (int i = 0; i < 500 && round_trip(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));

@@ -36,7 +36,7 @@ namespace http {
 namespace {
 
 const long long kRequestTime = 30000;  // ms
-const int kLeaving = 64;               // connections given up for a newer one or reading their answer, beside those in a place
+const int kLeaving = 64;               // connections with their answer or given up for a newer one, beside those in a place
 const size_t kMaxHead = 64 * 1024;  // request line and header fields
 const size_t kMaxLine = 8 * 1024;   // a chunk's size and extensions, or a trailer field
 
@@ -81,6 +81,16 @@ void cut_reading(Socket s) {
     CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);  // a recv blocked on another thread returns at once
 #else
     ::shutdown(s, SHUT_RD);
+#endif
+}
+
+// Ends a connection: whoever sends or receives on it is done at once.
+void cut(Socket s) {
+#ifdef _WIN32
+    ::shutdown(s, SD_BOTH);
+    CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);
+#else
+    ::shutdown(s, SHUT_RDWR);
 #endif
 }
 
@@ -353,6 +363,7 @@ struct Server::Connections {
     int places = 0;   // of those, the ones waiting for an answer: not given up for a newer one, their answer not known
     unsigned long long arrivals = 0;
     std::map<unsigned long long, Socket> reading;  // of those, the ones still sending their request, in order of arrival
+    std::map<unsigned long long, Socket> leaving;  // the ones whose answer is known, which read it or still send
 };
 
 Server::Server(const std::string &host, int port) : connections_(std::make_shared<Connections>()) {
@@ -399,6 +410,7 @@ void Server::stop() {
     std::lock_guard<std::mutex> hold(connections_->lock);
     connections_->stopping = true;
     for (const auto &r : connections_->reading) cut_reading(r.second);
+    for (const auto &l : connections_->leaving) cut_reading(l.second);  // they still get their answer
 #ifndef _WIN32
     // Linux stops listening and wakes serve() at once; elsewhere serve() sees the stop at its next look.
     if (socket_ >= 0) ::shutdown(static_cast<Socket>(socket_), SHUT_RD);
@@ -461,10 +473,14 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
             // When every place is taken, whoever has been sending a request for the longest gives way: connections that
             // sit there without one (a browser opens some in case; anyone on the network can) must not keep out a
             // request that is ready, the pendant's Stop above all.
-            const bool full = state->places >= connections;
-            if (state->stopping || (full && (state->reading.empty() || state->running >= connections + kLeaving))) {
+            const bool full = state->places >= connections, crowded = state->running >= connections + kLeaving;
+            if (state->stopping || (full && state->reading.empty()) || (crowded && state->leaving.empty())) {
                 close_socket(client);
                 continue;
+            }
+            if (crowded) {
+                cut(state->leaving.begin()->second);
+                state->leaving.erase(state->leaving.begin());
             }
             if (full) {
                 cut_reading(state->reading.begin()->second);
@@ -504,6 +520,7 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 std::lock_guard<std::mutex> hold(state->lock);
                 if (placed) --state->places;
                 placed = false;
+                state->leaving.emplace(arrival, client);
             };
             // A request has 30 seconds to come, and a second more for each 4 KiB of it: one sent a byte at a time does
             // not hold its place for ever.
@@ -605,6 +622,10 @@ void Server::serve(const Handler &handler, const Limit &limit, int connections, 
                 request_in();
                 place_free();
                 reply(client, nullptr, Response::error(500, "Internal error"));
+            }
+            {
+                std::lock_guard<std::mutex> hold(state->lock);
+                state->leaving.erase(arrival);
             }
 #ifdef _WIN32
             ::shutdown(client, SD_SEND);
