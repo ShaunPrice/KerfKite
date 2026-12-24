@@ -254,6 +254,19 @@ void holding_tabs() {
     QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     static_cast<QObject *>(b.canvas())->event(&escape);
     CHECK(!b.canvas()->tool() && !escape.isAccepted());  // the window hears it as well: there it stops a job
+    // Delete while a marker is held: what was held is gone, and the mouse then moves nothing.
+    b.choose("tabPlacement", "count");
+    b.number("tabCount", 1);
+    b.press("placeTabs");
+    CHECK(b.until([&] { return b.canvas()->tool() != nullptr; }));
+    const double side = b.document().bounds(0)[3] + 1;
+    b.mouse(QEvent::MouseButtonPress, b.canvas()->to_screen(30, side), Qt::LeftButton, Qt::LeftButton);
+    CHECK(b.words("tab-map-info").startsWith("2 tabs"));
+    for (int i = 0; i < 2; ++i) QApplication::sendEvent(b.canvas(), &erase);
+    b.mouse(QEvent::MouseMove, b.canvas()->to_screen(45, side), Qt::NoButton, Qt::LeftButton);
+    b.mouse(QEvent::MouseButtonRelease, b.canvas()->to_screen(45, side), Qt::LeftButton, Qt::NoButton);
+    CHECK(b.words("tab-map-info").startsWith("0 tabs") && !b.button("tab-keep")->isEnabled());
+    b.press("tab-cancel");
     b.press("removeHoldingTabs");
     CHECK(!b.own().contains("tabs"));
     b.press("clearOperation");
