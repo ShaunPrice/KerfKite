@@ -167,6 +167,31 @@ class TilingTests(unittest.TestCase):
         self.assertTrue(down)
         self.assertEqual({line.split()[-1] for line in down}, {'F200.0'})
 
+    def test_drilled_holes_are_in_their_tiles(self):
+        # A contour in the first tile, and holes drilled by the same cutter there, further out than any contour, and
+        # in two pecks. A hole is no length of cutting, and was left out with its tile.
+        settings = dict(
+            mode='router', protocol='grbl', width=600, height=300, feed=900, plunge=200, power=12000, safe=5, depth=1.5, step=1.5,
+            tool_diameter=3, tool_shape='flat',
+        )  # fmt: skip
+        holes = [[50, 50], [350, 60], [450, 200]]
+        drill = dict(operation='drill', drill_peck=1, paths=[[p, p] for p in holes])
+        job = generate({**settings, 'operations': [dict(operation='line', paths=[[[20, 20], [80, 20]]]), drill]})
+        for lines, count in ((job['lines'], 1), (generate({**settings, **drill})['lines'], 0)):
+            answer = call('tile', {'lines': lines, 'tile_width': 200, 'tile_height': 150})
+            self.assertEqual([(t['column'], t['row'], t['holes']) for t in answer['tiles']], [(0, 0, 1), (1, 0, 1), (2, 1, 1)])
+            self.assertEqual([round(t['cut_length']) for t in answer['tiles']], [60 * count, 0, 0])
+            for tile, (x, y) in zip(answer['tiles'], holes):
+                ox, oy = tile['origin']
+                at = tile['lines'].index(f'G0 X{x - ox:.3f} Y{y - oy:.3f}')
+                self.assertEqual(
+                    tile['lines'][at + 1 : at + 5], ['G1 Z-1.000 F200.0', 'G0 Z5.000', 'G1 Z-1.500 F200.0', 'G0 Z5.000']
+                )
+        # Where a cut starts on a tile's edge and runs out of it, the tile has no hole and no cutting.
+        out = self.job(paths=[[[200, 50], [300, 50]]], path_depths=None)
+        answer = call('tile', {'lines': out['lines'], 'tile_width': 200, 'tile_height': 150})
+        self.assertEqual([(t['column'], t['holes']) for t in answer['tiles']], [(1, 0)])
+
     def test_what_cannot_be_tiled_is_refused_with_its_line(self):
         lines = self.job()['lines']
         bad = lambda extra, **more: call(

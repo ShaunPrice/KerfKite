@@ -17,8 +17,10 @@ std::string number_at(const Json &list, size_t i) { return plain(list.at(i).get<
 std::string tile_file(const Json &tile) { return "tile-column" + std::to_string(place(tile, "column")) + "-row" + std::to_string(place(tile, "row")) + ".nc"; }
 
 std::string tile_label(const Json &tile) {
+    const double holes = number(tile, "holes");
     return "Column " + std::to_string(place(tile, "column")) + ", row " + std::to_string(place(tile, "row")) + " · from X" + number_at(tile.at("origin"), 0) +
-           " Y" + number_at(tile.at("origin"), 1) + " · " + fixed(number(tile, "cut_length"), 0) + " mm of cutting";
+           " Y" + number_at(tile.at("origin"), 1) + " · " + fixed(number(tile, "cut_length"), 0) + " mm of cutting" +
+           (holes != 0 ? " and " + plain(holes) + " hole" + (holes == 1 ? "" : "s") : "");
 }
 
 std::string tiles_state(const Json &plan) {

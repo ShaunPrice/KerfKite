@@ -410,7 +410,8 @@ bool clip(double x0, double y0, double x1, double y1, const double box[4], doubl
 struct Tile {
     size_t column = 0, row = 0;
     std::vector<std::string> lines;
-    double cut = 0;  // millimetres of cutting moves inside the tile
+    double cut = 0;    // millimetres of cutting moves inside the tile
+    size_t holes = 0;  // places where the tool goes down and up again without a cut across: drilled holes
 };
 
 // One tile's program: the job's own lines, with every cutting move kept only where it lies in the tile and moved
@@ -420,6 +421,8 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
     std::vector<std::string> &out = tile.lines;
     bool have_xy = false, have_z = false, have_clear = false, there = false;  // there: the tool is at the programmed XY
     bool down = false;  // the tool has been fed down since it was last at the clearance height
+    bool drilled = false;  // it was fed down in the tile and has not cut across since
+    double hole_x = 0, hole_y = 0;
     double px = 0, py = 0, pz = 0, clear = 0;
     std::string plunge_feed = plunge > 0 ? " F" + fixed3(plunge).substr(0, fixed3(plunge).size() - 2) : std::string();
     std::string last_feed;
@@ -470,6 +473,9 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
                 clear = z;
                 have_clear = true;
                 down = false;
+                // A hole is drilled in as many pecks as it takes, one after another at the one place.
+                if (drilled && (!tile.holes || px != hole_x || py != hole_y)) ++tile.holes, hole_x = px, hole_y = py;
+                drilled = false;
                 out.push_back(text);
             } else {
                 if (!have_clear || pz < clear - EDGE) throw refuse(index, text, "a rapid across the work below the clearance height");
@@ -491,9 +497,11 @@ void tile_program(const std::vector<std::string> &lines, const double box[4], do
                 }
                 out.push_back("G1 Z" + fixed3(z) + feed);
                 down = true;
+                if (z < pz) drilled = true;
             }
         } else {
             if (!have_xy || !have_z || !have_clear) throw refuse(index, text, "a cut before the start position, height and clearance are set");
+            if (x != px || y != py) drilled = false;
             double enter = 0, leave = 1;
             if (clip(px, py, x, y, box, enter, leave)) {
                 const double ex = px + (x - px) * enter, ey = py + (y - py) * enter, ez = pz + (z - pz) * enter;
@@ -627,7 +635,7 @@ void tile_laser_program(const std::vector<std::string> &lines, const double box[
 
 // {"lines": [...], "tile_width", "tile_height", optionally "plunge" (the feed for coming back down into a cut;
 // by default the feed of the job's own plunges)} -> {"columns", "rows", "bounds", "tile_width", "tile_height",
-// "tiles": [{"column", "row", "origin": [x, y], "lines": [...], "cut_length"}, ...]}: one program for each tile
+// "tiles": [{"column", "row", "origin": [x, y], "lines": [...], "cut_length", "holes"}, ...]}: one program for each tile
 // that has cutting in it, row by row from the origin, each with its own corner as X0 Y0.
 json tile_request(const json &request) {
     if (!request.is_object()) throw ValueError("The tiling request must be an object");
@@ -664,12 +672,12 @@ json tile_request(const json &request) {
             if (text.empty() || text[0] == '(' || text[0] == ';' || text == "%" || !words(text, line)) continue;
             if (line[0].letter != 'G' || (line[0].value != 0 && line[0].value != 1)) continue;
             const double fx = x, fy = y;
-            bool moved = false;
+            bool moved = false;  // or, for a cutting move, a drilled hole: down at the place where the tool stands
             for (size_t k = 1; k < line.size(); ++k) {
                 if (line[k].letter == 'X') { x = line[k].value; moved = true; }
                 if (line[k].letter == 'Y') { y = line[k].value; moved = true; }
             }
-            if (line[0].value == 1 && placed && moved) {
+            if (line[0].value == 1 && placed) {
                 const double xs[2] = {fx, x}, ys[2] = {fy, y};
                 for (int k = 0; k < 2; ++k) {
                     bounds[0] = any ? std::min(bounds[0], xs[k]) : xs[k];
@@ -697,8 +705,8 @@ json tile_request(const json &request) {
             const double box[4] = {x0, y0, x0 + width, y0 + height};
             if (laser) tile_laser_program(program, box, tile);
             else tile_program(program, box, plunge, tile);
-            if (tile.cut <= EDGE) continue;
-            tiles.push_back(json{{"column", column}, {"row", row}, {"origin", json::array({x0, y0})}, {"lines", tile.lines}, {"cut_length", tile.cut}});
+            if (tile.cut <= EDGE && !tile.holes) continue;
+            tiles.push_back(json{{"column", column}, {"row", row}, {"origin", json::array({x0, y0})}, {"lines", tile.lines}, {"cut_length", tile.cut}, {"holes", tile.holes}});
         }
     return json{{"columns", columns},
                 {"rows", rows},

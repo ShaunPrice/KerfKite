@@ -294,7 +294,7 @@ test('tiles, clearance and the simulated stock',{skip:none},async()=>{
   const state=vm.runInNewContext("`"+line("$('tileState').textContent=`",";\n for("),{plan});
   assert.equal(ask([['tiles.state',[plan]]])[0].value,state);
   assert.equal(ask([['tiles.state',[null]]])[0].value,'No tiles yet');
-  for(const tile of plan.tiles){
+  for(const tile of [...plan.tiles,{...plan.tiles[0],holes:1},{...plan.tiles[0],holes:3}]){
     assert.equal(ask([['tiles.label',[tile]]])[0].value,vm.runInNewContext(line('label.textContent=',';'),{tile}));
     assert.equal(ask([['tiles.file',[tile]]])[0].value,vm.runInNewContext(line('const name=tile=>',';'),{tile}));
   }
