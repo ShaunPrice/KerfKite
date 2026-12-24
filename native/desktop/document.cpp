@@ -5,6 +5,7 @@
 #include <limits>
 #include <set>
 
+#include "drawing/core/geometry.hpp"
 #include "drawing/core/layers.hpp"
 #include "drawing/core/layout.hpp"
 #include "kerfkite/errors.hpp"
@@ -86,6 +87,19 @@ void check_objects(const Json &objects) {
     if (paths > 3000 || points > 100000) refuse("This project is larger than Studio opens: 3000 outlines and 100000 points.");
 }
 
+// Numbers written as text, by a script perhaps, are read as the web editor's fields read them. What is no number at all is
+// said now: it would stop every later look at the job, and the project could no more be saved.
+void read_numbers(Json &settings) {
+    static const Json known = defaults();
+    for (const auto &item : known.items()) {
+        const Json *given = member(settings, item.key().c_str());
+        if (!given || !item.value().is_number() || (given->is_number() && std::isfinite(given->get<double>()))) continue;
+        const double value = as_number(*given);
+        if (!std::isfinite(value)) throw ValueError("This project's setting \"" + item.key() + "\" is not a number.");
+        settings[item.key()] = number_json(value);
+    }
+}
+
 double distance_to(const Json &a, const Json &b, double x, double y) {
     const double ax = a.at(0).get<double>(), ay = a.at(1).get<double>(), dx = b.at(0).get<double>() - ax, dy = b.at(1).get<double>() - ay;
     const double length = dx * dx + dy * dy, t = length > 0 ? std::max(0.0, std::min(1.0, ((x - ax) * dx + (y - ay) * dy) / length)) : 0;
@@ -125,6 +139,12 @@ void Document::load(const std::string &text) {
     State next{*objects, defaults(), extras ? *extras : Json::object()};
     if (settings)
         for (const auto &item : settings->items()) next.settings[item.key()] = item.value();
+    read_numbers(next.settings);
+    for (Json &object : next.objects)
+        if (member(object, "operationSettings")) read_numbers(object["operationSettings"]);
+    if (const Json *rows = member(next.extras, "designLayers"); rows && rows->is_array())
+        for (Json &row : next.extras["designLayers"])
+            if (member(row, "settings")) read_numbers(row["settings"]);
     for (const char *key : kJob) next.settings.erase(key);  // made from the drawing each time
     std::swap(state_, next);
     try {
