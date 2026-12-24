@@ -2,6 +2,7 @@
 #include <QLineEdit>
 #include <QToolButton>
 #include <cmath>
+#include <set>
 
 #include "../../canvas.hpp"
 #include "../core/layers.hpp"
@@ -192,11 +193,13 @@ private:
         editor_.act([&] {
             const Json own = object(), rows = editor_.document().layers();
             editor_.document().edit([&](Document::Parts &parts) {
+                // The controller and its work area are the project's: an object can still have those of the machine it was set up for.
+                static const std::set<std::string> machine = {"protocol", "width", "height", "dwell_units"};
                 const Json *mine = member(own, "operationSettings");
                 for (const Json *from : {&layer_of(own, rows).at("settings"), mine})
                     if (from && from->is_object())
                         for (const auto &item : from->items())
-                            if (parts.settings.contains(item.key())) parts.settings[item.key()] = item.value();
+                            if (parts.settings.contains(item.key()) && !machine.count(item.key())) parts.settings[item.key()] = item.value();
             });
         });
         open_tab("tab_cam");

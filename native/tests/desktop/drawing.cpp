@@ -504,6 +504,13 @@ void layers_and_properties() {
     CHECK(b.find<QLabel>("propertyMachining")->text() == "pocket · feed 77 mm/min · router");
     b.press("propertyCAM");
     CHECK(d.number("feed") == 77 && d.setting("operation") == Json("pocket"));
+    // Set up for another machine: the work area stays this one's, and assigning the settings again puts the object right.
+    b.press("assignOperation");
+    b.editor().act([&] { d.set("width", 200), d.set("protocol", "fluidnc"), d.set("feed", 500); });
+    b.press("propertyCAM");
+    CHECK(d.number("width") == 200 && d.setting("protocol") == Json("fluidnc") && d.number("feed") == 77);
+    b.press("assignOperation");
+    CHECK(d.objects().at(0).at("operationSettings").at("width") == Json(200) && d.objects().at(0).at("operationSettings").at("protocol") == Json("fluidnc"));
 }
 
 // Lettering has depths too, but the same one everywhere unless it is tilted.
