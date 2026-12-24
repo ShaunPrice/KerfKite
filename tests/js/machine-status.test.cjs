@@ -66,9 +66,7 @@ test('A controller that has not told its settings yet is offered only the stop',
 function connected(change={}){
   const machine={connected:true,simulated:true,protocol:'grbl',active:false,error:null,state:'Idle',position_lost:false,stops:0,work_position:{x:1,y:2,z:3},...change},sent=[];
   const page=new Page({server:(path,body)=>{
-    if(path==='session')return {token:'t',phone_arm_challenge:true,advanced_cam:true,holding_tabs:true,laser_patterns:true,router_entries:true,depth_paths:true};
-    if(path==='profiles')return [{id:'one',name:'One',width:300,height:200,firmware:'x'}];
-    if(path==='ports')return [];
+    if(['session','profiles','ports'].includes(path))return;
     if(path==='status')return page.status?page.status():machine;
     sent.push([path,body]);
     if(path==='generate')return {lines:['G21','M5'],segments:[[0,0,1,1,-1,null,-1]],cut_length:1,cut_minutes:1,warnings:[],mode:'router',bounds:[0,0,1,1]};

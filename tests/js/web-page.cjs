@@ -2,6 +2,10 @@
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const web=path.join(__dirname,'..','..','studio','static'),read=name=>fs.readFileSync(path.join(web,name),'utf8'),clone=value=>JSON.parse(JSON.stringify(value));
 
+// What the server answers at the start, unless a test's own does.
+const START={session:{token:'t',phone_arm_challenge:true,advanced_cam:true,holding_tabs:true,laser_patterns:true,router_entries:true,depth_paths:true},
+  profiles:[{id:'one',name:'One',width:300,height:200,firmware:'x'}],ports:[]};
+
 class Element{
   constructor(page,tag,attributes={}){this.page=page;this.localName=tag;this.attributes=attributes;this.children=[];this.style={};this.dataset={};this.listeners={};this.hidden='hidden' in attributes;this.disabled='disabled' in attributes;
     this.value=attributes.value??'';this.type=attributes.type??'';this.checked='checked' in attributes;this.textContent='';this.firstChild={textContent:''};this.isConnected=true;this.classList={add(){},remove(){},toggle(){}};}
@@ -21,8 +25,8 @@ class Page{
     this.context=vm.createContext({console,structuredClone,crypto,URL,setTimeout:(run,ms)=>{this.timers.push({run,ms});},clearTimeout(){},AbortSignal,requestAnimationFrame(){},cancelAnimationFrame(){},localStorage:{getItem:()=>null,setItem(){}},
       location:server?{protocol:'http:',href:'http://127.0.0.1/index.html'}:{protocol:'file:',href:'file:///index.html'},Event:class{constructor(type){this.type=type;}},Option:function(label,value){return {label,value};},confirm:()=>true,prompt:()=>null,fetch:async(url,{body,signal}={})=>{
         if(!server)throw Error('no server');
-        const over=signal&&new Promise((_,no)=>signal.addEventListener('abort',()=>no(signal.reason))),answer=Promise.resolve().then(()=>server(url.slice(5),body&&JSON.parse(body)))
-          .then(value=>{const sent=clone(value??{});return {ok:true,json:async()=>sent};},e=>({ok:false,json:async()=>({error:e.message})}));
+        const over=signal&&new Promise((_,no)=>signal.addEventListener('abort',()=>no(signal.reason))),path=url.slice(5),answer=Promise.resolve().then(()=>server(path,body&&JSON.parse(body)))
+          .then(value=>{const sent=clone(value??START[path]??{});return {ok:true,json:async()=>sent};},e=>({ok:false,json:async()=>({error:e.message})}));
         return over?Promise.race([over,answer]):answer;},
       addEventListener(type,run){(listeners[type]??=[]).push(run);},dispatchEvent(event){for(const run of listeners[event.type]??[])run(event);},
       ResizeObserver:class{observe(){}},document:{getElementById:$,createElement:tag=>new Element(this,tag),createElementNS:(_,tag)=>new Element(this,tag),createTextNode:text=>text,querySelector:()=>new Element(this,'x'),

@@ -241,7 +241,7 @@ host.append(panel);
 const task=root.task||(fn=>fn);
 const toolRadius=()=>Number($('tool_diameter')?.value)/2||1.5875;
 const syncTool=()=>{$('dogboneRadius').value=Math.ceil((toolRadius()+.05)*100-1e-9)/100;$('inlayTool').value=Number($('tool_diameter')?.value)||3.175;};
-syncTool();$('tool_diameter')?.addEventListener('change',syncTool);root.addEventListener('cnc-project-loaded',syncTool);
+follow('tool_diameter',syncTool);root.addEventListener('cnc-project-loaded',syncTool);
 const closed=path=>path.length>3&&Math.abs(path[0][0]-path.at(-1)[0])<1e-6&&Math.abs(path[0][1]-path.at(-1)[1])<1e-6;
 $('dogboneApply').onclick=task(()=>{
  const o=selectedObject(),radius=Number($('dogboneRadius').value);

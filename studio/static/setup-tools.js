@@ -123,7 +123,7 @@ const settle=async()=>{for(;;){await new Promise(r=>setTimeout(r,300));const sta
 
 // ---- touch plate ----
 const syncTool=()=>{$('setupProbeTool').value=Number($('tool_diameter')?.value)||3.175;};
-syncTool();$('tool_diameter')?.addEventListener('change',syncTool);
+follow('tool_diameter',syncTool);
 $('setupProbeAxes').onchange=()=>{$('setupProbeCorner').hidden=$('setupProbeAxes').value!=='xyz';};
 $('setupProbeRun').onclick=task(async()=>{
  if(!$('setupProbeConfirmed').checked)throw Error('Confirm the plate setup first');
