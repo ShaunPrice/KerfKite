@@ -248,8 +248,9 @@ void Canvas::paint_still(QPainter &painter) const {
     for (const double next : {5.0, 10.0, 50.0, 100.0, 500.0})
         if (step * scale_ < 12) step = next;
     painter.setPen(QPen(QColor("#dfe8ec"), 1));
-    for (double x = step; x < width; x += step) painter.drawLine(to_screen(x, 0), to_screen(x, height));
-    for (double y = step; y < height; y += step) painter.drawLine(to_screen(0, y), to_screen(width, y));
+    // To the 2000 mm Studio works with: a file may give any size of bed.
+    for (double x = step; x < std::min(width, 2000.0); x += step) painter.drawLine(to_screen(x, 0), to_screen(x, height));
+    for (double y = step; y < std::min(height, 2000.0); y += step) painter.drawLine(to_screen(0, y), to_screen(width, y));
     painter.setPen(QPen(QColor("#8fa3ad"), 1));
     painter.drawRect(stock);
     painter.setPen(QColor("#5a6b74"));
