@@ -171,7 +171,7 @@
     if(!profile.modes.includes(pen?'router':mode))fail(profile.name+' dynamic laser export is not implemented');  // a pen is checked as a router, which every profile has
 
     const width=value(p,'width',undefined,1,2000),height=value(p,'height',undefined,1,2000),feed=value(p,'feed',undefined,1,10000),power=value(p,'power',undefined,1,100000);
-    const safe=value(p,'safe',5,.1,100),step=value(p,'step',.5,.01,10),plunge=value(p,'plunge',100,1,1000),passes=value(p,'passes',1,1,100);
+    const safe=value(p,'safe',5,.1,100),step=value(p,'step',.5,.01,p.path_depths==null?10:50),plunge=value(p,'plunge',100,1,1000),passes=value(p,'passes',1,1,100);
     let depth=value(p,'depth',1,.01,50);
     if(!Number.isInteger(passes)) fail('Passes must be a whole number');
     if(!Array.isArray(p.paths) || p.paths.length<1 || p.paths.length>3000) fail('Add between 1 and 3000 paths');

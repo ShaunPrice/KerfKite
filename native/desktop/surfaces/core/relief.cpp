@@ -132,7 +132,8 @@ Change add_roughing(const Drawing &drawing, const std::string &file, const Json 
     settings["operation"] = "line";
     settings["tool_diameter"] = ask.tool;
     settings["stepover"] = ask.stepover;
-    settings["depth"] = settings["step"] = rounded(-lowest, 3);
+    // Rounded up: a step a hair under the deepest pass would cut every pass twice.
+    settings["depth"] = settings["step"] = std::max(.01, std::ceil(-lowest * 1000 - 1e-6) / 1000);
     settings["tool_id"] = numbers.next();
     settings["tool_name"] = "Roughing · " + plain(ask.tool) + " mm flat";
     settings["tool_shape"] = "flat";

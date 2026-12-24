@@ -27,6 +27,8 @@ $('makeRoughing').onclick=task(async()=>{
  const [bx,by,mx,my]=bounds(result.paths);
  if(bx<0||by<0||mx>Number($('width').value)||my>Number($('height').value))throw Error('The roughing passes exceed the work area.');
  const settings=editorSettings();
+ // Rounded up: a step a hair under the deepest pass would cut every pass twice.
+ const whole=Math.max(.01,Math.ceil(-result.lowest*1000-1e-6)/1000);
  // The passes carry their own levels, so the job takes each in one go: its step down is the whole depth.
  // Roughing and finishing use different cutters, so each is a stage of its own: both carry a tool identity
  // for Manual tool changes. A finishing relief that already has one keeps it.
@@ -34,7 +36,7 @@ $('makeRoughing').onclick=task(async()=>{
  const taken=new Set(objects.map(o=>o.operationSettings?.tool_id).filter(Number.isInteger));
  const free=()=>{let id=1;while(taken.has(id))id++;taken.add(id);return id;};
  const object={designLayerId:window.CNCDesignLayers?.activeId?.()||'default',name:(adaptive?'Relief roughing (adaptive) · ':'Relief roughing · ')+file.name,paths:result.paths,depths:result.path_depths,
-   operationSettings:{...settings,mode:'router',operation:'line',tool_diameter:tool,stepover,depth:Number((-result.lowest).toFixed(3)),step:Number((-result.lowest).toFixed(3)),tool_id:free(),tool_name:`Roughing · ${tool} mm flat`,tool_shape:'flat'}};
+   operationSettings:{...settings,mode:'router',operation:'line',tool_diameter:tool,stepover,depth:whole,step:whole,tool_id:free(),tool_name:`Roughing · ${tool} mm flat`,tool_shape:'flat'}};
  const next=objects.slice();
  if(finishing>=0&&!Number.isInteger(next[finishing].operationSettings?.tool_id)){
    const shape=next[finishing].surface?.tool_shape==='flat'?'flat':'ball',diameter=next[finishing].surface?.tool_diameter||settings.tool_diameter;

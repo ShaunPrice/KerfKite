@@ -209,7 +209,9 @@ test('roughing: the request, both strategies, the tool numbers, and the same pro
   const finish=(change={})=>({name:'Relief · pyramid.stl',paths:[[[20,20],[90,20]]],depths:[[-1,-2]],surface:{tool_shape:'ball',tool_diameter:3.175},...change});
   const cases=[[{},[]],[{},[{name:'a',paths:[rectangle(0,0,9,9)],operationSettings:{tool_id:1}},finish(),{name:'b',paths:[rectangle(0,0,9,9)]}]],
     [{roughStrategy:'adaptive'},[finish({operationSettings:{feed:90,tool_id:7}})]],[{roughStrategy:'adaptive',roughStepover:1.2,roughTool:3},[finish({surface:{tool_shape:'flat'},operationSettings:{feed:90,tool_id:'x'}})]],
-    [{roughStepover:9},[]],[{roughTool:.05},[]],[{roughStrategy:'adaptive',roughStepover:.3},[]],[{roughStep:.75,roughAllowance:0},[finish()]],[{},[],{width:90}]];
+    [{roughStepover:9},[]],[{roughTool:.05},[]],[{roughStrategy:'adaptive',roughStepover:.3},[]],[{roughStep:.75,roughAllowance:0},[finish()]],[{},[],{width:90}],
+    // Deeper than 10 mm, and a deepest pass that is not a whole number of thousandths.
+    [{reliefDepth:19},[]],[{reliefDepth:7.6543,roughAllowance:.3},[]]];
   for(const [change,objects,settings={}] of cases){
     const fields={...place,reliefDepth:8,...rough,...change},given={file,fields,objects,layer:pick(['default','oak']),settings:{mode:'laser',feed:700,...settings}};
     const run=await press(['advanced-editor.js','relief-roughing.js'],'makeRoughing',given),[relief]=ask([['relief.request',[drawing(given),fields,model]]]),[request]=ask([['relief.roughingRequest',[relief.value,fields]]]);
@@ -219,6 +221,8 @@ test('roughing: the request, both strategies, the tool numbers, and the same pro
     if(!made)continue;
     const only=list=>list.filter(o=>o.name.startsWith('Relief roughing')),[want,got]=await programs(only(run.objects),only(made.objects),{...given.settings,...made.settings});
     assert.ok(want.length>100);assert.deepEqual(got,want);
+    // Each pass carries its level and is cut once.
+    assert.equal(want.filter(line=>line.startsWith('G1 Z')).length,only(run.objects).reduce((n,o)=>n+o.paths.length,0));
   }
 });
 

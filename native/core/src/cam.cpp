@@ -98,7 +98,14 @@ Job single(const json &project) {
     const double power = number(get(project, "power"), "Power / RPM", 1, 100000, "1", "100000");
     const double safe = setting(project, "safe", 5, "Clearance Z", 0.1, 100, "0.1", "100");
     double depth = setting(project, "depth", 1, "Cut depth", 0.01, 50, "0.01", "50");
-    const double step = setting(project, "step", 0.5, "Step down", 0.01, 10, "0.01", "10");
+    // Paths with depths of their own can carry their levels already, as the roughing of a relief does, and are then
+    // cut in one go: a step as deep as the whole cut.
+    const bool own_depths = !none(get(project, "path_depths"));
+    const json *step_value = get(project, "step");
+    double asked = 0;
+    if (own_depths && step_value && (plain_number(*step_value, asked) || (step_value->is_string() && float_from_text(step_value->get_ref<const std::string &>(), asked))) && asked > 10)
+        own_rule("a step down of more than 10 mm for paths with their own depths");
+    const double step = setting(project, "step", 0.5, "Step down", 0.01, own_depths ? 50 : 10, "0.01", own_depths ? "50" : "10");
     const double plunge = setting(project, "plunge", 100, "Plunge feed", 1, 1000, "1", "1000");
     const double passes = setting(project, "passes", 1, "Passes", 1, 100, "1", "100");
     if (passes != std::floor(passes)) throw ValueError("Passes must be a whole number");
