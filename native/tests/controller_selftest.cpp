@@ -172,6 +172,55 @@ public:
 using GrblBench = Bench<emulated::Grbl, emulated::GrblSetup>;
 using MarlinBench = Bench<emulated::Marlin, emulated::MarlinSetup>;
 
+// The cable pulled out in the middle of a job. The controller has its own power: it carries out what it holds, and nobody
+// has turned the spindle off.
+template <typename Firmware> struct Unplugged {
+    struct Cable : emulated::EmulatedLink {
+        Cable(Unplugged &from) : EmulatedLink(from.firmware, 0.01), out(from.out) {}
+        void write(const std::string &bytes) override {
+            if (dead |= out) throw std::runtime_error("write failed: Input/output error");
+            EmulatedLink::write(bytes);
+        }
+        std::string readline(size_t limit) override {
+            if (dead |= out) throw std::runtime_error("device disconnected");
+            return EmulatedLink::readline(limit);
+        }
+        std::atomic<bool> &out;
+        bool dead = false;  // and stays so: the port that comes back is another
+    };
+    template <typename Setup> explicit Unplugged(Setup setup) : firmware(clock, setup) {
+        MachineOptions options;
+        options.open = [this](const std::string &) { return std::make_unique<Cable>(*this); };
+        options.ports = [] { return std::vector<PortInfo>{{"FAKE", "emulated firmware"}}; };
+        options.clock = [this] { return clock.now.load(); };
+        options.wait = [] { return false; };
+        machine = std::is_same<Firmware, emulated::Marlin>::value ? marlin_machine(options) : grbl_machine(options, {"$I"});
+    }
+    bool until(const std::function<bool(const Json &)> &done) {
+        for (int i = 0; i < 5000 && !done(machine->status()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return done(machine->status());
+    }
+    bool ready() {
+        return until([](const Json &state) { return state.at("ready") == Json(true); });
+    }
+    // Pulls the cable once the controller holds moves, and puts it back at once.
+    void pull(const std::vector<std::string> &lines) {
+        machine->connect("FAKE");
+        CHECK(ready());
+        machine->start(lines);
+        CHECK(until([&](const Json &) { return firmware.moved > 0.5; }) && firmware.spindle);
+        out = true;
+        CHECK(until([](const Json &state) { return state.at("connected") == Json(false); }));
+        CHECK(firmware.spindle && !machine->status().at("error").is_null());
+        out = false;
+        machine->connect("FAKE");
+    }
+    emulated::Clock clock;
+    Firmware firmware;
+    std::atomic<bool> out{false};
+    std::unique_ptr<Machine> machine;
+};
+
 std::string point(double x, double y) {
     char out[60];
     std::snprintf(out, sizeof out, "G1 X%.3f Y%.3f", x, y);
@@ -1166,41 +1215,32 @@ void marlin_touch_plate() {
 void switched_off() {
     // A controller with a USB port of its own, switched off and on between two connections: nobody hears its banner, and
     // it counts from where it stands. One that kept its power still knows where it is.
-    for (const bool off : {true, false}) {
-        emulated::Clock clock;
-        auto firmware = std::make_unique<emulated::Grbl>(clock, emulated::GrblSetup());
-        MachineOptions options;
-        options.open = [&](const std::string &) { return std::make_unique<emulated::EmulatedLink>(*firmware, 0.01); };
-        options.ports = [] { return std::vector<PortInfo>{{"FAKE", "emulated firmware"}}; };
-        options.clock = [&] { return clock.now.load(); };
-        options.wait = [] { return false; };
-        const auto machine = grbl_machine(options, {"$I"});
-        const auto until = [&](const std::function<bool(const Json &)> &done) {
-            for (int i = 0; i < 5000 && !done(machine->status()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            return done(machine->status());
-        };
-        const auto connected = [&] {
-            machine->connect("FAKE");
-            return until([](const Json &state) { return state.at("ready") == Json(true); });
-        };
+    for (const char *how : {"kept", "off", "off, and stopped", "in a job"}) {
+        const bool stopped = std::string(how) == "off, and stopped", job = std::string(how) == "in a job";
+        Unplugged<emulated::Grbl> b{emulated::GrblSetup()};
         const auto does = [&](const std::vector<std::string> &lines) {
-            machine->start(lines);
-            return until([](const Json &state) { return state.at("active") == Json(false); });
+            b.machine->start(lines);
+            return b.until([](const Json &state) { return state.at("active") == Json(false); });
         };
-        CHECK(connected() && does({"G0 X30 Y20", "G10 L20 P1 X0 Y0 Z0", "G0 X5"}));
-        CHECK(machine->status().at("position_lost") == Json(false));
-        machine->disconnect();
-        if (off) {
-            const double origin[3] = {firmware->offset[0], firmware->offset[1], firmware->offset[2]};
-            firmware = std::make_unique<emulated::Grbl>(clock, emulated::GrblSetup());
-            for (int k = 0; k < 3; ++k) firmware->offset[k] = origin[k];
-            firmware->pause(1);
-            while (!firmware->readline(0.01).empty()) {
-            }
+        b.machine->connect("FAKE");
+        CHECK(b.ready());
+        if (!job) CHECK(does({"G0 X30 Y20"}));
+        CHECK(does({"G10 L20 P1 X0 Y0 Z0"}) && b.machine->status().at("position_lost") == Json(false));
+        if (job) b.machine->start({"G4 P1000", "G0 X5"});  // the last it says is that it has not moved
+        else CHECK(does({"G0 X5"}));
+        b.out = true;
+        CHECK(b.until([](const Json &state) { return state.at("connected") == Json(false); }));
+        if (std::string(how) != "kept") b.firmware.lose_power();
+        b.out = false;
+        b.machine->connect("FAKE");
+        if (stopped) {
+            b.machine->command("reset", Json::object());
+            CHECK(b.until([](const Json &state) { return state.at("recoverable") == Json(true); }));
+            b.machine->command("unlock", Json::object());
         }
-        CHECK(connected());
-        CHECK(machine->status().at("position_lost") == Json(off));
-        machine->disconnect();
+        CHECK(b.ready());
+        CHECK(b.machine->status().at("position_lost") == Json(std::string(how) != "kept"));
+        CHECK(b.firmware.zero_holds() == (std::string(how) == "kept"));
     }
 }
 
@@ -1583,55 +1623,6 @@ void left_turning() {
     CHECK(!m.firmware.spindle && !m.firmware.killed);
 }
 
-// The cable pulled out in the middle of a job. The controller has its own power: it carries out what it holds, and nobody
-// has turned the spindle off.
-template <typename Firmware> struct Unplugged {
-    struct Cable : emulated::EmulatedLink {
-        Cable(Unplugged &from) : EmulatedLink(from.firmware, 0.01), out(from.out) {}
-        void write(const std::string &bytes) override {
-            if (dead |= out) throw std::runtime_error("write failed: Input/output error");
-            EmulatedLink::write(bytes);
-        }
-        std::string readline(size_t limit) override {
-            if (dead |= out) throw std::runtime_error("device disconnected");
-            return EmulatedLink::readline(limit);
-        }
-        std::atomic<bool> &out;
-        bool dead = false;  // and stays so: the port that comes back is another
-    };
-    template <typename Setup> explicit Unplugged(Setup setup) : firmware(clock, setup) {
-        MachineOptions options;
-        options.open = [this](const std::string &) { return std::make_unique<Cable>(*this); };
-        options.ports = [] { return std::vector<PortInfo>{{"FAKE", "emulated firmware"}}; };
-        options.clock = [this] { return clock.now.load(); };
-        options.wait = [] { return false; };
-        machine = std::is_same<Firmware, emulated::Marlin>::value ? marlin_machine(options) : grbl_machine(options, {"$I"});
-    }
-    bool until(const std::function<bool(const Json &)> &done) {
-        for (int i = 0; i < 5000 && !done(machine->status()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        return done(machine->status());
-    }
-    bool ready() {
-        return until([](const Json &state) { return state.at("ready") == Json(true); });
-    }
-    // Pulls the cable once the controller holds moves, and puts it back at once.
-    void pull(const std::vector<std::string> &lines) {
-        machine->connect("FAKE");
-        CHECK(ready());
-        machine->start(lines);
-        CHECK(until([&](const Json &) { return firmware.moved > 0.5; }) && firmware.spindle);
-        out = true;
-        CHECK(until([](const Json &state) { return state.at("connected") == Json(false); }));
-        CHECK(firmware.spindle && !machine->status().at("error").is_null());
-        out = false;
-        machine->connect("FAKE");
-    }
-    emulated::Clock clock;
-    Firmware firmware;
-    std::atomic<bool> out{false};
-    std::unique_ptr<Machine> machine;
-};
-
 void cable_pulled() {
     std::vector<std::string> lines = {"G90", "M3 S1000", "G1 F600"};
     for (int i = 0; i < 4000; ++i) lines.push_back(i % 2 ? "G1 X0" : "G1 X20");
@@ -1786,8 +1777,8 @@ void noisy_line() {
 // ---- in any order ---------------------------------------------------------------------------------------------
 
 // Random jobs and commands at random moments, against what has to hold whatever happens: a job is carried out as it is
-// or not at all from where it was stopped, nothing moves or turns after a stop or a fault, and a job that is said to
-// have ended has ended.
+// or not at all from where it was stopped, nothing moves or turns after a stop or a fault, a job that is said to have
+// ended has ended, and work zero is where it was set unless it is asked for again.
 void any_order(unsigned seed) {
     std::mt19937 random(seed);
     const auto below = [&](int n) { return static_cast<int>(random() % static_cast<unsigned>(n)); };
@@ -1806,7 +1797,7 @@ void any_order(unsigned seed) {
     bool trouble = false;  // something has happened that may stop a job
     const auto wrong = [&](const char *what) {
         ++failures;
-        std::fprintf(stderr, "any_order(%u): %s after%s\n", seed, what, did.substr(did.size() > 300 ? did.size() - 300 : 0).c_str());
+        std::fprintf(stderr, "any_order(%u): %s after%s\n", seed, what, did.substr(did.size() > 900 ? did.size() - 900 : 0).c_str());
         {
             Json now = b.status();
             std::fprintf(stderr, "   firmware %s spindle %d executed %zu+%zu job %zu\n   ", b.firmware.state().c_str(), int(b.firmware.spindle), from, b.firmware.executed.size() - from, job.size());
@@ -1851,6 +1842,9 @@ void any_order(unsigned seed) {
                 const double stood = b.firmware.moved;
                 b.pass(0.2);
                 if (b.firmware.moved != stood && text(b.status().at("state")) == "Hold") wrong("moving in a hold");
+            } else if (text(now.at("state")) == "Idle" && now.at("active") == Json(false) && now.at("ready") == Json(true) && now.at("position_lost") == Json(false) && !b.firmware.zero_holds()) {
+                b.pass(0.5);  // what the controller does itself is known when it has said so
+                if (b.status().at("error").is_null() && b.status().at("position_lost") == Json(false) && !b.firmware.zero_holds()) wrong("work zero moved unseen");
             }
         }
     };
@@ -1870,7 +1864,7 @@ void any_order(unsigned seed) {
         };
         const Json now = b.status();
         trouble = !now.at("error").is_null() || (trouble && now.at("active") == Json(true));
-        switch (below(16)) {
+        switch (below(18)) {
         case 0: case 1: case 2: case 3: {
             std::vector<std::string> lines = {"G21", "G90", "G94", "G54", "G1 F1500", "M3 S1000"};
             for (int i = 0, n = 1 + below(120); i < n; ++i) {
@@ -1895,6 +1889,13 @@ void any_order(unsigned seed) {
         case 11: did += " door"; b.firmware.open_door(true); pass(below(200) / 100.0); did += " closed"; b.firmware.open_door(false); pass(0.3); ask("resume"); break;
         case 12: if (below(3) == 0) did += " limit", trouble = true, b.firmware.hit_limit_switch(); break;
         case 13: { const char button = "!~\x18"[below(3)]; did += std::string(" button") + (button == '\x18' ? "X" : std::string(1, button)); b.firmware.press(button); trouble = trouble || button == '\x18'; break; }
+        case 16: case 17: {
+            const char *macros[] = {"G92 X0 Y0", "G92.1", "G43.1 Z7", "G49", "$100=81", "$27=2", "$23=1", "$3=1", "$130=310", "G10 L20 P1 Z0", "G55", "G91"};
+            const char *macro = macros[below(12)];
+            start({macro}, false);
+            did += "<" + std::string(macro) + ">";
+            break;
+        }
         case 14: did += " probe"; b.firmware.surface = below(3) ? -2.0 : -500.0; trouble = true; start({"G21", "G91", "G38.2 Z-5 F300", "G10 L20 P1 Z0", "G0 Z2", "G90"}, true); break;
         default: break;
         }

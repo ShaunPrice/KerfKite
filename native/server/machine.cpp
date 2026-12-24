@@ -1178,6 +1178,13 @@ private:
         return status == "Hold:1" ? "Decelerating" : motion;
     }
 
+    void now_ready() {
+        // It stands where one without homing counts from after it was switched on. A controller with a USB port of its own has
+        // said its banner before this connection: work zero is then elsewhere on the machine than it was set.
+        if (!ever_ready_ && at_start_ && !was_at_start_ && settings_.contains("22") && settings_["22"] == json(0.0)) zero_.lose();
+        ready_ = ever_ready_ = true;
+    }
+
     // The oldest unanswered line is acknowledged.
     void acknowledged(double now) {
         const std::string answered = sent_.front();
@@ -1203,7 +1210,7 @@ private:
             stopped_by_.reset();
             notice_.reset();
             last_status_ = now;  // none came while it homed
-            ready_ = ever_ready_ = true;
+            now_ready();
         }
         if (!active_ && !init_remaining_.empty()) {
             const std::string next = init_remaining_.front();
@@ -1285,12 +1292,7 @@ private:
                     progress_ = 100;
                 }
             }
-            if (readback() && !error_) {
-                // It stands where one without homing counts from after it was switched on. A controller with a USB port of its own
-                // has said its banner before this connection: work zero is then elsewhere on the machine than it was set.
-                if (!ever_ready_ && at_start_ && !was_at_start_ && settings_.contains("22") && settings_["22"] == json(0.0)) zero_.lose();
-                ready_ = ever_ready_ = true;
-            }
+            if (readback() && !error_) now_ready();
         } else if (!line.empty() && line[0] == '$' && line.find('=') != std::string::npos) {
             const size_t equals = line.find('=');
             std::string key = line.substr(1, equals - 1);
@@ -1454,6 +1456,7 @@ private:
         } catch (const std::exception &e) {
             std::lock_guard<std::recursive_mutex> hold(m_);
             error_.reset();  // nothing sent now can reach it: this is what the operator has to know
+            at_start_ = at_start_ && !active_;  // it may have moved since its last report
             fault(std::string("Serial connection failed: ") + e.what());
             connected_ = false;
         }
