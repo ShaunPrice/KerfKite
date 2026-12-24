@@ -98,6 +98,8 @@ void shapes_and_canvas() {
     b.editor().act([&] { d.set("feed", 700); });
     b.let_go(40, 50);
     CHECK(near(d.bounds(0), {0, 20, 80, 60}));
+    b.mouse(QEvent::MouseMove, 80, 60, Qt::NoButton, Qt::NoButton);  // and its handles are where it is again
+    CHECK(b.canvas()->cursor().shape() == Qt::SizeBDiagCursor);
     b.press_at(0, 30);  // a hand that shakes moves nothing
     b.move_to(0.2, 30.1);
     b.let_go(0.2, 30.1);
@@ -531,6 +533,18 @@ void escape_stops() {
 }
 
 // 100,000 points: a drag only moves what is dragged, and the frames keep up with the hand.
+void vast() {
+    // A bed of any size, as a damaged file may give it, is drawn at once: its grid ends where Studio does.
+    Drawing b;
+    b.document().load(R"({"format": "pi-cnc-studio/1", "objects": [], "settings": {"width": 1e11, "height": 1e11}})");
+    b.canvas()->refresh();
+    b.canvas()->fit();
+    QElapsedTimer timer;
+    timer.start();
+    b.canvas()->grab();
+    CHECK(timer.elapsed() < 5000);
+}
+
 void large() {
     Drawing b;
     Document &d = b.document();
@@ -592,5 +606,6 @@ void test_drawing() {
     outlines();
     layers_and_properties();
     escape_stops();
+    vast();
     large();
 }

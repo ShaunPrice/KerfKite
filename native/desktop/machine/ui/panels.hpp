@@ -162,6 +162,8 @@ private:
     void show_area();
     void fields(const Json &profile);
     Json read() const;
+    std::vector<Json> stored() const;  // throws when the library cannot be read
+    std::vector<Json> latest() const;  // stored(), or what this window knows of
     void store(std::vector<Json> profiles);
     void check_bed(const Json &profile) const;
     // Writes a profile and what else a controller's report asks for into the project, as one step to undo.
@@ -277,6 +279,7 @@ public:
 
 private:
     void show_macros(const QString &name = QString());
+    Json stored() const;
     void store(Json library);
     void save();
     void run();

@@ -114,6 +114,15 @@ public:
     }
 
 private:
+    // What is kept now: another window of the program may have added to it since this one read it.
+    Json stored() const {
+        try {
+            const Json kept = editor_.store().read("tool-library");
+            if (!kept.is_null()) return machining::tool_library(kept);
+        } catch (const std::exception &) {
+        }
+        return library_;
+    }
     const Json &current() const { return library_.at("tools").at(static_cast<size_t>(std::max(0, tool_->currentIndex()))); }
     Json machine() const {
         Json out = Json::object();
@@ -126,8 +135,9 @@ private:
     void keep_machine() {
         if (showing_) return;
         attempt(editor_, [&] {
-            library_["machine"] = machine();
-            editor_.store().write("tool-library", library_);
+            Json next = stored();
+            next["machine"] = library_["machine"] = machine();
+            editor_.store().write("tool-library", next);
         });
         show();
     }
@@ -195,7 +205,7 @@ private:
             raw["flutes"] = as_json(flutes_->value());
             raw["angle"] = as_json(angle_->value());
             if (number_->value() > 0) raw["number"] = as_json(number_->value());
-            Json tool = library_tool(raw), next = library_;
+            Json tool = library_tool(raw), next = stored();
             const QString name = text(string_of(tool, "name"));
             bool there = false;
             for (Json &each : next["tools"])
@@ -214,12 +224,16 @@ private:
     }
     void remove() {
         attempt(editor_, [&] {
-            if (library_.at("tools").size() < 2) throw ValueError("Keep at least one tool in the library");
-            const size_t index = static_cast<size_t>(std::max(0, tool_->currentIndex()));
+            const auto keep_one = [](const Json &tools) {
+                if (tools.size() < 2) throw ValueError("Keep at least one tool in the library");
+            };
+            keep_one(library_.at("tools"));
+            const Json name = current().at("name");
             if (!editor_.ask_yes("Delete " + text(string_of(current(), "name")) + " from the tool library?")) return;
-            Json next = library_, tools = Json::array();
-            for (size_t i = 0; i < library_.at("tools").size(); ++i)
-                if (i != index) tools.push_back(library_.at("tools").at(i));
+            Json next = stored(), tools = Json::array();
+            keep_one(next.at("tools"));
+            for (const Json &each : next.at("tools"))
+                if (each.at("name") != name) tools.push_back(each);
             next["tools"] = std::move(tools);
             editor_.store().write("tool-library", next);
             library_ = next;

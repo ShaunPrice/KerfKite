@@ -90,6 +90,31 @@ void rest(Bench &b, int milliseconds) {
 
 // ---- set-up tools ----------------------------------------------------------------------------------------------
 
+void set_up_said_once() {
+    Bench b(false);
+    connect_port(b, "simulator");
+    CHECK(idle(b));
+    // What was said of the plate and the probe holds for this set-up: not for another probing, after a job, or for the
+    // controller that is connected next.
+    auto *plate = b.find<QCheckBox>("setupProbeConfirmed"), *probe = b.find<QCheckBox>("levelConfirmed");
+    tick(b, "setupProbeConfirmed");
+    choose(b, "setupProbeAxes", "xyz");
+    CHECK(!plate->isChecked());
+    b.press("rectangle");
+    b.press("preview");
+    CHECK(b.says("Preview ready"));
+    for (const char *name : {"setupProbeConfirmed", "levelConfirmed", "confirmed"}) tick(b, name);
+    CHECK(b.until([&] { return b.button("run")->isEnabled(); }));
+    b.press("run");
+    CHECK(!plate->isChecked() && !probe->isChecked() && b.says("Job sent"));
+    CHECK(idle(b));
+    for (const char *name : {"setupProbeConfirmed", "levelConfirmed"}) tick(b, name);
+    b.press("connect");
+    CHECK(b.until([&] { return !bool_of(b.editor().status(), "connected"); }));
+    connect_port(b, "simulator");
+    CHECK(idle(b) && !plate->isChecked() && !probe->isChecked());
+}
+
 void setup_tools_on_the_simulator() {
     Bench b(false);
     for (const char *name : {"setupProbeRun", "setupMacroRun", "setupCalWrite", "levelProbe", "applyHead", "armPhone"}) CHECK(!b.button(name)->isEnabled());
@@ -913,6 +938,7 @@ void decimal_comma() {
 }  // namespace
 
 void test_machine() {
+    set_up_said_once();
     setup_tools_on_the_simulator();
     setup_tools_on_simulated_marlin();
     setup_tools_on_an_emulated_controller();

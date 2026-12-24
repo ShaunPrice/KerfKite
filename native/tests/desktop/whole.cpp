@@ -10,7 +10,10 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QToolButton>
+#include <algorithm>
 #include <map>
+#include <random>
+#include <type_traits>
 
 #include "../../desktop/form.hpp"
 #include "../../desktop/side_panel.hpp"
@@ -218,6 +221,94 @@ void damaged_stores() {
     CHECK(waited([&] { return window.document().objects().size() == 1; }));
     CHECK(QFile::exists(folder.filePath("machines.json.damaged")));
     window.document().mark_saved();
+}
+
+// The program open twice on one computer: what one window adds to a library stays when the other adds to it as well.
+void two_windows() {
+    QTemporaryDir folder;
+    Workstation one(false), two(false);
+    MainWindow first(one, folder.path()), second(two, folder.path());
+    MainWindow *windows[] = {&first, &second};
+    QTimer yes;
+    QObject::connect(&yes, &QTimer::timeout, [] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) box->button(QMessageBox::Yes)->click();
+    });
+    yes.start(5);
+    const auto press = [](MainWindow &window, const char *name) { window.findChild<QPushButton *>(name)->click(); };
+    for (int i = 0; i < 2; ++i) {
+        MainWindow &window = *windows[i];
+        const QString name = i ? "Second" : "First";
+        window.show();
+        window.findChild<QLineEdit *>("toolLibraryName")->setText(name);
+        press(window, "toolLibrarySave");
+        window.findChild<QLineEdit *>("setupMacroName")->setText(name);
+        press(window, "setupMacroSave");
+        window.findChild<QLineEdit *>("machine-name")->setText(name);
+        press(window, "machine-save");
+        press(window, "rectangle");
+        window.findChild<QAction *>("save_template")->trigger();
+        window.findChild<QLineEdit *>("templateName")->setText(name);
+        press(window, "confirmTemplate");
+    }
+    first.findChild<QDoubleSpinBox *>("toolLibraryMaxRpm")->setValue(20000);  // written with the tools, too
+    Store store(folder.path());
+    const auto names = [&](const char *file, const char *list) {
+        const Json all = store.read(file);
+        QStringList out;
+        for (const Json &each : list ? all.at(list) : all) out << text(string_of(each, "name"));
+        return out;
+    };
+    for (const auto &[file, list] : {std::pair<const char *, const char *>{"tool-library", "tools"}, {"sender-macros", "macros"}, {"machines", nullptr}, {"template-library", "custom"}}) {
+        const QStringList all = names(file, list);
+        if (!all.contains("First") || !all.contains("Second")) check(false, qPrintable(QString(file) + ": " + all.join(", ")), __LINE__);
+    }
+    // And what one takes out, the other does not bring back.
+    auto *tools = second.findChild<QComboBox *>("toolLibraryTool");
+    tools->setCurrentIndex(tools->findData("First"));
+    press(second, "toolLibraryDelete");
+    press(first, "toolLibrarySave");
+    CHECK(names("tool-library", "tools").contains("Second"));
+    for (MainWindow *window : windows) window->document().mark_saved();
+}
+
+// The project's file was changed by another window, or by a folder kept the same on two computers: a save asks first.
+void changed_on_disk() {
+    Bench b(false), other(false);
+    QTemporaryDir folder;
+    const QString file = folder.filePath("part.cncstudio.json");
+    // Answered as soon as it is asked: the bench would say Yes a moment later.
+    struct Answer : QObject {
+        bool eventFilter(QObject *watched, QEvent *event) override {
+            if (auto *box = qobject_cast<QMessageBox *>(watched); box && event->type() == QEvent::Show) {
+                ++asked;
+                QMetaObject::invokeMethod(box, [box, with = with] { box->button(with)->click(); }, Qt::QueuedConnection);
+            }
+            return false;
+        }
+        int asked = 0;
+        QMessageBox::StandardButton with = QMessageBox::Cancel;
+    } answer;
+    qApp->installEventFilter(&answer);
+    b.press("rectangle");
+    CHECK(b.window.save_to(file) && other.window.open(file));
+    b.press("ellipse");
+    b.act("save");
+    b.press("ellipse");
+    b.act("save");
+    CHECK(answer.asked == 0 && !b.window.isWindowModified());
+    const std::string theirs = read_file(file);
+    other.press("line");
+    other.act("save");
+    CHECK(answer.asked == 1 && read_file(file) == theirs && other.window.isWindowModified());
+    answer.with = QMessageBox::Yes;
+    other.act("save");
+    CHECK(answer.asked == 2 && read_file(file) != theirs && !other.window.isWindowModified());
+    other.press("line");
+    other.act("save");
+    CHECK(answer.asked == 2 && QFile::remove(file));
+    other.press("line");
+    other.act("save");  // there is nothing to lose
+    CHECK(answer.asked == 2 && QFile::exists(file));
 }
 
 // A name in any script, with spaces and quotes, in every place a file is read or written.
@@ -524,6 +615,96 @@ void made_as_the_web_editor_makes_it() {
     b.document().mark_saved();
 }
 
+// Buttons, fields, choices and drags in any order. Whatever was done: one undo is exactly what was before it, redo what
+// came of it; a save opens as the same project; and what is said to be the current preview is of the job as it is now.
+void in_any_order() {
+    const auto drawing = [](const Document &d) {  // what is kept beside it is no step to undo
+        Json extras = d.extras();
+        for (const char *name : {"placementSnap", "fixtureSetup", "business", "cycleTime"}) extras.erase(name);
+        return Json::array({d.objects(), d.settings(), std::move(extras)});
+    };
+    const QStringList left_out = {"tab_", "quit", "stop", "confirmed", "phone-", "print", "projectNew", "projectOpen", "projectRecover", "loadProject", "openLibrary", "traceCamera", "solid-undo", "solid-redo"};
+    for (const unsigned seed : {3u, 14u, 15u}) {
+        std::mt19937 random(seed);
+        const auto pick = [&](size_t count) { return static_cast<size_t>(random() % count); };
+        Bench b(false);
+        Document &d = b.document();
+        for (auto *section : b.window.findChildren<Section *>()) section->open(true);
+        std::vector<QToolButton *> tabs;
+        for (auto *tab : b.window.findChildren<QToolButton *>())
+            if (tab->objectName().startsWith("tab_")) tabs.push_back(tab);
+        QTimer refuse;  // a file is never chosen
+        QObject::connect(&refuse, &QTimer::timeout, [] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()); dialog && !qobject_cast<QMessageBox *>(dialog)) dialog->reject();
+        });
+        refuse.start(5);
+        const auto quiet = [&] {
+            for (int i = 0; i < 3; ++i) b.until([&] { return b.workstation.idle(); }), QApplication::processEvents();
+        };
+        const auto usable = [&](const QWidget *each) {
+            if (!each->isVisible() || !each->isEnabled() || each->window() != &b.window || each->objectName().isEmpty()) return false;
+            return std::none_of(left_out.begin(), left_out.end(), [&](const QString &name) { return each->objectName().startsWith(name); });
+        };
+        const auto any = [&](auto *kind) {
+            using Kind = std::remove_pointer_t<decltype(kind)>;
+            std::vector<Kind *> all;
+            for (Kind *each : b.window.findChildren<Kind *>())
+                if (usable(each)) all.push_back(each);
+            return all.empty() ? nullptr : all[pick(all.size())];
+        };
+        b.press("rectangle");
+        for (int step = 0; step < 70; ++step) {
+            if (pick(3) == 0) tabs[pick(tabs.size())]->click();
+            const Json before = drawing(d);
+            QString did;
+            const size_t kind = pick(9);
+            if (kind < 4) {
+                if (auto *button = any(static_cast<QAbstractButton *>(nullptr))) did = button->objectName(), button->click();
+            } else if (kind < 6) {
+                if (auto *box = any(static_cast<QDoubleSpinBox *>(nullptr)))
+                    did = box->objectName(), box->setValue(pick(4) ? box->value() + (static_cast<double>(pick(21)) - 10) * box->singleStep() : pick(2) ? box->minimum() : box->maximum());
+            } else if (kind == 6) {
+                if (auto *box = any(static_cast<QComboBox *>(nullptr)); box && box->count()) {
+                    did = box->objectName();
+                    box->setCurrentIndex(static_cast<int>(pick(static_cast<size_t>(box->count()))));
+                    emit box->activated(box->currentIndex());
+                }
+            } else if (!d.objects().empty()) {
+                did = "drag";
+                const Box box = d.bounds(pick(d.objects().size()));
+                const QPointF from = b.canvas()->to_screen(pick(2) ? box[0] : box[2], pick(2) ? box[1] : (box[1] + box[3]) / 2), to = from + QPointF(static_cast<double>(pick(160)) - 80, static_cast<double>(pick(160)) - 80);
+                b.mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+                b.mouse(QEvent::MouseMove, (from + to) / 2, Qt::NoButton, Qt::LeftButton);
+                if (pick(4) == 0) b.editor().act([] {});  // something else is done with the button held
+                b.mouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+                b.mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+            }
+            quiet();
+            const auto holds = [&](bool sound, const char *what) {
+                if (!sound) std::printf("order %u, step %d, %s: %s\n", seed, step, did.toUtf8().constData(), what);
+                CHECK(sound);
+            };
+            const Json after = drawing(d);
+            if (after != before) {
+                holds(d.can_undo(), "is no step to undo");
+                b.act("undo");
+                holds(drawing(d) == before, "one undo is not what was before");
+                quiet();
+                b.act("redo");
+                holds(drawing(d) == after, "redo is not what came of it");
+                quiet();
+            }
+            if (pick(4) == 0) b.press("preview"), quiet();
+            if (b.editor().preview_current()) holds(b.editor().request() == b.editor().previewed_request(), "the preview is of another job");
+            if (step % 5) continue;
+            Document again;
+            again.load(d.save());
+            holds(drawing(again) == drawing(d) && again.save() == d.save(), "a save opens as another project");
+        }
+        d.mark_saved();
+    }
+}
+
 }  // namespace
 
 void test_whole() {
@@ -536,5 +717,8 @@ void test_whole() {
     numbers_typed();
     drafts();
     damaged_stores();
+    two_windows();
+    changed_on_disk();
     any_file_name();
+    in_any_order();
 }

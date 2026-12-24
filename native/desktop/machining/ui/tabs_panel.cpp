@@ -220,6 +220,7 @@ private:
     }
     void remove() {
         if (chosen_ < 0) return;
+        dragging_ = false;  // its marker may be held just now
         places_.erase(places_.begin() + chosen_);
         chosen_ = std::min(chosen_, static_cast<int>(places_.size()) - 1);
         show_places();

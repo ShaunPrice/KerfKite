@@ -10,6 +10,17 @@
 namespace kerfkite {
 namespace desktop {
 
+bool write_whole(QSaveFile &file, const std::string &bytes) {
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Unbuffered)) return false;
+    // A full disk takes a part, and says only at the next write that it is full.
+    for (qint64 done = 0, size = static_cast<qint64>(bytes.size()); done < size;) {
+        const qint64 taken = file.write(bytes.data() + done, size - done);
+        if (taken <= 0) return false;
+        done += taken;
+    }
+    return file.commit();
+}
+
 Store::Store(QString folder) : folder_(std::move(folder)) {
     if (folder_.isEmpty()) folder_ = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/editor";
 }
@@ -37,8 +48,7 @@ Json Store::read(const QString &name) {
 void Store::write(const QString &name, const Json &value) {
     if (!QDir().mkpath(folder_)) throw ValueError("The editor's folder cannot be made: " + folder_.toStdString());
     QSaveFile out(file(name));
-    const QByteArray bytes = QByteArray::fromStdString(value.dump());
-    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit())
+    if (!write_whole(out, value.dump()))
         throw ValueError("It could not be saved on this computer: " + out.errorString().toStdString());
 }
 

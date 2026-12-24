@@ -283,8 +283,8 @@ private:
             row["notes"] = trimmed(text(notes_->toPlainText()));
             Json all = samples();
             save_sample(all, row, editing_);
-            reset();
             keep(all);
+            reset();  // what was typed stays when it could not be kept
             status_->setText("Sample saved on this computer.");
         });
     }

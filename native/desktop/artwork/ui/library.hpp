@@ -48,6 +48,7 @@ public:
     const std::string &problem() const { return problem_; }  // why the kept library could not be read
 
 private:
+    Json stored() const;
     void keep(Json next);
     void list();
     Store &store_;
