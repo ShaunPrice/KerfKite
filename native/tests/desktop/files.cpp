@@ -1,6 +1,7 @@
 // Files in and out as an operator works them: SVG, LightBurn, cutter programs, PDF, circuit boards, the library and the
 // recovery draft.
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QScrollArea>
@@ -109,6 +110,11 @@ void svg() {
     const Json before = d.objects();
     CHECK(b.editor().open_file(b.file("bad.svg", R"svg(<svg><path clip-path="url(#trim)" d="M0 0 L1 1"/></svg>)svg")) && b.says("expand clip-path to paths"));
     CHECK(b.editor().open_file(b.file("broken.svg", "<svg><path></svg>")) && b.says("invalid SVG document"));
+    // An arc whose radius came out as next to nothing has no length that can be measured: the window hung for most of a minute.
+    QElapsedTimer waited;
+    waited.start();
+    CHECK(b.editor().open_file(b.file("arc.svg", R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><path d="M110 10A5 1e-308 30 1 0 120 20"/></svg>)svg")) &&
+          b.says("curve length could not be measured") && waited.elapsed() < 10000);
     CHECK(d.objects() == before);
     CHECK(!b.editor().open_file(b.file("a.xyz", "")) && b.said().contains("not a kind of file"));
     b.tab("tab_images");

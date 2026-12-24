@@ -273,7 +273,8 @@ struct Curve {
     }
     double span(double a, double b, int depth = 0) const {  // the same, halved until it is exact: a cusp needs that
         const double middle = (a + b) / 2, whole = gauss(a, b), halves = gauss(a, middle) + gauss(middle, b);
-        if (std::fabs(halves - whole) <= 1e-10 * halves || depth >= 24) return halves;
+        // A length beyond all numbers is as good as it gets: halving it goes on for ever.
+        if (std::fabs(halves - whole) <= 1e-10 * halves || depth >= 24 || !std::isfinite(halves)) return halves;
         return span(a, middle, depth + 1) + span(middle, b, depth + 1);
     }
 };
