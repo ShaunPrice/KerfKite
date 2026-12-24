@@ -96,3 +96,17 @@ test('a server that stops answering is not shown as an idle machine',async()=>{
   page.status=null;await page.run(700);
   assert.match(page.$('state').textContent,/Idle/);assert.equal(page.$('run').disabled,false);assert.equal(button(page,'home').disabled,false);
 });
+test('a job is submitted once for one tick, however often Run is pressed',async()=>{
+  const page=connected();await previewed(page);
+  await assert.rejects(page.press('run'),/Confirm machine setup first/);
+  page.$('confirmed').checked=true;
+  let answered;page.answer=path=>path==='run'?new Promise(done=>{answered=done;}):{};
+  const first=page.$('run').onclick();
+  await assert.rejects(page.press('run'),/already being submitted/);
+  await page.settle();answered({lines:2});await first;
+  assert.equal(page.of('run').length,1);assert.match(page.$('message').textContent,/Job submitted/);
+  await assert.rejects(page.press('run'),/Confirm machine setup first/);  // a second job needs its own word
+  // Nor does a refused job leave the tick behind.
+  page.$('confirmed').checked=true;page.answer=()=>{throw Error('Controller must be idle');};
+  await assert.rejects(page.press('run'),/Controller must be idle/);assert.equal(page.$('confirmed').checked,false);
+});
