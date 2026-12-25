@@ -26,7 +26,8 @@ PhoneJobs::PhoneJobs(Device &device, bool allow_physical, double confirmation_ti
     control_epoch_ = token_urlsafe(18);
 }
 
-std::string PhoneJobs::arm(const std::vector<std::string> &lines, std::function<void()> validator, bool require_workstation) {
+std::string PhoneJobs::arm(const std::vector<std::string> &lines, std::function<void()> validator, bool require_workstation,
+                           const std::string &caution) {
     Hold hold(device_.lock);
     const Json state = device_.status();
     if (!flag(state, "connected") || (!flag(state, "simulated") && !allow_physical_) || !(state.at("state") == Json("Idle")) || flag(state, "active"))
@@ -37,6 +38,7 @@ std::string PhoneJobs::arm(const std::vector<std::string> &lines, std::function<
     control_epoch_ = token_urlsafe(18);
     lines_ = lines;
     validator_ = std::move(validator);
+    caution_ = caution;
     if (require_workstation) {
         // This opaque handle is returned only to the editor that owns the preview.
         arm_id_ = token_urlsafe(32);
@@ -91,6 +93,7 @@ Json PhoneJobs::status() {
     expire_absent_editor();
     Json out = Json::object();
     out["armed"] = lines_.has_value();
+    if (lines_ && !caution_.empty()) out["caution"] = caution_;
     return out;
 }
 

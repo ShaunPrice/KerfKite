@@ -116,6 +116,12 @@ std::string text(const QString &value);
 std::string string_of(const Json &object, const char *name, const std::string &fallback = std::string());
 double number_of(const Json &object, const char *name, double fallback = 0);
 bool bool_of(const Json &object, const char *name, bool fallback = false);
+// What a job says of a relief that it cuts with another cutter than it was worked out for, after a space; empty for any other.
+QString cutter_warning(const Json &job);
+// Before a job goes to the machine or a phone. Where its cutter would go below a relief the operator is asked: a yes is put in
+// `word`, for the request, and without one this is false and says that nothing was sent. Look at the machine and the drawing
+// after it, not before: both may have changed while it was asked.
+bool cutter_agreed(Editor &editor, const Json &job, Json &word);
 // Reads or writes a whole file; throws ValueError in the operator's words. A write leaves the old file until the new
 // one is whole.
 std::string read_file(const QString &file, qint64 limit = 4000000);

@@ -73,7 +73,7 @@ function updateControls(s){
   if(token&&!withoutControls)el('controls').hidden=false;
   const available=!!(s?.connected&&s.controls);
   el('armed').textContent=s?.controls&&!s.control_epoch?'Update the workstation server to use phone job controls.':
-    s?.armed?'Preview armed on the workstation':'No job armed; prepare it on the workstation';
+    s?.armed?'Preview armed on the workstation'+(s.caution?'. '+s.caution:''):'No job armed; prepare it on the workstation';
   const guarded=available&&!!s.control_epoch&&s.control_epoch!==stoppedEpoch&&!pendingAction;
   el('start').disabled=!guarded||!s.armed||s.active||s.state!=='Idle'||!!s.position_lost;
   el('pause').disabled=!guarded||!s.active||['Hold requested','Decelerating','Hold','Door open'].includes(s.state);
@@ -85,7 +85,7 @@ function updateControls(s){
 for(const button of document.querySelectorAll('[data-action]'))button.onclick=async()=>{
   const action=button.dataset.action;
   if(button.disabled)return;
-  if(action==='start'&&!confirm('Start the job armed on the workstation? Confirm the machine area is clear.'))return;
+  if(action==='start'&&!confirm((lastState?.caution?lastState.caution+'\n\n':'')+'Start the job armed on the workstation? Confirm the machine area is clear.'))return;
   const ticket=++submission,epoch=lastState?.control_epoch;
   pendingAction=action;
   updateControls(lastState);

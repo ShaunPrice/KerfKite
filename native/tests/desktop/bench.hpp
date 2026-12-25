@@ -37,7 +37,9 @@ using kerfkite::server::PortInfo;
 
 
 inline int checks = 0, failed = 0;
-inline int questions = 0;  // that the tests answered with yes
+inline int questions = 0;  // that the tests answered
+inline QMessageBox::StandardButton answer = QMessageBox::Yes;  // what they are answered with
+inline QString question;  // the last of them
 inline QString pictures;
 inline std::function<QString()> message;  // the window's message line, for a failed check
 

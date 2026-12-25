@@ -134,6 +134,21 @@
     });
     return output;
   }
+  // A relief is worked out for one cutter; the core's relief_cutter.cpp says the same of another.
+  function reliefCutter(p) {
+    const made=p.relief_cutter,same=.01;
+    if(!made || typeof made!=='object' || !(typeof made.diameter==='number' && Number.isFinite(made.diameter) && made.diameter>0) || !['ball','flat'].includes(made.shape)) return null;
+    const now={diameter:value(p,'tool_diameter',3.175,.01,100),shape:typeof p.tool_shape==='string'?p.tool_shape:'',angle:p.v_angle>=10&&p.v_angle<=170?p.v_angle:60};
+    const radius=now.diameter/2,ball=made.diameter/2-Math.sqrt(Math.max(0,made.diameter**2/4-radius**2)),own=now.shape==='v'?radius/Math.tan(now.angle*Math.PI/360):0;
+    const deep=now.diameter>made.diameter+same || !!now.shape && now.shape!=='ball' && made.shape==='ball' && own<ball-same;
+    if(!deep && Math.abs(now.diameter-made.diameter)<=same && (!now.shape || now.shape===made.shape)) return null;
+    const name=c=>`${{ball:'ball-nose cutter',flat:'flat end mill',v:'V bit'}[c.shape]||'cutter'} of ${Number(c.diameter.toFixed(3))} mm`;
+    return {deep,warning:`This relief was worked out for a ${name(made)}, and the job cuts it with a ${name(now)}. `+(deep?'That would cut too deep: make the relief again for the cutter you use, or change the cutter back.':'That would leave ridges or stock standing: make the relief again for the cutter you use.')};
+  }
+  function noted(p,job) {
+    const found=p.mode==='router' && p.path_depths!=null ? reliefCutter(p) : null;
+    return found ? {...job,warnings:[...job.warnings,found.warning],cutter_warnings:[found.warning],cuts_too_deep:found.deep} : job;
+  }
   function generate(p) {
     if(!p || typeof p!=='object' || Array.isArray(p)) fail('Project must be an object');
     if(p.tabs!==undefined&&p.tabs!==null&&p.tabs!==false)fail('Holding tabs require the app server; offline CAM will not omit them.');
@@ -157,6 +172,7 @@
         cut_minutes:Math.round(jobs.reduce((n,job)=>n+job.cut_minutes,0)*100)/100,mode:p.mode,
         bounds:[Math.min(...jobs.map(job=>job.bounds[0])),Math.min(...jobs.map(job=>job.bounds[1])),Math.max(...jobs.map(job=>job.bounds[2])),Math.max(...jobs.map(job=>job.bounds[3]))],
         warnings:[...new Set(jobs.flatMap(job=>job.warnings))],operations:jobs.length,
+        ...(jobs.some(j=>j.cutter_warnings)?{cutter_warnings:[...new Set(jobs.flatMap(j=>j.cutter_warnings||[]))],cuts_too_deep:jobs.some(j=>j.cuts_too_deep)}:{}),
         ...(jobs.some(j=>j.drill_holes)?{drill_holes:jobs.flatMap(j=>j.drill_holes||[])}:{}),
         ...(jobs[0].simulation_tool&&jobs.every(j=>JSON.stringify(j.simulation_tool)===JSON.stringify(jobs[0].simulation_tool))?{simulation_tool:jobs[0].simulation_tool}:{})};
     }
@@ -181,7 +197,7 @@
       count+=path.length;if(count>100000) fail('Too many vertices; simplify the design');
       return path.map(point=>{if(!Array.isArray(point)||point.length!==2) fail('Invalid XY point');return [number(point[0],'X',0,width),number(point[1],'Y',0,height)];});
     });
-    if(mode==='router'&&entry!=='plunge') return routerEntry.generate(p,clean,value,integer,protocols);
+    if(mode==='router'&&entry!=='plunge') return noted(p,routerEntry.generate(p,clean,value,integer,protocols));
     if(op==='drill') return drilling.generate(p,clean,value,integer,protocols);
     if(mode==='router' && p.tool_shape==='drill') fail('Choose a milling cutter for a contour or pocket; a drill bit is for drilling');
     const warnings=['Offline centreline CAM; inspect the exported toolpath before machining.','Review tool geometry, stock and clearance before running.','Time estimate excludes travel, plunge, acceleration and spindle startup.'];
@@ -292,7 +308,7 @@
     if(profile.family==='rs274')warnings.push('Before loading, clear controller scaling, rotation and local offsets. Set G54 Z zero for the current tool tip with tool-length compensation off. Exact-stop output may run slower on dense curves.');
     const envelope=mode==='laser'?laserPaths:clean,bounds=[Infinity,Infinity,-Infinity,-Infinity];
     for(const path of envelope) for(const [x,y] of path) {bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.min(bounds[1],y);bounds[2]=Math.max(bounds[2],x);bounds[3]=Math.max(bounds[3],y);}
-    return {lines,segments,cut_length:Math.round(length*100)/100,cut_minutes:Math.round(length/(depths!==null?Math.min(feed,plunge):feed)*100)/100,mode,bounds,warnings,prepared_paths:clean,prepared_depths:depths};
+    return noted(p,{lines,segments,cut_length:Math.round(length*100)/100,cut_minutes:Math.round(length/(depths!==null?Math.min(feed,plunge):feed)*100)/100,mode,bounds,warnings,prepared_paths:clean,prepared_depths:depths});
   }
   const api={generate,simulate:data=>drilling.simulate(data,value)};
   if(typeof module!=='undefined' && module.exports) module.exports=api;

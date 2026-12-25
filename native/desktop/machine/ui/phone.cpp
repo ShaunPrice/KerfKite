@@ -165,6 +165,8 @@ bool Phone::same(bool whole) const {
 void Phone::arm() {
     auto *confirmed = editor_.window()->findChild<QCheckBox *>("confirmed");
     if (arming_) return editor_.say("An arm request is already in progress.", true);
+    Json word;
+    if (editor_.preview_current() && !cutter_agreed(editor_, editor_.preview(), word)) return;
     Arm next{std::string(), preview_, Json(), Json()};
     try {
         next.run = editor_.run_request();
@@ -182,6 +184,7 @@ void Phone::arm() {
     Json data = next.run;
     data["confirmed"] = true;
     data["phone_arm_challenge"] = true;
+    if (!word.is_null()) data["cutter_confirmed"] = word;
     editor_.command(
         "/api/arm", std::move(data),
         [this, next, confirmed](const Json &answer) {

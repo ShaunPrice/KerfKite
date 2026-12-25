@@ -143,6 +143,7 @@ Change add_roughing(const Drawing &drawing, const std::string &file, const Json 
     object["paths"] = answer.at("paths");
     object["depths"] = answer.at("path_depths");
     object["operationSettings"] = std::move(settings);
+    object["reliefCutter"] = Json{{"diameter", ask.tool}, {"shape", "flat"}};  // for whom the passes are, whatever tool it is given later
     Change out{Json::array(), -1, "", "", Json{{"mode", "router"}}};
     for (size_t i = 0; i < drawing.objects.size(); ++i) {
         Json next = drawing.objects.at(i);

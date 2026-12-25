@@ -37,7 +37,8 @@ $('makeRoughing').onclick=task(async()=>{
  const taken=new Set(objects.map(o=>o.operationSettings?.tool_id).filter(Number.isInteger));
  const free=()=>{let id=1;while(taken.has(id))id++;taken.add(id);return id;};
  const object={designLayerId:window.CNCDesignLayers?.activeId?.()||'default',name:(adaptive?'Relief roughing (adaptive) · ':'Relief roughing · ')+file.name,paths:result.paths,depths:result.path_depths,
-   operationSettings:{...settings,mode:'router',operation:'line',tool_diameter:tool,stepover,depth:whole,step:whole,tool_id:free(),tool_name:`Roughing · ${tool} mm flat`,tool_shape:'flat'}};
+   operationSettings:{...settings,mode:'router',operation:'line',tool_diameter:tool,stepover,depth:whole,step:whole,tool_id:free(),tool_name:`Roughing · ${tool} mm flat`,tool_shape:'flat'},
+   reliefCutter:{diameter:tool,shape:'flat'}}; // for whom the passes are, whatever tool it is given later
  const next=objects.slice();
  if(finishing>=0&&!Number.isInteger(next[finishing].operationSettings?.tool_id)){
    const shape=next[finishing].surface?.tool_shape==='flat'?'flat':'ball',diameter=next[finishing].surface?.tool_diameter||settings.tool_diameter;

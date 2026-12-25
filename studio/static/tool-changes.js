@@ -22,13 +22,13 @@
    plan=result;snapshot=before;$('manualToolStages').replaceChildren();
    for(const stage of plan.stages){
      const row=document.createElement('div'),heading=document.createElement('p'),button=document.createElement('button');
-     heading.textContent=`Stage ${stage.stage}: tool ${stage.tool.tool_id} · ${stage.tool.tool_name} · ${stage.tool.diameter} mm ${stage.tool.shape} · operations ${stage.operation_indices.join(', ')}`;
+     heading.textContent=`Stage ${stage.stage}: tool ${stage.tool.tool_id} · ${stage.tool.tool_name} · ${stage.tool.diameter} mm ${stage.tool.shape} · operations ${stage.operation_indices.join(', ')}${cutterWarning(stage)}`;
      button.textContent=`Download stage ${stage.stage} G-code`;
      button.onclick=task(()=>{current();download(stage.filename,stage.lines.join('\n')+'\n');});
      row.append(heading,button);$('manualToolStages').append(row);
    }
    $('downloadToolPlan').disabled=false;
-   message(`Prepared ${plan.stages.length} independent stage files and ${plan.tool_changes} manual tool changes. Review each stage and re-establish Z after changing tools.`);
+   message(`Prepared ${plan.stages.length} independent stage files and ${plan.tool_changes} manual tool changes. Review each stage and re-establish Z after changing tools.${[...new Set(plan.stages.map(cutterWarning))].join('')}`,plan.stages.some(stage=>stage.cuts_too_deep));
  });
  $('downloadToolPlan').onclick=task(()=>download('manual-tool-change-plan.json',JSON.stringify(current(),null,2),'application/json'));
 })();

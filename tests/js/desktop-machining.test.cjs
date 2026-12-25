@@ -125,7 +125,7 @@ function project(){
     if(random()<.35)paths.push(round(x+size/2,y+size*.4,size/5,24));
     const own=random();
     objects.push({name:'o'+i,paths,...(rows&&random()<.5?{designLayerId:'cut'}:{}),...(random()<.1?{output:false}:{}),...(tool||own<.3?{operationSettings:{feed:whole(100,900),depth:pick([.5,1]),...(tool?{tool_id:3,tool_name:'T',tool_shape:'flat'}:{})}}:{}),
-      ...(s.mode==='laser'&&s.operation==='line'&&own>.9?{powers:paths.map(p=>p.map(()=>places(random())))}:{}),...(s.mode==='router'&&s.operation==='line'&&own>.9?{depths:paths.map(p=>p.map(()=>-places(random()*2)))}:{})});
+      ...(s.mode==='laser'&&s.operation==='line'&&own>.9?{powers:paths.map(p=>p.map(()=>places(random())))}:{}),...(s.mode==='router'&&s.operation==='line'&&own>.9?{depths:paths.map(p=>p.map(()=>-places(random()*2))),...(random()<.7?{surface:{tool_shape:pick(['ball','flat']),tool_diameter:pick([1,3.175,6])}}:{})}:{})});
   }
   return {format:'pi-cnc-studio/1',settings:s,objects,extras:{...(rows?{designLayers:rows}:{}),...(s.mode==='laser'&&random()<.7?{laserOrder:{enabled:true,nearest:random()<.8,inside:random()<.8,dedupe:random()<.5}}:{})}};
 }

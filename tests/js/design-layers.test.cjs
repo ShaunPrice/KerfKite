@@ -21,3 +21,11 @@ test('lettering is carved, cleared or cut out to the depth of the operation, and
  const tilted=[[-2,-4,-4,-2]];assert.deepEqual(depths('vcarve',{depths:tilted}),tilted);  // refused, as the depths would be lost
  assert.deepEqual(depths('pocket',{textOptions:undefined}),text.depths);  // the roughing of a relief
 });
+test('a relief and the roughing ahead of it tell the job which cutter their depths are for',()=>{
+ const depths=[[-1,-1]],of=(extra,mode='router')=>L.assemble({...base,mode},[obj('a','default',{depths,...extra})],L.defaults()).operations[0].relief_cutter;
+ const surface={kind:'relief',tool_diameter:3,tool_shape:'ball'},reliefCutter={diameter:6,shape:'flat'};
+ assert.deepEqual(of({surface}),{diameter:3,shape:'ball'});assert.deepEqual(of({reliefCutter}),reliefCutter);
+ assert.deepEqual(of({surface,operationSettings:{tool_diameter:6,tool_shape:'flat'}}),{diameter:3,shape:'ball'});  // whatever it is cut with
+ for(const none of [{},{surface:{}},{surface:{tool_diameter:'3',tool_shape:'ball'}},{reliefCutter:5},{reliefCutter:null},{surface,depths:undefined}])assert.equal(of(none),undefined,JSON.stringify(none));
+ assert.equal(of({surface},'laser'),undefined);
+});

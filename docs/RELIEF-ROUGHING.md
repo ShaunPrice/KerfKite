@@ -34,6 +34,8 @@ A pass at a level runs along a raster wherever stock is left below the level abo
 
 The passes carry their own levels, so the roughing object's step down is set to its whole depth, up to 50 mm: the job cuts each pass once. The 10 mm limit of the **Step down** field is for operations that are divided into levels, not for these passes.
 
+The passes belong to the roughing cutter they were made for. If the object is given another cutter afterwards, the preview warns, and a wider one is asked about before a run: see [3D relief](USER-GUIDE.md#3d-relief-and-native-acceleration). Roughing that was added before KerfKite kept its cutter gives no such warning; add it again.
+
 Neither the relief nor its roughing can be resized afterwards, because the depths belong to the size they were worked out for. For another size, generate both again.
 
 The limits are those of the relief: undercuts cannot be machined, the model is seen from above, and the cutter's overhang at the edges of the map must be clear. Roughing is refused beyond 400 levels or 400,000 points: use a larger step, a wider stepover or a coarser map.

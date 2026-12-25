@@ -18,6 +18,7 @@
 #include "laser.hpp"
 #include "operations.hpp"
 #include "project.hpp"
+#include "relief_cutter.hpp"
 #include "router_entry.hpp"
 #include "tabs.hpp"
 
@@ -173,6 +174,12 @@ Job single(const json &project) {
     }
 
     const bool prepared_depths = !depths.empty();
+    const CutterCheck cutter = router && !tabs_enabled && !none(get(project, "path_depths")) ? relief_cutter(project) : CutterCheck();
+    if (!cutter.warning.empty()) operation_warnings.push_back(cutter.warning);
+    const auto noted = [&cutter](Job &job) {
+        if (!cutter.warning.empty()) job.cutter_warnings.push_back(cutter.warning);
+        job.cuts_too_deep = cutter.too_deep;
+    };
     if (tabs_enabled) holding_tabs(project, clean, depth, depths, operation_warnings);
     const json *depth_paths = get(project, "path_depths");
     const bool has_depths = tabs_enabled || prepared_depths || !none(depth_paths);
@@ -213,6 +220,7 @@ Job single(const json &project) {
     if (router && !entry_plunge) {
         Job job = entry_job(project, drawn, clean, has_depths ? &depths : nullptr, depth, step, safe, feed, plunge,
                             power, width, height, operation_warnings);
+        noted(job);
         job.prepared = true;
         job.prepared_paths = std::move(clean);
         job.has_prepared_depths = has_depths;
@@ -412,6 +420,7 @@ Job single(const json &project) {
     job.warnings = {profile.notes, "Review tool geometry, stock and clearance before running.",
                     "Time estimate excludes travel, plunge, acceleration and spindle startup."};
     job.warnings.insert(job.warnings.begin() + 1, operation_warnings.begin(), operation_warnings.end());
+    noted(job);
     if (profile.family == "rs274")
         job.warnings.push_back(
             "Before loading, clear controller scaling, rotation and local offsets. Set G54 Z zero for the current "
@@ -561,6 +570,9 @@ Job ordered(const json &project) {
         for (const std::string &warning : part.warnings)
             if (std::find(job.warnings.begin(), job.warnings.end(), warning) == job.warnings.end())
                 job.warnings.push_back(warning);
+        for (const std::string &warning : part.cutter_warnings)
+            if (std::find(job.cutter_warnings.begin(), job.cutter_warnings.end(), warning) == job.cutter_warnings.end()) job.cutter_warnings.push_back(warning);
+        job.cuts_too_deep = job.cuts_too_deep || part.cuts_too_deep;
     }
     // sum() of floats in the reference is a compensated sum, not a running total.
     job.cut_length = rounded(pymath::sum(lengths.begin(), lengths.end()), 2);
@@ -623,6 +635,10 @@ json to_json(const Job &job) {
                                          {"shape", job.simulation_tool.shape},
                                          {"angle", job.simulation_tool.angle}};
     if (job.operations) result["operations"] = job.operations;
+    if (!job.cutter_warnings.empty()) {
+        result["cutter_warnings"] = job.cutter_warnings;
+        result["cuts_too_deep"] = job.cuts_too_deep;
+    }
     return result;
 }
 

@@ -106,7 +106,7 @@ public final class PendantActivity extends Activity {
         origin.addView(commandButton("zero","Zero XYZ",()->ask("zero","Zero XYZ","Set the current work coordinates to zero on all three axes?")),half());
         title("Job control",19);
         LinearLayout run=row(),hold=row();page.addView(run);page.addView(hold);
-        run.addView(commandButton("start","Start",()->ask("start","Start","Start the preview armed at the receiver? Check the machine area is clear.")),half());
+        run.addView(commandButton("start","Start",()->ask("start","Start",caution("\n\n")+"Start the preview armed at the receiver? Check the machine area is clear.")),half());
         run.addView(commandButton("stop","Stop",()->send("stop",null,0,0)),half());
         hold.addView(commandButton("pause","Pause",()->send("pause",null,0,0)),half());
         hold.addView(commandButton("resume","Resume",()->send("resume",null,0,0)),half());
@@ -164,6 +164,11 @@ public final class PendantActivity extends Activity {
         Object epoch=snapshot==null?null:snapshot.opt("control_epoch");
         return epoch instanceof String?(String)epoch:"";
     }
+    /** What Studio says about the armed job, such as a relief that is cut with another cutter than it was made for. */
+    private String caution(String after){
+        String about=snapshot==null || !snapshot.optBoolean("armed") || snapshot.isNull("caution")?"":snapshot.optString("caution");
+        return about.isEmpty()?"":about+after;
+    }
     private PendantRules rules(){
         PendantRules r=new PendantRules();
         r.paired=foreground && client!=null;r.fresh=fresh();r.pending=pendingAction;r.startUnresolved=startUnresolved;
@@ -217,7 +222,7 @@ public final class PendantActivity extends Activity {
         if(!state.optBoolean("armed") || state.optBoolean("active"))startUnresolved=false;
         if(controlEpoch().isEmpty() && state.optBoolean("controls"))
             control="Update the Studio receiver for motion controls";
-        armed.setText(control+" · "+job);
+        armed.setText(control+" · "+job+(caution("").isEmpty()?"":"\n"+caution("")));
         attend(rules().guidance());
         // A refused command is said once, when it comes; the line is then free for what is done next.
         int count=state.optInt("notices");

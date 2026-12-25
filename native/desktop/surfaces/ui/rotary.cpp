@@ -240,7 +240,7 @@ private:
             if (const Json *list = member(job, "warnings"))
                 for (const Json &warning : *list) warnings += (warnings.isEmpty() ? "" : " ") + text(warning.get<std::string>());
             report(warnings);
-            editor_.say("Wrapped program selected.");
+            editor_.say("Wrapped program selected." + cutter_warning(job), bool_of(job, "cuts_too_deep"));
         });
     }
     // Another preview is shown, or none: what was reviewed here is no longer the job.
@@ -277,12 +277,15 @@ private:
     }
     void run() {
         attempt([this] {
+            Json word;
+            if (editor_.preview_current() && !cutter_agreed(editor_, editor_.preview(), word)) return;
             Json data = rotary_run(reviewed_, editor_.status(), protocol(), confirmed_->isChecked());
             const std::string blocked = rotary_blocked(reviewed_, editor_.status(), protocol());
             if (!blocked.empty()) refuse(blocked);
             if (!editor_.preview_current()) refuse("Rotary setup or design changed. Generate a new wrapped preview.");
             data["project"] = editor_.previewed_request();
             data["confirmed"] = true;  // by the tick above, for this program
+            if (!word.is_null()) data["cutter_confirmed"] = word;
             confirmed_->setChecked(false);
             editor_.command("/api/run", std::move(data), [this](const Json &) {
                 report("Submitted the reviewed rotary program. Monitor the controller status.");
@@ -302,7 +305,7 @@ public:
             std::string program;
             for (const Json &line : editor_.preview().at("lines")) program += line.get<std::string>() + "\n";
             write_file(file, program);
-            report("Exported the reviewed wrapped program.");
+            report("Exported the reviewed wrapped program." + cutter_warning(editor_.preview()), bool_of(editor_.preview(), "cuts_too_deep"));
             return true;
         } catch (const std::exception &e) {
             report(e.what(), true);

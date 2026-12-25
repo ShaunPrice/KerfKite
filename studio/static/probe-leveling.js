@@ -60,7 +60,7 @@ $('levelProbe').onclick=task(async()=>{
 $('levelClear').onclick=task(async()=>{show(await api('level/clear',{}));message('Probed surface forgotten');});
 $('levelExport').onclick=task(async()=>{
   const result=await api('level/program',{project:current()});
-  download('engraving-levelled.nc',result.lines.join('\n')+'\n');
+  download('engraving-levelled.nc',result.lines.join('\n')+'\n');if(preview.cutter_warnings)message('Exported.'+cutterWarning(preview),!!preview.cuts_too_deep);
 });
 // Setting zero, homing, changing the head or reconnecting forgets the surface on the server.
 setInterval(()=>{if(box.open&&!box.hidden&&!busy)refresh().catch(()=>{});},2000);

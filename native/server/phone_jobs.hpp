@@ -18,8 +18,10 @@ class PhoneJobs {
 public:
     PhoneJobs(Device &device, bool allow_physical, double confirmation_timeout = 1.8, std::function<double()> clock = {});
 
+    // caution: what the phone shows with the armed job, and again before its Start.
     // The arm id for an armed workstation preview (empty for a simulator-only arm without one).
-    std::string arm(const std::vector<std::string> &lines, std::function<void()> validator, bool require_workstation);
+    std::string arm(const std::vector<std::string> &lines, std::function<void()> validator, bool require_workstation,
+                    const std::string &caution = std::string());
     bool disarm(const std::optional<std::string> &arm_id = std::nullopt);
     void invalidate_controls();
     void require_current_controls(const Json *epoch);
@@ -51,6 +53,7 @@ private:
     bool confirmed_ = false;
     std::optional<std::vector<std::string>> lines_;
     std::function<void()> validator_;
+    std::string caution_;
 };
 
 }  // namespace server

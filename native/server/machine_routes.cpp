@@ -78,6 +78,18 @@ struct Prepared {
     json rotary;  // null for a planar job
 };
 
+// What the operator is told, and says yes to, before a relief is cut with a cutter that goes below its surface.
+std::string about_cutter(const Job &job) {
+    std::string out;
+    for (const std::string &warning : job.cutter_warnings) out += (out.empty() ? "" : " ") + warning;
+    return out;
+}
+
+void cutter_known(const json &data, const Job &job) {
+    const json *confirmed = member(data, "cutter_confirmed");
+    if (job.cuts_too_deep && !(confirmed && confirmed->is_boolean() && confirmed->get<bool>())) throw ValueError(about_cutter(job));
+}
+
 Prepared prepared(const json &data) {
     const json *project = member(data, "project");
     if (!project || !project->is_object()) throw ValueError("Supply a design project");
@@ -87,6 +99,7 @@ Prepared prepared(const json &data) {
     if (!data.contains("rotary")) {
         out.planar = generate(*project);
         out.lines = out.planar.lines;
+        cutter_known(data, out.planar);
         return out;
     }
     const json *confirmed = member(data, "rotary_confirmed");
@@ -96,6 +109,7 @@ Prepared prepared(const json &data) {
     out.planar = std::move(job.planar);
     out.lines = std::move(job.lines);
     out.rotary = std::move(job.rotary);
+    cutter_known(data, out.planar);
     return out;
 }
 
@@ -351,7 +365,12 @@ void add_cam_routes(RouteTable &routes, bool strict) {
         tiling["lines"] = lines;
         for (const char *key : {"tile_width", "tile_height", "plunge"})
             if (const json *value = member(data, key)) tiling[key] = *value;
-        return http::Response::json(tile_request(tiling).dump());
+        json tiles = tile_request(tiling);
+        if (!job.cutter_warnings.empty()) {
+            tiles["cutter_warnings"] = job.cutter_warnings;
+            tiles["cuts_too_deep"] = job.cuts_too_deep;
+        }
+        return http::Response::json(tiles.dump());
     });
     routes.add("POST", "/api/relief-roughing", [strict](const Request &request) {
         // Roughing passes for a relief, from the request /api/relief takes with "rough_step". (Registered with job
@@ -500,7 +519,7 @@ void add_machine_routes(Studio &studio) {
         Hold machine(s->device().lock);
         still_wanted(*s, stops);
         validate_machine(*s, project, *job);
-        const std::string arm_id = s->jobs().arm(job->lines, [s, project, job] { validate_machine(*s, project, *job); }, true);
+        const std::string arm_id = s->jobs().arm(job->lines, [s, project, job] { validate_machine(*s, project, *job); }, true, about_cutter(job->planar));
         json extra = json::object();
         extra["arm_id"] = arm_id;
         return ok(extra);

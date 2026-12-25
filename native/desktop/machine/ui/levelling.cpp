@@ -163,7 +163,8 @@ void Levelling::export_program(const QString &file) {
             std::string out;
             for (const Json &line : answer.at("lines")) out += line.get<std::string>() + '\n';
             write_file(file, out);
-            editor_.say("Levelled G-code exported. It is valid only for this board in this position.");
+            editor_.say("Levelled G-code exported. It is valid only for this board in this position." + cutter_warning(editor_.preview()),
+                        bool_of(editor_.preview(), "cuts_too_deep"));
         } catch (const std::exception &e) {
             editor_.say(e.what(), true);
         }

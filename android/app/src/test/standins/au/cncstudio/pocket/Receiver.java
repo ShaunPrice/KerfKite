@@ -22,6 +22,9 @@ final class Receiver implements AutoCloseable {
     volatile int refusal;
     volatile String state = "Idle";
     volatile boolean active;
+    volatile boolean armed;
+    /** What Studio says about the armed job, when it says anything. */
+    volatile String caution;
     volatile int statuses;
     /** The last action that arrived, whole. */
     volatile JSONObject last;
@@ -62,7 +65,7 @@ final class Receiver implements AutoCloseable {
             }
             if (silent) { while (in.read() >= 0) { } return; }
             String text = refusal != 0 ? "{\"error\":\"refused\"}" : !status ? "{\"ok\":true}" : new JSONObject().put("connected", true).put("simulated", false)
-                    .put("state", state).put("active", active).put("armed", false).put("pendant", true).put("controls", true).put("recoverable", true)
+                    .put("state", state).put("active", active).put("armed", armed).put("caution", caution).put("pendant", true).put("controls", true).put("recoverable", true)
                     .put("control_epoch", "epoch").put("as_of", 1000.25 + statuses).put("protocol", "grbl").toString();
             open.getOutputStream().write(("HTTP/1.1 " + (refusal != 0 ? refusal + " No" : "200 OK") + "\r\nContent-Type: application/json\r\nContent-Length: "
                     + text.length() + "\r\nConnection: close\r\n\r\n" + text).getBytes(StandardCharsets.UTF_8));

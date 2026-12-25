@@ -27,13 +27,13 @@ function show(){
    const row=document.createElement('div');row.className='buttons';row.dataset.tile=`${tile.column},${tile.row}`;
    const label=document.createElement('span');label.textContent=`Column ${tile.column+1}, row ${tile.row+1} · from X${tile.origin[0]} Y${tile.origin[1]} · ${tile.cut_length.toFixed(0)} mm of cutting${tile.holes?` and ${tile.holes} hole${tile.holes===1?'':'s'}`:''}`;
    const save=document.createElement('button');save.type='button';save.textContent='Export';
-   save.onclick=task(()=>{fresh();download(name(tile),tile.lines.join('\n')+'\n');});
+   save.onclick=task(()=>{fresh();download(name(tile),tile.lines.join('\n')+'\n');if(plan.cutter_warnings)message('Exported.'+cutterWarning(plan),!!plan.cuts_too_deep);});
    const run=document.createElement('button');run.type='button';run.textContent='Run this tile';
    run.onclick=task(async()=>{
      fresh();
      if(!$('confirmed').checked)throw Error('On the Control tab, tick the check that work zero, tool, mode and clearances are right for this tile');
      // A tile cannot follow a probed surface. It is asked for as it is ticked, so that the server says so instead of cutting it level.
-     const request={project:machiningProject(),confirmed:true,...(window.KerfKiteLeveling?.runOptions()||{}),tile:{width:plan.tile_width,height:plan.tile_height,column:tile.column,row:tile.row}};
+     const request={project:machiningProject(),confirmed:true,...(window.KerfKiteLeveling?.runOptions()||{}),...agreedCutter(plan),tile:{width:plan.tile_width,height:plan.tile_height,column:tile.column,row:tile.row}};
      withdrawConfirmation();
      const result=await api('run',request);
      message(`Tile column ${tile.column+1}, row ${tile.row+1} submitted: ${result.lines} lines. Work zero must be at this tile's front-left corner.`);
